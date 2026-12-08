@@ -1,5 +1,6 @@
 // Run against a locally served Expo web export: node tests/ui-browser.mjs http://127.0.0.1:8175
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
@@ -11,7 +12,7 @@ if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) throw Error('P
 const evidence = process.env.UI_EVIDENCE;
 const profile = await mkdtemp(join(tmpdir(), 'naikan-chromium-'));
 const chromium = spawn(process.env.CHROMIUM ?? 'chromium', ['--headless', '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
-await using cleanup = { async [Symbol.asyncDispose]() { chromium.kill(); if (chromium.exitCode === null) await once(chromium, 'exit'); await rm(profile, { recursive: true, force: true }); } };
+try {
 const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const port = await new Promise((resolve, reject) => {
   chromium.once('error', reject);
@@ -34,7 +35,12 @@ socket.onmessage = ({ data }) => {
   }
   if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
   if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '));
-  if (message.method === 'Network.requestWillBeSent' && /^https?:/.test(message.params.request.url) && !message.params.request.url.startsWith(`${url}/`)) external.push(message.params.request.url);
+  if (message.method === 'Fetch.requestPaused') {
+    const { request, requestId } = message.params;
+    const local = request.url.startsWith(`${url}/`);
+    if (!local) external.push(new URL(request.url).origin);
+    void cdp(local ? 'Fetch.continueRequest' : 'Fetch.failRequest', local ? { requestId } : { requestId, errorReason: 'BlockedByClient' });
+  }
 };
 const cdp = (method, params = {}) => new Promise((resolve, reject) => { pending.set(++id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
 const js = async expression => {
@@ -67,7 +73,7 @@ const type = async value => {
 };
 try {
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
-  await cdp('Network.setBlockedURLs', { urls: ['*://github.com/*', '*://api.github.com/*'] });
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }, { urlPattern: 'ws://*' }, { urlPattern: 'wss://*' }] });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await nav('/'); await text('リポジトリ');
@@ -108,3 +114,11 @@ try {
   assert.deepEqual(errors, []);
   console.log('PASS 390×844 light/dark: home, no-match + heading search, dual shelves, edition/ToC/font/resume after reload, chapters, tree/table/image/error, preflow, lock/retry, stale edition; no console errors or external requests.');
 } finally { socket.close(); }
+} finally {
+  if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {
+    const exited = once(chromium, 'exit');
+    chromium.kill();
+    await exited;
+  }
+  await rm(profile, { recursive: true, force: true });
+}
