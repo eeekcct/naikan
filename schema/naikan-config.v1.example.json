@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "home": { "sections": ["reference", "bookshelf"] },
+  "navigation": { "order": ["home", "explore"] },
+  "categories": [
+    { "id": "reference", "label": "Reference", "include": ["docs/**", "tables/**"] }
+  ],
+  "views": [
+    { "include": ["tables/*.csv"], "kind": "table" }
+  ],
+  "search": {
+    "include": ["**"],
+    "exclude": ["tables/**"],
+    "headings": ["docs/**/*.md"],
+    "metadata": [{ "path": "docs/start.md", "title": "Sample introduction", "tags": ["sample"] }]
+  },
+  "bookshelf": [
+    {
+      "id": "sample-guide", "label": "Sample guide", "shelf": "technical",
+      "editions": [{ "id": "v1", "label": "First edition", "chapters": [{ "id": "start", "label": "Start", "path": "docs/start.md" }] }]
+    }
+  ]
+}

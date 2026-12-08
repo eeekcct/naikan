@@ -1,0 +1,195 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { decodeUtf8 } from './config-input';
+
+export type Inline =
+  | { kind: 'text' | 'code'; text: string }
+  | { kind: 'emphasis' | 'strong'; children: Inline[] }
+  | { kind: 'link'; href: string; children: Inline[] }
+  | { kind: 'image'; href: string; alt: string }
+  | { kind: 'break' };
+export type ParagraphAnchor = { hash: string; occurrence: number };
+export type Paragraph = { anchor: ParagraphAnchor; headingId?: string; text: string };
+export type Heading = { id: string; text: string; level: number };
+export type Block =
+  | { kind: 'paragraph'; inlines: Inline[]; paragraphIndex: number }
+  | { kind: 'heading'; inlines: Inline[]; heading: Heading }
+  | { kind: 'code'; text: string; language?: string }
+  | { kind: 'quote'; blocks: Block[] }
+  | { kind: 'list'; ordered: boolean; start: number; items: Block[][] }
+  | { kind: 'rule' };
+export type DocumentModel = { kind: 'markdown' | 'text'; blocks: Block[]; headings: Heading[]; paragraphs: Paragraph[] };
+export type DocumentResult = { status: 'ready'; document: DocumentModel } | { status: 'size' | 'format' | 'unsupported' };
+
+type Ast = { type: string; children?: readonly Ast[]; value?: string; url?: string; alt?: string | null;
+  depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string };
+const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
+const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
+const lfsPointer = (text: string) => /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r\n|\n|\r|$)/.test(text);
+const whitespace = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+const slug = (text: string) => whitespace(text).toLowerCase().replace(/ /g, '-').replace(/[^\p{L}\p{N}\p{M}_-]/gu, '') || 'section';
+
+// Stable 64-bit non-cryptographic fingerprint; this is a reading locator,
+// not an integrity or authorization check. Hash UTF-16 units explicitly.
+function paragraphHash(text: string): string {
+  let hash = 0xcbf29ce484222325n;
+  for (let i = 0; i < text.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n);
+  return hash.toString(16).padStart(16, '0');
+}
+
+function renderedText(inlines: readonly Inline[]): string {
+  const output: string[] = [];
+  const stack = [...inlines].reverse();
+  while (stack.length) {
+    const inline = stack.pop()!;
+    switch (inline.kind) {
+      case 'text': case 'code': output.push(inline.text); break;
+      case 'image': output.push(inline.alt); break;
+      case 'break': output.push('\n'); break;
+      default: for (let i = inline.children.length - 1; i >= 0; i--) stack.push(inline.children[i]);
+    }
+  }
+  return output.join('');
+}
+
+const maxNesting = 128;
+export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): DocumentResult {
+  if (bytes.length > 2 * 1024 * 1024) return { status: 'size' };
+  const source = decodeUtf8(bytes);
+  if (source === undefined || badText.test(source)) return { status: 'format' };
+  if (lfsPointer(source)) return { status: 'unsupported' };
+  const document: DocumentModel = { kind, blocks: [], headings: [], paragraphs: [] };
+  const counts = new Map<string, number>();
+  let currentHeading: string | undefined;
+  function paragraph(inlines: Inline[]): Block {
+    const text = renderedText(inlines);
+    const hash = paragraphHash(whitespace(text));
+    const occurrence = (counts.get(hash) ?? 0) + 1;
+    counts.set(hash, occurrence);
+    const paragraphIndex = document.paragraphs.push({ text, headingId: currentHeading, anchor: { hash, occurrence } }) - 1;
+    return { kind: 'paragraph', inlines, paragraphIndex };
+  }
+  if (kind === 'text') {
+    document.blocks = source ? source.split(/(?:\r\n|\n|\r)(?:[^\S\r\n]*(?:\r\n|\n|\r))+/u)
+      .filter(Boolean).map(text => paragraph([{ kind: 'text', text }])) : [];
+    return { status: 'ready', document };
+  }
+  let root: Ast;
+  try { root = fromMarkdown(source); } catch { return { status: 'format' }; }
+  const definitions = new Map<string, string>();
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.type === 'definition' && node.identifier !== undefined && node.url !== undefined && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+    if (node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
+  }
+  let nestingExceeded = false;
+  function inlineNodes(nodes: readonly Ast[] = [], depth = 0): Inline[] {
+    if (depth > maxNesting) { nestingExceeded = true; return []; }
+    return nodes.flatMap((node): Inline[] => {
+      switch (node.type) {
+        case 'text': return [{ kind: 'text', text: node.value ?? '' }];
+        case 'inlineCode': return [{ kind: 'code', text: node.value ?? '' }];
+        case 'break': return [{ kind: 'break' }];
+        case 'strong': case 'emphasis': return [{ kind: node.type, children: inlineNodes(node.children, depth + 1) }];
+        case 'link': case 'linkReference': {
+          const href = node.type === 'link' ? node.url : definitions.get(node.identifier ?? '');
+          const children = inlineNodes(node.children, depth + 1);
+          return href ? [{ kind: 'link', href, children }] : children;
+        }
+        case 'image': case 'imageReference': {
+          const href = node.type === 'image' ? node.url : definitions.get(node.identifier ?? '');
+          const alt = node.alt ?? '';
+          return href && !remoteImage.test(href) ? [{ kind: 'image', href, alt }] : [{ kind: 'text', text: alt }];
+        }
+        default: return []; // includes raw HTML
+      }
+    });
+  }
+  const used = new Set<string>();
+  const nextSuffix = new Map<string, number>();
+  function blockNodes(nodes: readonly Ast[] = [], depth = 0): Block[] {
+    if (depth > maxNesting) { nestingExceeded = true; return []; }
+    return nodes.flatMap((node): Block[] => {
+      switch (node.type) {
+        case 'paragraph': return [paragraph(inlineNodes(node.children))];
+        case 'heading': {
+          const inlines = inlineNodes(node.children);
+          const text = renderedText(inlines);
+          const base = slug(text);
+          let suffix = nextSuffix.get(base) ?? 2;
+          let id = base;
+          while (used.has(id)) id = `${base}-${suffix++}`;
+          nextSuffix.set(base, suffix);
+          used.add(id);
+          const heading = { id, text, level: node.depth ?? 1 };
+          currentHeading = id;
+          document.headings.push(heading);
+          return [{ kind: 'heading', heading, inlines }];
+        }
+        case 'code': return [{ kind: 'code', text: node.value ?? '', language: node.lang ?? undefined }];
+        case 'blockquote': return [{ kind: 'quote', blocks: blockNodes(node.children, depth + 1) }];
+        case 'list': return [{ kind: 'list', ordered: !!node.ordered, start: node.start ?? 1,
+          items: (node.children ?? []).map(item => blockNodes(item.children, depth + 1)) }];
+        case 'thematicBreak': return [{ kind: 'rule' }];
+        default: return []; // includes definitions and raw HTML
+      }
+    });
+  }
+  document.blocks = blockNodes(root.children);
+  return nestingExceeded ? { status: 'size' } : { status: 'ready', document };
+}
+
+export type TableResult = { status: 'ready'; rows: string[][]; columns: number } | { status: 'format' | 'unsupported' } |
+  { status: 'size'; limit: 'bytes' | 'rows' | 'columns' | 'cell' };
+export function tableModel(bytes: Uint8Array, kind: 'csv' | 'tsv'): TableResult {
+  if (bytes.length > 5 * 1024 * 1024) return { status: 'size', limit: 'bytes' };
+  const source = decodeUtf8(bytes);
+  if (source === undefined || badText.test(source)) return { status: 'format' };
+  if (lfsPointer(source)) return { status: 'unsupported' };
+  const delimiter = kind === 'csv' ? ',' : '\t';
+  let row: string[] = [];
+  const rows: string[][] = [];
+  let columns = 0;
+  let start = 0;
+  let length = 0;
+  let state: 'start' | 'bare' | 'quoted' | 'closed' = 'start';
+  let fieldEnd = 0;
+  let escaped = false;
+  const finishCell = (end: number) => {
+    const value = source.slice(start, state === 'closed' ? fieldEnd : end);
+    row.push(escaped ? value.replace(/""/g, '"') : value);
+    length = 0;
+    escaped = false;
+  };
+  for (let i = 0; i <= source.length; i++) {
+    const ch = source[i];
+    if (state === 'start' && ch === '"') { start = i + 1; state = 'quoted'; continue; }
+    if (state === 'quoted' && ch === '"') {
+      if (source[i + 1] === '"') { i++; escaped = true; length++; }
+      else { state = 'closed'; fieldEnd = i; }
+    } else if (state !== 'quoted' && (ch === delimiter || ch === '\r' || ch === '\n' || ch === undefined)) {
+      if (ch === undefined && state === 'start' && !row.length) break;
+      finishCell(i);
+      if (row.length > 100) return { status: 'size', limit: 'columns' };
+      if (ch !== delimiter) {
+        if (rows.length === 10_000) return { status: 'size', limit: 'rows' };
+        rows.push(row);
+        columns = Math.max(columns, row.length);
+        row = [];
+        if (ch === '\r' && source[i + 1] === '\n') i++;
+      }
+      start = i + 1;
+      state = 'start';
+    } else {
+      if (state === 'closed' || ch === undefined || ch === '"') return { status: 'format' };
+      if (state === 'start') state = 'bare';
+      const code = source.charCodeAt(i);
+      if (code < 0x80) length++;
+      else if (code < 0x800) length += 2;
+      else if (code >= 0xd800 && code <= 0xdbff) { length += 4; i++; }
+      else length += 3;
+    }
+    if (length > 16 * 1024) return { status: 'size', limit: 'cell' };
+  }
+  return { status: 'ready', rows, columns };
+}
