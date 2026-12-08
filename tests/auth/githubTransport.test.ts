@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { GitHubTransport, type GitHubFetch } from '../../src/core/githubTransport';
+import { GITHUB_RAW, GitHubTransport, type GitHubFetch } from '../../src/core/githubTransport';
 import { clock } from './helpers';
 
 test('REST is fixed-host, versioned and never reads a redirect body', async () => {
@@ -39,6 +39,29 @@ test('shared cooldown uses the later of primary reset and Retry-After', async ()
   time.advance(119999);
   await expect(transport.oauth('device', {client_id: 'Iv1.synthetic'})).rejects.toMatchObject({code: 'rate-limit'});
   expect(calls).toBe(1);
+});
+
+test('a headerless secondary limit is detected even with a one-byte blob budget', async () => {
+  const limited = new GitHubTransport(async () => Response.json({message: 'You have exceeded a secondary rate limit.'}, {status: 403}), clock());
+  const path = `/repos/sample-owner/fixture/git/blobs/${'a'.repeat(40)}`;
+  await expect(limited.get(path, 'ghu_fixture', {accept: GITHUB_RAW, maxBytes: 1})).rejects.toMatchObject({code: 'rate-limit', status: 403, retryAt: 60_000});
+  expect(limited.retryAt).toBe(60_000);
+});
+
+test('an oversized forbidden diagnostic is cancelled without classifying the response as a permission error', async () => {
+  let aborted = false;
+  const transport = new GitHubTransport(async (_url, {signal}) => {
+    signal.addEventListener('abort', () => { aborted = true; });
+    return new Response(new ReadableStream({start(c) { c.enqueue(new Uint8Array(64 * 1024 + 1)); }}), {status: 403});
+  }, clock());
+  await expect(transport.get('/user', 'ghu_fixture')).rejects.toMatchObject({code: 'invalid-response', status: 403});
+  expect(aborted).toBe(true);
+  expect(transport.retryAt).toBe(0);
+});
+
+test.each([['missing', null], ['not JSON', 'not JSON'], ['non-string message', '{"message":null}']])('a 403 diagnostic with %s is not permission evidence', async (_name: string, body: string | null) => {
+  const transport = new GitHubTransport(async () => new Response(body, {status: 403}), clock());
+  await expect(transport.get('/user', 'ghu_fixture')).rejects.toMatchObject({code: 'invalid-response', status: 403});
 });
 
 test('a request deadline bounds a stuck body reader', async () => {

@@ -31,6 +31,7 @@ export interface RepositoryAccess {
 export type SessionStatus = 'uninitialized' | 'disconnected' | 'locked' | 'checking' | 'authorized' | 'empty';
 const LEASE = 300_000;
 const asError = (error: unknown) => error instanceof GitHubError ? error : new GitHubError('storage');
+const isPermissionFailure = (error: GitHubError) => error.code === 'http' && (error.status === 403 || error.status === 404);
 const requireAccess = (): never => { throw new GitHubError('locked'); };
 const validMarker = (marker: PurgeMarker) => validId(marker.accountId) && (marker.repositoryId === undefined || validId(marker.repositoryId));
 function validRecord(value: SessionRecord): boolean {
@@ -227,15 +228,18 @@ export class GitHubSession {
           if (ready.phase !== 'ready' || updated.sessionGeneration !== access.sessionGeneration || ready.generation !== refreshedGeneration || !sameRepository(access.repository, updated.repository)) throw new GitHubError('identity');
           return await run(updated, ready.pair.accessToken, false);
         } catch (retryFailure) {
+          const e = asError(retryFailure);
+          // A cooldown or unreadable 403 is not evidence that repository access changed.
+          if (e.code === 'rate-limit' || (e.status === 403 && (e.code === 'invalid-response' || e.code === 'timeout'))) throw e;
+          const permissionFailure = isPermissionFailure(e);
           if (this.sessionEpoch === access.sessionGeneration && this.foreground) {
-            const e = asError(retryFailure);
-            if (e.code === 'identity' || e.status === 403 || e.status === 404 || e.code === 'redirect') await this.invalidateRepository(repositoryId).catch(() => {});
-            if (e.code !== 'rate-limit' && e.code !== 'cancelled' && e.code !== 'identity' && e.code !== 'denied' && e.status !== 403 && e.status !== 404 && e.code !== 'redirect') this.lock();
+            if (permissionFailure || e.code === 'identity' || e.code === 'redirect') await this.invalidateRepository(repositoryId).catch(() => {});
+            else if (e.code !== 'cancelled' && e.code !== 'denied') this.lock();
           }
-          throw asError(retryFailure);
+          throw permissionFailure ? new GitHubError('denied', e.status) : e;
         }
       }
-      if (this.sessionEpoch === access.sessionGeneration && (failure.code === 'redirect' || (failure.code === 'http' && (failure.status === 403 || failure.status === 404)))) {
+      if (this.sessionEpoch === access.sessionGeneration && (failure.code === 'redirect' || isPermissionFailure(failure))) {
         await this.invalidateRepository(repositoryId);
         throw new GitHubError('denied');
       }

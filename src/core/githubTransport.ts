@@ -35,6 +35,7 @@ export class GitHubError extends Error {
   }
 }
 export const GITHUB_JSON_LIMIT = 8 * 1024 * 1024;
+const FORBIDDEN_DIAGNOSTIC_LIMIT = 64 * 1024;
 export const GITHUB_JSON = 'application/vnd.github+json';
 export const GITHUB_RAW = 'application/vnd.github.raw+json';
 export const GITHUB_API_VERSION = '2026-03-10';
@@ -141,6 +142,7 @@ export class GitHubTransport {
     if (options.prefetch) this.prefetchActive = true;
     let reader: ReturnType<NonNullable<GitHubResponse['body']>['getReader']> | undefined;
     let consumed = false;
+    let forbidden = false;
     // Dispatch through a microtask so even a synchronous adapter exception is sanitized.
     try {
       const response = await Promise.race([interrupted, Promise.resolve().then(() => {
@@ -151,17 +153,20 @@ export class GitHubTransport {
       check();
       const {status} = response;
       if (response.redirected || (response.url && response.url !== url) || status === 0 || (status >= 300 && status < 400 && status !== 304)) throw new GitHubError('redirect', status);
+      forbidden = status === 403;
       const remaining = response.headers.get('X-RateLimit-Remaining');
       if (remaining !== null && /^\d+$/.test(remaining)) this.remaining = Number(remaining);
       if (status === 429 || (status === 403 && (remaining === '0' || response.headers.get('Retry-After') !== null))) this.rateLimited(response.headers, status);
       if (status !== 200 && status !== 304 && status !== 403) throw new GitHubError('http', status);
       let bytes = new Uint8Array(0);
       if (status !== 304) {
-        const limit = status === 403 ? Math.min(maxBytes, 64 * 1024) : maxBytes;
+        // A blob's success budget must not prevent reading a bounded rate-limit diagnostic.
+        const limit = status === 403 ? FORBIDDEN_DIAGNOSTIC_LIMIT : maxBytes;
+        const overflow = status === 403 ? 'invalid-response' : 'limit';
         const length = response.headers.get('Content-Length');
         const encoding = response.headers.get('Content-Encoding');
-        if ((!encoding || encoding === 'identity') && length !== null && /^\d+$/.test(length) && Number(length) > limit) throw new GitHubError(status === 403 ? 'http' : 'limit', status);
-        if (!response.body) throw new GitHubError(status === 403 ? 'http' : 'invalid-response', status);
+        if ((!encoding || encoding === 'identity') && length !== null && /^\d+$/.test(length) && Number(length) > limit) throw new GitHubError(overflow, status);
+        if (!response.body) throw new GitHubError('invalid-response', status);
         reader = response.body.getReader();
         const chunks: Uint8Array[] = [];
         let size = 0;
@@ -171,7 +176,7 @@ export class GitHubTransport {
           if (part.done) break;
           if (!part.value || part.value.byteLength === 0) continue;
           size += part.value.byteLength;
-          if (size > limit) throw new GitHubError(status === 403 ? 'http' : 'limit', status);
+          if (size > limit) throw new GitHubError(overflow, status);
           chunks.push(part.value.slice());
         }
         bytes = new Uint8Array(size);
@@ -180,17 +185,22 @@ export class GitHubTransport {
         consumed = true;
       }
       if (status === 403) {
-        let secondary = false;
-        try { secondary = /secondary rate limit|abuse detection/i.test(String(object(jsonPayload({status, bytes, etag: null, link: null})).message)); } catch { /* authorization failure */ }
-        if (secondary) this.rateLimited(response.headers, status);
+        let message: unknown;
+        try { message = object(jsonPayload({status, bytes, etag: null, link: null})).message; }
+        catch { throw new GitHubError('invalid-response', status); }
+        if (typeof message !== 'string' || !message.trim()) throw new GitHubError('invalid-response', status);
+        if (/secondary rate limit|abuse detection/i.test(message)) this.rateLimited(response.headers, status);
         throw new GitHubError('http', status);
       }
       if (status === 200) this.secondaryDelay = 60_000;
       check();
       return {status, bytes, etag: response.headers.get('ETag'), link: response.headers.get('Link')};
     } catch (error) {
-      if (error instanceof GitHubError) throw error;
-      throw new GitHubError('offline');
+      if (error instanceof GitHubError) {
+        if (forbidden && error.code === 'timeout') throw new GitHubError('timeout', 403);
+        if (!forbidden || error.code !== 'offline') throw error;
+      }
+      throw forbidden ? new GitHubError('invalid-response', 403) : new GitHubError('offline');
     } finally {
       timer();
       options.signal?.removeEventListener('abort', onAbort);

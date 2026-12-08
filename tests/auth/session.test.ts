@@ -89,6 +89,85 @@ test('a failed GET replay after 401 cannot dispatch a second replay', async () =
   expect(session.status).toBe('locked');
 });
 
+test('a rate-limited 403 on the GET replay keeps the revalidated repository visible', async () => {
+  const tokens: string[] = [];
+  let checks = 0;
+  const {session, store} = await fixture(async (url, request) => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    if (url.endsWith('/user')) checks++;
+    const info = inventory(url);
+    if (info) return info;
+    tokens.push(request.headers.Authorization);
+    return tokens.length === 1 ? new Response(null, {status: 401}) : new Response(null, {status: 403, headers: {'Retry-After': '5'}});
+  });
+  const path = '/repos/sample-owner/fixture';
+  await expect(session.repositoryGet(4, path)).rejects.toMatchObject({code: 'rate-limit', status: 403, retryAt: 5000});
+  expect(session.list().map(v => v.id)).toEqual([4]);
+  expect(session.access(4).signal.aborted).toBe(false);
+  await expect(session.repositoryGet(4, path)).rejects.toMatchObject({code: 'rate-limit', retryAt: 5000});
+  expect(tokens).toEqual(['Bearer ghu_first', 'Bearer ghu_next']);
+  expect(checks).toBe(2);
+  expect(store.events).not.toContain('purge:4');
+});
+
+test('an unclassifiable forbidden GET replay does not revoke the revalidated lease', async () => {
+  let calls = 0;
+  const {session, store} = await fixture(async url => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    return inventory(url) ?? new Response(null, {status: ++calls === 1 ? 401 : 403});
+  });
+  await expect(session.repositoryGet(4, '/repos/sample-owner/fixture')).rejects.toMatchObject({code: 'invalid-response', status: 403});
+  expect(session.list().map(v => v.id)).toEqual([4]);
+  expect(store.events).not.toContain('purge:4');
+});
+
+test('a broken diagnostic stream on the GET replay does not revoke the revalidated lease', async () => {
+  let calls = 0;
+  const {session} = await fixture(async url => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    const info = inventory(url);
+    if (info) return info;
+    if (++calls === 1) return new Response(null, {status: 401});
+    const diagnostic = new ReadableStream({start(c) { c.error(new Error('fixture stream failure')); }});
+    return new Response(diagnostic, {status: 403});
+  });
+  await expect(session.repositoryGet(4, '/repos/sample-owner/fixture')).rejects.toMatchObject({code: 'invalid-response', status: 403});
+  expect(session.list().map(v => v.id)).toEqual([4]);
+});
+
+test('a stalled forbidden diagnostic on the GET replay still honors the request deadline', async () => {
+  let calls = 0;
+  const reading = deferred<void>();
+  const {session, time} = await fixture(async url => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    const info = inventory(url);
+    if (info) return info;
+    if (++calls === 1) return new Response(null, {status: 401});
+    return {status: 403, headers: new Headers(), body: {getReader: () => ({
+      read: () => { reading.resolve(); return new Promise(() => {}); }, cancel: async () => {}, releaseLock() {},
+    })}};
+  });
+  const result = session.repositoryGet(4, '/repos/sample-owner/fixture', {deadline: 100}).catch(error => error);
+  await reading.promise;
+  time.advance(100);
+  expect(await result).toMatchObject({code: 'timeout', status: 403});
+  expect(session.list().map(v => v.id)).toEqual([4]);
+});
+
+test.each([403, 404])('a confirmed %i on the GET replay is denied and triggers inventory exclusion', async (status: number) => {
+  let calls = 0;
+  const {session, store} = await fixture(async url => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    const info = inventory(url, calls < 2 ? [repo] : []);
+    if (info) return info;
+    return ++calls === 1 ? new Response(null, {status: 401}) : json({message: 'Resource not accessible by integration'}, {status});
+  });
+  await expect(session.repositoryGet(4, '/repos/sample-owner/fixture')).rejects.toMatchObject({code: 'denied', status});
+  expect(calls).toBe(2);
+  expect(session.list()).toEqual([]);
+  expect(store.events).toContain('purge:4');
+});
+
 test('resuming during a connection save rechecks before adopting the inventory', async () => {
   const store = setupStorage();
   const saveStarted = deferred<void>();
@@ -137,7 +216,7 @@ test('403 hides the target immediately; completed exclusion purges only that rep
   const entered = deferred<void>();
   const {session, store} = await fixture(async url => {
     if (!permitted && url.endsWith('/user')) { entered.resolve(); return verify.promise; }
-    return inventory(url, permitted ? [repo] : []) ?? new Response(null, {status: 403});
+    return inventory(url, permitted ? [repo] : []) ?? json({message: 'Resource not accessible by integration'}, {status: 403});
   });
   permitted = false;
   const failed = session.repositoryGet(4, '/repos/sample-owner/fixture');
