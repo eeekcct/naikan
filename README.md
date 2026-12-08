@@ -32,6 +32,6 @@ With the export running, run `node tests/ui-browser.mjs http://127.0.0.1:8175` i
 
 - Verify redirect refusal, bounded decoded responses and cancellation on native devices. The current runtime refuses to open a private connection rather than using an unverified backend.
 - Verify durable credential and purge storage, device lock, backups and app-switcher privacy on both platforms.
-- Wire the bounded persistent cache and stable reading identities to the authorized app runtime. Validate restart and authorization revocation with synthetic private repositories before release.
+- Supply the bounded persistent cache and a durable, purge-verified backing store for authorized reading progress. Synthetic runtime tests cover stable position mapping across leases and recreated runtimes; device restart and live authorization revocation remain unverified.
 
 See [the application integration notes](src/application/README.md) and [native adapter gates](src/platform/README.md) for the remaining work. No custom backend is required by the proposed architecture.

@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { NativeApplication, NativeState } from '../application/native-runtime';
-import type { DataProvider, Progress, ReadingStore } from './port';
+import type { DataProvider, ReadingStore } from './port';
 
 export type Scenario = 'ready' | 'checking' | 'locked' | 'failed' | 'indexing' | 'partial' | 'empty';
 type AppModel = { data: DataProvider; store: ReadingStore } & (
@@ -20,7 +20,4 @@ export function useUi() {
 export function useReadingStore() {
   const { store } = useUi();
   return store;
-}
-export function updateProgress(store: ReadingStore, update: (previous: Progress) => Progress) {
-  store.save(update(store.load()));
 }

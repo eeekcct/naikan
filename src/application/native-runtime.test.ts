@@ -4,7 +4,8 @@ import type { GitHubFetch } from '../core/githubTransport';
 import { clock, deferred, json } from '../../tests/auth/helpers';
 import { initialPair, inventory, repo, setupStorage } from '../../tests/auth/sessionFixtures';
 import { createNativeApplication } from './native-runtime';
-import type { Progress } from '../ui/port';
+import type { ReadingPersistence, ReadingScope, SavedPosition } from '../integration/reading-persistence';
+import { resolveReaderContent } from '../ui/reading';
 
 const clientId = 'Iv1.synthetic';
 const device = { device_code: 'fixture_device', user_code: 'ABCD-EFGH', verification_uri: DEVICE_VERIFICATION_URL, interval: 5, expires_in: 60 };
@@ -27,15 +28,44 @@ function setup(fetch: GitHubFetch = syntheticFetch, active = true) {
   const calls: string[] = [];
   const opened: string[] = [];
   let reads = 0;
-  let progress: Progress = { size: 22, positions: [] };
-  const app = createNativeApplication({
+  const sizes = new Map([[7, 22]]);
+  const records = new Map<string, string>();
+  const scopeKey = (scope: ReadingScope) => `${scope.accountId}/${scope.repositoryId}`;
+  const positions = (scope: ReadingScope = { accountId: 7, repositoryId: 4 }): SavedPosition[] => JSON.parse(records.get(scopeKey(scope)) ?? '[]');
+  const positionReads: ReadingScope[] = [];
+  const positionWrites: ReadingScope[] = [];
+  let order = 0;
+  const readingStore: ReadingPersistence = {
+    loadSize(accountId) { reads++; return sizes.get(accountId); },
+    saveSize(accountId, size) { sizes.set(accountId, size); return true; },
+    loadPositions(scope) { positionReads.push(scope); return positions(scope); },
+    savePosition(scope, position) {
+      positionWrites.push(scope);
+      const previous = positions(scope).filter(item => item.workId !== position.workId || item.editionId !== position.editionId);
+      records.set(scopeKey(scope), JSON.stringify([...previous, { ...position, order: ++order }].slice(-100)));
+      return true;
+    },
+  };
+  const purge = storage.storage.purgeData;
+  const verify = storage.storage.verifyPurged;
+  const purgedKeys = ({ accountId, repositoryId }: { accountId: number; repositoryId?: number }) => [...records.keys()]
+    .filter(key => repositoryId === undefined ? key.startsWith(`${accountId}/`) : key === `${accountId}/${repositoryId}`);
+  storage.storage.purgeData = async marker => {
+    for (const key of purgedKeys(marker)) records.delete(key);
+    if (marker.repositoryId === undefined) sizes.delete(marker.accountId);
+    await purge(marker);
+  };
+  storage.storage.verifyPurged = async marker => purgedKeys(marker).length === 0 &&
+    (marker.repositoryId !== undefined || !sizes.has(marker.accountId)) && await verify(marker);
+  const makeApplication = () => createNativeApplication({
     clock: time, sessionStorage: storage.storage,
-    readingStore: { load() { reads++; return progress; }, save(value) { progress = value; } },
+    readingStore,
     lifecycle: { isActive: () => active, subscribe(fn) { listeners.add(fn); return () => { listeners.delete(fn); }; } },
     async openBrowser(url) { opened.push(url); },
     fetch(url, req) { calls.push(url); return fetch(url, req); },
   });
-  return { app, time, storage, calls, opened, listeners, reads: () => reads, progress: () => progress,
+  return { app: makeApplication(), makeApplication, time, storage, calls, opened, listeners, reads: () => reads,
+    size: () => sizes.get(7), positions, positionReads, positionWrites, readingStore,
     foreground(next: boolean) { active = next; for (const listener of listeners) listener(next); } };
 }
 
@@ -56,7 +86,7 @@ test('native release defaults to disabled, never a fixture or an empty authorize
 });
 
 test('device flow hands off to a durable session before exposing the repository or reading store', async () => {
-  const { app, time, calls, opened, storage, reads, progress } = setup();
+  const { app, time, calls, opened, storage, reads, size } = setup();
   let entered = false;
   const durable = deferred<void>();
   const write = storage.storage.writeSession;
@@ -85,15 +115,15 @@ test('device flow hands off to a durable session before exposing the repository 
   expect(app.getSnapshot().state).toBe('authorized');
   expect(app.data.repositories.map(repo => repo.label)).toEqual(['fixture']);
   expect(app.store.load().size).toBe(22);
-  app.store.save({ size: 30, positions: [] });
-  expect(progress().size).toBe(30);
+  app.store.saveSize(30);
+  expect(size()).toBe(30);
   expect(storage.record()?.phase).toBe('ready');
   const logout = app.logout();
   expect(app.data.access).toBe('checking');
   expect(app.data.repositories).toEqual([]);
-  app.store.save({ size: 16, positions: [] });
-  expect(progress().size).toBe(30);
+  app.store.saveSize(16);
   await logout;
+  expect(size()).toBeUndefined();
   expect(storage.record()).toBeNull();
   expect(app.getSnapshot().state).toBe('disconnected');
   stop();
@@ -129,7 +159,7 @@ test('restore cannot publish while inactive and foreground failure is not an emp
 });
 
 test('lease expiry invalidates mounted consumers and blocks captured progress callbacks', async () => {
-  const { app, storage, time, progress } = setup();
+  const { app, storage, time, size } = setup();
   await storage.storage.writeSession({ phase: 'ready', clientId, accountId: 7, generation: 1, repositoryIds: [4], pair: initialPair });
   const stop = app.attach();
   await settle();
@@ -139,8 +169,8 @@ test('lease expiry invalidates mounted consumers and blocks captured progress ca
   time.advance(300_000);
   expect(notified).toBe(true);
   expect(app.data.repositories).toEqual([]);
-  app.store.save({ size: 16, positions: [] });
-  expect(progress().size).toBe(22);
+  app.store.saveSize(16);
+  expect(size()).toBe(22);
   unsub();
   stop();
 });
@@ -153,7 +183,7 @@ test('a synthetic pinned chapter loads lazily, presents a retryable failure and 
   const blob = (path: string, digit: string, content: string) => ({ path, type: 'blob', mode: '100644', sha: sha(digit), size: content.length });
   let blockChapter = true;
   const chapterPath = `/git/blobs/${sha('4')}`;
-  const { app, calls, storage, foreground, progress } = setup(async (url, request) => {
+  const { app, makeApplication, calls, storage, foreground, positions, size, positionWrites } = setup(async (url, request) => {
     const pathname = new URL(url).pathname;
     const prefix = '/repos/sample-owner/fixture';
     if (pathname === prefix) return json(repo);
@@ -186,18 +216,49 @@ test('a synthetic pinned chapter loads lazily, presents a retryable failure and 
   ] } });
   const captured = app.getSnapshot();
   const target = { book: book.id, edition: edition.id, chapter: part.id, anchor: 'opening' };
-  captured.store.save({ size: 26, positions: [target] });
-  expect(progress().positions).toEqual([target]);
+  captured.store.saveSize(26);
+  captured.store.savePosition(target);
+  expect(positions()).toEqual([{ workId: 'book', editionId: 'first', chapterId: 'one', anchor: 'opening', order: 1 }]);
+  expect(positionWrites).toEqual([{ accountId: 7, repositoryId: 4 }]);
   foreground(false);
   expect(captured.data.chapter!(book.id, edition.id, part.id)).toEqual({ status: 'locked' });
   expect(captured.store.load().positions).toEqual([]);
   foreground(true);
   await settle();
   expect(app.data.access).toBe('ready');
-  captured.store.save({ size: 16, positions: [] });
-  expect(progress().size).toBe(26);
+  captured.store.saveSize(16);
+  expect(size()).toBe(26);
   expect(open()).toEqual({ status: 'missing' });
+  const restored = (runtime: typeof app) => {
+    const [next] = runtime.data.books;
+    const [version] = next.editions;
+    return { book: next.id, edition: version.id, chapter: version.chapters[0].id, anchor: 'opening' };
+  };
+  await until(() => app.data.books.length > 0);
+  expect(restored(app).chapter).not.toBe(target.chapter);
+  expect(app.store.load().positions).toEqual([restored(app)]);
+  const current = restored(app);
+  await until(() => app.data.chapter!(current.book, current.edition, current.chapter).status === 'ready');
+  expect(captured.store.savePosition(current)).toBe(false);
+  expect(app.store.savePosition(target)).toBe(false);
+  expect(positionWrites).toHaveLength(1);
   stop();
+
+  const restarted = makeApplication();
+  const detach = restarted.attach();
+  await until(() => restarted.data.books.length > 0);
+  const resumed = restored(restarted);
+  expect(resumed.chapter).not.toBe(target.chapter);
+  expect(restarted.store.load().positions).toEqual([resumed]);
+  const [currentBook] = restarted.data.books;
+  const resolve = () => resolveReaderContent(currentBook, {}, restarted.store.load().positions, restarted.data.chapter);
+  expect(resolve().status).toBe('loading');
+  await until(() => resolve().status === 'ready');
+  expect(resolve()).toMatchObject({ target: resumed });
+  await restarted.logout();
+  expect(positions()).toEqual([]);
+  expect(size()).toBeUndefined();
+  detach();
 });
 
 test('logout stays disconnected when a superseded repository recheck fails', async () => {

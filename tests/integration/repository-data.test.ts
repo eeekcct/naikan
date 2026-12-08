@@ -3,7 +3,9 @@ import type { RepositorySnapshot, TreeEntry, TreeResult } from '../../src/core/g
 import { GitHubError } from '../../src/core/githubTransport';
 import type { RepositoryAccess, SessionStatus } from '../../src/core/session';
 import { createRepositoryData } from '../../src/integration/repository-data';
+import type { ReadingPersistence, SavedPosition } from '../../src/integration/reading-persistence';
 import type { Result } from '../../src/ui/port';
+import { resolveReaderContent, selectReadingChapter } from '../../src/ui/reading';
 
 const text = (value: string) => new TextEncoder().encode(value);
 const folder = (path: string): TreeEntry => ({ path, type: 'tree', mode: '040000', sha: '3'.repeat(40) });
@@ -197,6 +199,68 @@ test('a revoked lease drops the old ID and rejects late content even after recon
   expect(data.browse(repo.id)).toEqual({ status: 'missing' });
   expect(data.document(item.id)).toEqual({ status: 'missing' });
   expect(data.search('late heading', {})).toEqual([]);
+});
+
+test('reading progress uses the authorized scope even when repositories share config IDs', async () => {
+  const config = JSON.stringify({ version: 1, bookshelf: [{ id: 'work', label: 'Sample', shelf: 'fiction',
+    editions: [{ id: 'first', label: 'First', chapters: [{ id: 'start', label: 'Start', path: 'fixture.md' }] }] }] });
+  const contents = { 'naikan.json': config, 'fixture.md': '# Opening\n\nSynthetic paragraph' };
+  const { data, calls, revoke, reconnect } = fixture({ nested: { '': Object.entries(contents).map(([path, value]) => file(path, value)) }, contents });
+  const identity = { workId: 'work', editionId: 'first', chapterId: 'start', anchor: 'opening' };
+  const opening: SavedPosition = { ...identity, order: 1 };
+  const scopes: string[] = [];
+  const writes: unknown[] = [];
+  let stored = opening;
+  let durable = false;
+  const backing: ReadingPersistence = {
+    loadSize: () => undefined,
+    saveSize: () => true,
+    loadPositions({ accountId, repositoryId }) {
+      scopes.push(`${accountId}/${repositoryId}`);
+      return accountId === 1 && repositoryId === 12 ? [stored] : [];
+    },
+    savePosition(scope, pos) {
+      if (!durable) throw new Error('synthetic write failure');
+      writes.push([scope, pos]);
+      return true;
+    },
+  };
+  const store = data.readingStore(backing, () => true);
+  const [first, second] = await settled(() => data.books, books => books.length === 2);
+  const target = { book: second.id, edition: second.editions[0].id, chapter: second.editions[0].chapters[0].id, anchor: 'opening' };
+  expect(store.load().positions).toEqual([target]);
+  expect(scopes).toEqual(['1/11', '1/12']);
+  expect(selectReadingChapter(second, {}, [target]).status).toBe('ready');
+  expect(calls.some(call => call.endsWith(':fixture.md'))).toBe(false);
+  expect(store.savePosition(target)).toBe(false); // No chapter body has authorized this anchor yet.
+  const read = () => resolveReaderContent(second, {}, store.load().positions, data.chapter);
+  await settled(read, value => value.status === 'ready');
+  expect(store.savePosition(target)).toBe(false); // Backing rejected the write.
+  durable = true;
+  expect(store.savePosition({ ...target, book: first.id })).toBe(false);
+  expect(store.savePosition({ ...target, anchor: 'not-a-block' })).toBe(false);
+  expect(store.savePosition(target)).toBe(true);
+  expect(writes).toEqual([[{ accountId: 1, repositoryId: 12 }, identity]]);
+
+  stored = { ...opening, anchor: 'removed-heading' };
+  expect(read()).toMatchObject({ status: 'ready', target, notice: 'anchor-missing' });
+  stored = { ...opening, chapterId: 'removed-chapter' };
+  expect(read().status).toBe('chapter-missing');
+  stored = { ...opening, editionId: 'removed-edition' };
+  expect(read().status).toBe('edition-missing');
+  stored = { ...opening, editionId: 'untrusted/path' };
+  expect(store.load().positions).toEqual([]);
+
+  const readCount = scopes.length;
+  revoke();
+  expect(store.load().positions).toEqual([]);
+  expect(scopes).toHaveLength(readCount);
+  reconnect();
+  await settled(() => data.books, books => books.length === 2);
+  expect(store.load().positions).toEqual([]);
+  expect(scopes.slice(readCount)).toEqual(['2/11', '2/12']);
+  expect(store.savePosition(target)).toBe(false);
+  expect(writes).toHaveLength(1);
 });
 
 test('a limited folder stays distinct from empty and retry reopens transient document failure', async () => {

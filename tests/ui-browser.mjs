@@ -94,7 +94,16 @@ try {
   await screenshot('reader-dark');
   await click('ホーム'); await cdp('Page.reload'); await text('リポジトリ');
   await click('本棚'); await click('潮の標本を続きから読む');
-  await text('灯る窓'); await wait('location.search.includes("edition=revised") && location.search.includes("anchor=window")');
+  await text('灯る窓'); await wait('location.pathname === "/read/lighthouse" && location.search === ""');
+  // Erase the previous fixture record; the reader must save its restored position anew.
+  await js(`(() => {
+    const key = 'naikan.synthetic.reading.v1';
+    const saved = JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify({ ...saved, positions: [] }));
+  })()`);
+  await click('位置を保存');
+  await wait(`JSON.parse(localStorage.getItem('naikan.synthetic.reading.v1')).positions.some(p =>
+    p.book === 'lighthouse' && p.edition === 'revised' && p.chapter === 'arrivals' && p.anchor === 'window')`, 'restored edition, chapter and heading saved again');
   await click('文字サイズ'); await text('22'); await click('完了');
   await click('次の章'); await text('朝の汽笛'); await click('前の章'); await text('灯る窓');
   await click('ホーム'); await click('リポジトリ'); await click('サンプル資料室'); await click('観測資料');

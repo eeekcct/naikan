@@ -2,7 +2,8 @@ import { ConnectionController, type ConnectionAdapter, type ConnectionAppState }
 import { DeviceFlow } from '../core/githubDevice';
 import { GitHubRepositorySource } from '../core/githubRepository';
 import { GitHubError, GitHubTransport, type GitHubClock, type GitHubFetch } from '../core/githubTransport';
-import { GitHubSession, type SessionStorage } from '../core/session';
+import { GitHubSession, type RepositoryAccess, type SessionStorage } from '../core/session';
+import type { ReadingPersistence } from '../integration/reading-persistence';
 import { createRepositoryData } from '../integration/repository-data';
 import type { DataProvider, ReadingStore } from '../ui/port';
 import { readProgress } from '../ui/reading';
@@ -26,7 +27,7 @@ export interface NativeApplicationPorts {
   readonly clock: GitHubClock;
   readonly sessionStorage: SessionStorage;
   /** Private storage, covered by the session store's verified purge for full and scoped removal. */
-  readonly readingStore: ReadingStore;
+  readonly readingStore: ReadingPersistence;
   readonly lifecycle: ConnectionAppState;
   readonly openBrowser: ConnectionAdapter['openBrowser'];
 }
@@ -36,7 +37,7 @@ const idle = () => {};
 const cleanupIdle = () => idle;
 const skip = async () => {};
 const defaults = () => readProgress(null);
-const closedStore: ReadingStore = { load: defaults, save: idle };
+const closedStore: ReadingStore = { load: defaults, savePosition: () => false, saveSize: idle };
 const disabledData: DataProvider = { access: 'disabled', index: 'ready', repositories: [], categories: [], books: [], search: () => [],
   browse: locked, document: locked, chapter: locked, retry: idle };
 const disabledSnapshot: ApplicationSnapshot = { state: 'disabled', data: disabledData, store: closedStore };
@@ -63,7 +64,7 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
   let restoreTask: Promise<void> | undefined;
   let leaseEnd: number | undefined;
   let stopTimer: (() => void) | undefined;
-  let storeScope: object | undefined;
+  let storePermit: RepositoryAccess | undefined;
 
   function state(): NativeState {
     if (!attached || !active) return 'locked';
@@ -79,12 +80,30 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
     if (current === 'authorized' || current === 'empty') return 'ready';
     return current === 'disconnected' ? 'locked' : current;
   };
+  const isLive = (permit: RepositoryAccess) => {
+    try { permit.assert(); return true; }
+    catch { return false; }
+  };
+  function accountGrant(): RepositoryAccess | undefined {
+    if (state() !== 'authorized') return;
+    const repo = session.list()[0];
+    if (repo) {
+      try { return session.access(repo.id); }
+      catch { /* The lease changed during selection. */ }
+    }
+  }
 
   function publish() {
     const before = snapshot.state;
     const current = state();
-    if (current !== 'authorized') storeScope = undefined;
-    const store = current !== 'authorized' ? closedStore : before === 'authorized' ? snapshot.store : guardedStore(storeScope = {});
+    const grant = accountGrant();
+    let store = closedStore;
+    if (!grant) storePermit = undefined;
+    else if (storePermit && isLive(storePermit)) store = snapshot.store;
+    else {
+      storePermit = grant;
+      store = projection.readingStore(readingStore, () => storePermit === grant && state() === 'authorized' && isLive(grant));
+    }
     // Preserve live access guards while changing the provider identity for consumers.
     snapshot = { state: current, data: Object.create(data), store };
     const nextEnd = ready() ? session.leaseExpiresAt : undefined;
@@ -180,13 +199,6 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
     } catch { /* The snapshot exposes a sanitized failure. */ }
   }
 
-  function guardedStore(scope: object): ReadingStore {
-    const currentGrant = () => scope === storeScope && state() === 'authorized';
-    return {
-      load() { return currentGrant() ? readingStore.load() : defaults(); },
-      save(progress) { if (currentGrant()) readingStore.save(progress); },
-    };
-  }
 
   const data: DataProvider = {
     get access() { return access(); },

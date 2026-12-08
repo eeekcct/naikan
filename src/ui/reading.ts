@@ -20,7 +20,8 @@ export function readProgress(raw: string | null): Progress {
   return { size: defaultSize, positions: [] };
 }
 
-function selectChapter(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
+/** Resolve shelf metadata only; reading Chapter.blocks may dispatch a private blob request. */
+export function selectReadingChapter(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
   const last = [...positions].reverse().find(p => p.book === book.id && (!requested.edition || p.edition === requested.edition));
   const editionId = requested.edition ?? last?.edition ?? book.editions[0]?.id;
   const edition = book.editions.find(e => e.id === editionId);
@@ -42,7 +43,7 @@ function resolveAnchor(book: string, edition: string, chapter: Chapter, wanted?:
 }
 
 export function resolveReadingTarget(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
-  const selection = selectChapter(book, requested, positions);
+  const selection = selectReadingChapter(book, requested, positions);
   if (selection.status !== 'ready') return selection;
   const { status, edition, chapter, wanted } = selection;
   return { status, edition, chapter, ...resolveAnchor(book.id, edition.id, chapter, wanted) };
@@ -50,7 +51,7 @@ export function resolveReadingTarget(book: Book, requested: Partial<ReadingTarge
 
 export function resolveReaderContent(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[], load: DataProvider['chapter']) {
   if (!load) return resolveReadingTarget(book, requested, positions);
-  const selection = selectChapter(book, requested, positions);
+  const selection = selectReadingChapter(book, requested, positions);
   if (selection.status !== 'ready') return selection;
   const { edition, chapter, wanted } = selection;
   const result = load(book.id, edition.id, chapter.id);

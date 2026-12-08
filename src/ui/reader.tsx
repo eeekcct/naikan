@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'rea
 import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import type { Block, Book, Chapter, Edition, ReadingTarget, Shelf } from './port';
 import { AccessNotice, Action, ContentNotice, Copy, Group, Intro, Notice, Row, Screen, Section, typeface, useColors } from './primitives';
-import { updateProgress, useUi } from './provider';
-import { defaultSize, fontSizes, resolveReaderContent, resolveReadingTarget, withPosition } from './reading';
+import { useUi } from './provider';
+import { defaultSize, fontSizes, resolveReaderContent, selectReadingChapter } from './reading';
 
 const shelfNames: Record<Shelf, string> = { fiction: 'フィクション', technical: '技術' };
 const shelfOrder: Shelf[] = ['fiction', 'technical'];
@@ -20,17 +20,19 @@ export function BookshelfScreen() {
 function AuthorizedBookshelf() {
   const { data, store } = useUi();
   const [positions, setPositions] = useState(() => store.load().positions);
-  useFocusEffect(useCallback(() => { setPositions(store.load().positions); }, [store]));
+  useFocusEffect(useCallback(() => {
+    setPositions(data.access === 'ready' ? store.load().positions : []);
+  }, [data, store]));
   return <Screen title="本棚">
     <Intro label="読書" title="本棚" detail="作品を開いて版と章を選ぶか、前回の続きから読めます。" />
     {!data.books.length && data.index === 'building' ? <ContentNotice status="loading" /> : shelfOrder.map(shelf => {
       const books = data.books.filter(b => b.shelf === shelf);
       const last = [...positions].reverse().find(p => books.some(b => b.id === p.book));
       const resume = books.find(b => b.id === last?.book) ?? books[0];
-      const resolution = resume && resolveReadingTarget(resume, {}, positions);
+      const resolution = last && resume && selectReadingChapter(resume, {}, positions);
       return <Section key={shelf} title={shelfNames[shelf]}>
-        {resume && resolution ? <>
-          {last && <Resume book={resume} last={last} resolution={resolution} />}
+        {books.length ? <>
+          {resume && resolution && <Resume book={resume} resolution={resolution} />}
           <Group>{books.map((book, i) => <Row key={book.id} title={book.title} detail={book.subtitle} meta={`${book.editions.length} 版`} icon="book" first={!i} onPress={() => router.push(bookLink(book.id))} />)}</Group>
         </> : <Notice title={`${shelfNames[shelf]}の棚は空です`} detail="この棚に登録された作品はありません。" />}
       </Section>;
@@ -38,14 +40,14 @@ function AuthorizedBookshelf() {
   </Screen>;
 }
 
-function Resume({ book, last, resolution }: { book: Book; last: ReadingTarget; resolution: ReturnType<typeof resolveReadingTarget> }) {
+function Resume({ book, resolution }: { book: Book; resolution: ReturnType<typeof selectReadingChapter> }) {
   const c = useColors();
   const detail = resolution.status === 'ready' ? `${resolution.edition.label} · ${resolution.chapter.title}` : resolution.status === 'edition-missing' ? '保存した版が見つかりません。版を選び直してください。' : '保存した章が見つかりません。章を選び直してください。';
   return <View style={[s.resume, { backgroundColor: c.tint, borderColor: c.line }]}>
     <Copy tone="accent" style={s.kicker}>続きを読む</Copy>
     <Copy style={{ fontSize: 17, fontWeight: '800' }}>{book.title}</Copy>
     <Copy tone="soft">{detail}</Copy>
-    <Action label={resolution.status === 'ready' ? `${book.title}を続きから読む` : '版・章を選び直す'} variant="primary" icon="next" style={{ alignSelf: 'flex-start', maxWidth: '100%' }} onPress={() => router.push(readingLink(last))} />
+    <Action label={resolution.status === 'ready' ? `${book.title}を続きから読む` : '版・章を選び直す'} variant="primary" icon="next" style={{ alignSelf: 'flex-start', maxWidth: '100%' }} onPress={() => router.push(readingLink({ book: book.id }))} />
   </View>;
 }
 
@@ -57,7 +59,7 @@ export function BookScreen() {
   if (!book) return <Screen title="作品" fallback="/bookshelf"><ContentNotice status={data.index === 'building' ? 'loading' : 'missing'} /></Screen>;
   const edition = book.editions.find(e => e.id === editionId);
   const saved = store.load().positions;
-  const target = resolveReadingTarget(book, { edition: editionId }, saved);
+  const target = selectReadingChapter(book, { edition: editionId }, saved);
   const hasSaved = saved.some(p => p.book === id && (!editionId || p.edition === editionId));
   return <Screen title={edition ? '章を選ぶ' : '版を選ぶ'} fallback="/bookshelf">
     <Intro label={shelfNames[book.shelf]} title={book.title} detail={book.subtitle} />
@@ -108,7 +110,7 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
   const headings = chapter.blocks.filter(block => block.role === 'heading');
   const { book: bookId, edition: editionId, chapter: chapterId } = target;
   const save = useCallback(() => {
-    if (current.current) updateProgress(store, p => ({ ...p, positions: withPosition(p.positions, { book: bookId, edition: editionId, chapter: chapterId, anchor: current.current }) }));
+    return !!current.current && store.savePosition({ book: bookId, edition: editionId, chapter: chapterId, anchor: current.current });
   }, [bookId, chapterId, editionId, store]);
   useFocusEffect(useCallback(() => {
     active.current = true;
@@ -131,7 +133,7 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
   function font(nextSize: number) {
     pending.current = current.current;
     setSize(nextSize);
-    updateProgress(store, p => ({ ...p, size: nextSize }));
+    store.saveSize(nextSize);
   }
   const sizeIndex = fontSizes.findIndex(x => x === size);
   return <Screen title="リーダー" fallback="/bookshelf" fixed>
@@ -139,7 +141,7 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
       <View style={s.toolsInner}>
         <Action label="目次" icon="list" selected={panel === 'toc'} onPress={() => setPanel(panel === 'toc' ? null : 'toc')} />
         <Action label="文字サイズ" icon="type" selected={panel === 'size'} onPress={() => setPanel(panel === 'size' ? null : 'size')} />
-        <Action label={saved ? '位置を保存済み' : '位置を保存'} icon={saved ? 'check' : undefined} selected={saved} onPress={() => { if (active.current) save(); setSaved(true); }} />
+        <Action label={saved ? '位置を保存済み' : '位置を保存'} icon={saved ? 'check' : undefined} selected={saved} onPress={() => setSaved(active.current && save())} />
       </View>
     </View>
     {/* Keep the panel separate from the measured chapter scroll view. */}

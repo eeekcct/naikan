@@ -1,11 +1,13 @@
 import { buildSearchIndex, categoriesFor, createSnapshot, headingEligible, regular, resolvePath, searchIndex, viewFor,
   type DirectoryState, type HeadingBatch, type SearchIndex, type Snapshot } from '../core/catalog';
-import { parseConfig, type Config } from '../core/config';
+import { isConfigId, parseConfig, type Config } from '../core/config';
 import type { GitHubRepositorySource, RepositorySnapshot, TreeEntry, TreeResult } from '../core/githubRepository';
 import { GitHubError } from '../core/githubTransport';
 import type { GitHubSession, RepositoryAccess } from '../core/session';
-import type { Access, Block, Chapter, ContentStatus, DataProvider, Directory, Document, Entry, Repo, Result } from '../ui/port';
+import type { Access, Block, Chapter, ContentStatus, DataProvider, Directory, Document, Entry, ReadingStore, ReadingTarget, Repo, Result } from '../ui/port';
+import { defaultSize, fontSizes } from '../ui/reading';
 import { materializePreview } from './preview';
+import { anchorLimit, positionLimit, type ReadingPersistence } from './reading-persistence';
 import { materializeShelf } from './shelf';
 
 export interface RepositoryDataOptions {
@@ -18,6 +20,7 @@ export interface RepositoryData extends DataProvider {
   sync(): void;
   dispose(): void;
   chapter(book: string, edition: string, chapter: string): Result<Chapter>;
+  readingStore(backing: ReadingPersistence, currentGrant: () => boolean): ReadingStore;
 }
 type State = {
   permit: RepositoryAccess;
@@ -40,7 +43,9 @@ type State = {
   onAbort(): void;
 };
 let nextId = 0;
-const opaque = () => `n${(++nextId).toString(36)}`;
+// Avoid recycling the previous process's route IDs. This nonce is not an authorization check.
+const routeNonce = [Math.random(), Math.random()].map(value => value.toString(36).slice(2)).join('-');
+const opaque = () => `n${routeNonce}-${(++nextId).toString(36)}`;
 const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const parent = (path: string) => path.split('/').slice(0, -1).join('/');
 const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -115,7 +120,12 @@ export function createRepositoryData({ session, source, invalidate }: Repository
       let id = state.shelfIds.get(key);
       if (!id) { id = opaque(); state.shelfIds.set(key, id); }
       return id;
-    }, path => readBlocks(state, path));
+    }, path => readBlocks(state, path), (path, anchor) => {
+      const result = state.documents.get(path);
+      if (!result || !('value' in result)) return false;
+      const { preview } = result.value;
+      return (preview.kind === 'text' || preview.kind === 'markdown') && preview.blocks.some(block => block.id === anchor);
+    });
   };
   const dispatch = (state: State, run: () => Promise<void>, fail: (status: ContentStatus) => void) => {
     // A superseded generation's request must not hold up work on the new snapshot.
@@ -294,7 +304,63 @@ export function createRepositoryData({ session, source, invalidate }: Repository
     return preview.kind === 'text' || preview.kind === 'markdown' ? { status: result.status, value: preview.blocks } : { status: 'unsupported' };
   };
 
+  function readingStore(backing: ReadingPersistence, currentGrant: () => boolean): ReadingStore {
+    const allowed = (state: State) => currentGrant() && access() === 'ready' && live(state);
+    const scope = ({ permit }: State) => ({ accountId: permit.accountId, repositoryId: permit.repository.id });
+    return {
+      load() {
+        let size: number = defaultSize;
+        if (!currentGrant()) return { size, positions: [] };
+        const granted = active();
+        const first = granted[0];
+        if (first && allowed(first)) {
+          try { const saved = backing.loadSize(first.permit.accountId); size = fontSizes.find(option => option === saved) ?? defaultSize; }
+          catch { /* Preferences are unavailable; continue with the default. */ }
+          if (!allowed(first)) size = defaultSize;
+        }
+        const positions: { target: ReadingTarget; state: State; order: number }[] = [];
+        for (const state of granted) {
+          const shelf = state.shelf;
+          if (!shelf?.books.length || !allowed(state)) continue;
+          try {
+            const saved = backing.loadPositions(scope(state));
+            if (!allowed(state)) continue;
+            for (const position of saved.slice(-positionLimit)) {
+              if (!position || !Number.isSafeInteger(position.order) || position.order < 1 ||
+                !isConfigId(position.workId) || !isConfigId(position.editionId) || !isConfigId(position.chapterId) ||
+                typeof position.anchor !== 'string' || position.anchor.length > anchorLimit) continue;
+              const target = shelf.decodePosition(position);
+              if (target) positions.push({ target, state, order: position.order });
+            }
+          } catch { /* A failed read must not write, delete, or expose stored identities. */ }
+        }
+        if (!currentGrant()) return { size: defaultSize, positions: [] };
+        return { size, positions: positions.filter(item => allowed(item.state)).sort((a, b) => a.order - b.order)
+          .slice(-positionLimit).map(item => item.target) };
+      },
+      savePosition(target) {
+        if (!currentGrant()) return false;
+        for (const state of active()) {
+          if (!allowed(state)) continue;
+          const position = state.shelf?.encodePosition(target);
+          if (!position || !allowed(state)) continue;
+          try { return backing.savePosition(scope(state), position) === true && allowed(state); }
+          catch { return false; }
+        }
+        return false;
+      },
+      saveSize(size) {
+        if (!currentGrant() || !fontSizes.some(option => option === size)) return;
+        const first = active()[0];
+        if (!first || !allowed(first)) return;
+        try { backing.saveSize(first.permit.accountId, size); }
+        catch { /* Storage failure must not prevent reading. */ }
+      },
+    };
+  }
+
   return {
+    readingStore,
     get access() { return access(); },
     get index() {
       const all = active();

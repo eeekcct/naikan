@@ -36,6 +36,9 @@ type Rule = {
 };
 const bundled: Rule & { $defs: Record<string, Rule> } = contract;
 const regexes = new Map<string, RegExp>();
+export function isConfigId(value: unknown): value is string {
+  return typeof value === 'string' && matchesRule(value, bundled.$defs.id);
+}
 function matchesRule(value: unknown, rule: Rule): boolean {
   if (rule.$ref) return matchesRule(value, bundled.$defs[rule.$ref.slice('#/$defs/'.length)]);
   if (rule.enum && !rule.enum.some(option => option === value)) return false;
