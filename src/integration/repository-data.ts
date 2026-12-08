@@ -1,7 +1,7 @@
 import { buildSearchIndex, categoriesFor, createSnapshot, headingEligible, regular, resolvePath, searchIndex, viewFor,
   type DirectoryState, type HeadingBatch, type SearchIndex, type Snapshot } from '../core/catalog';
 import { parseConfig, type Config } from '../core/config';
-import type { GitHubRepositorySource, RepositorySnapshot, TreeEntry } from '../core/githubRepository';
+import type { GitHubRepositorySource, RepositorySnapshot, TreeEntry, TreeResult } from '../core/githubRepository';
 import { GitHubError } from '../core/githubTransport';
 import type { GitHubSession, RepositoryAccess } from '../core/session';
 import type { Access, Block, Chapter, ContentStatus, DataProvider, Directory, Document, Entry, Repo, Result } from '../ui/port';
@@ -36,6 +36,7 @@ type State = {
   headings: Map<string, NonNullable<ReturnType<HeadingBatch['get']>>>;
   shelfIds: Map<string, string>;
   shelf?: ReturnType<typeof materializeShelf>;
+  queue: Promise<void>;
   onAbort(): void;
 };
 let nextId = 0;
@@ -64,30 +65,36 @@ function errorStatus(error: unknown): ContentStatus {
 /** In-memory projection of the current session's authorized, pinned snapshots. */
 export function createRepositoryData({ session, source, invalidate }: RepositoryDataOptions): RepositoryData {
   const states = new Map<number, State>();
-  let queue = Promise.resolve();
   let notified = false;
   let disposed = false;
+  let retryVersion = 0;
   const changed = () => {
     if (notified || disposed) return;
     notified = true;
     queueMicrotask(() => { notified = false; if (!disposed) invalidate(); });
   };
-  const drop = (state: State) => {
-    const id = state.permit.repository.id;
-    if (states.get(id) !== state) return;
-    states.delete(id);
+  const retire = (state: State) => {
     state.permit.signal.removeEventListener('abort', state.onAbort);
     state.meta.clear();
     state.children.clear();
+    state.directories.clear();
+    state.treeStatus.clear();
     state.documents.clear();
     state.headings.clear();
     state.ids.clear();
     state.paths.clear();
     state.shelfIds.clear();
     state.shelf = undefined;
+    state.upstream = undefined;
     state.snapshot = undefined;
     state.index = undefined;
     state.config = parseConfig().config;
+  };
+  const drop = (state: State) => {
+    const id = state.permit.repository.id;
+    if (states.get(id) !== state) return;
+    states.delete(id);
+    retire(state);
     changed();
   };
   const live = (state: State) => {
@@ -111,12 +118,53 @@ export function createRepositoryData({ session, source, invalidate }: Repository
     }, path => readBlocks(state, path));
   };
   const dispatch = (state: State, run: () => Promise<void>, fail: (status: ContentStatus) => void) => {
-    queue = queue.then(async () => {
+    // A superseded generation's request must not hold up work on the new snapshot.
+    state.queue = state.queue.then(async () => {
       if (!live(state)) return;
       try { await run(); }
       catch (error) { if (live(state)) fail(errorStatus(error)); }
       finally { changed(); }
     });
+  };
+  const makeState = (permit: RepositoryAccess, repo: Repo): State => {
+    const state: State = { permit, repo,
+      config: parseConfig().config, meta: new Map(), children: new Map(), directories: new Map([['', 'pending']]),
+      treeStatus: new Map(), ids: new Map(), paths: new Map(), documents: new Map(), headings: new Map(),
+      shelfIds: new Map(), queue: Promise.resolve(), onAbort: () => drop(state) };
+    return state;
+  };
+  const install = (state: State) => {
+    states.set(state.permit.repository.id, state);
+    state.permit.signal.addEventListener('abort', state.onAbort, { once: true });
+  };
+  const resolveHead = async (state: State) => {
+    const upstream = await source.resolve(state.permit.repository.id, { signal: state.permit.signal });
+    if (upstream.repositoryId !== state.permit.repository.id) throw new GitHubError('identity');
+    return upstream;
+  };
+  const readConfig = async (state: State, upstream: RepositorySnapshot, tree: Extract<TreeResult, { kind: 'ready' }>) => {
+    // The reserved root config is the only blob read before a document is opened.
+    const configEntry = tree.entries.find(item => item.path === 'naikan.json' && regular(item));
+    let bytes: Uint8Array | undefined;
+    if (configEntry) {
+      try { bytes = await source.blob(upstream, configEntry.path, { signal: state.permit.signal }); }
+      catch (error) { if (errorStatus(error) !== 'limit') throw error; }
+    }
+    return parseConfig(bytes).config;
+  };
+  const collectTree = (state: State, path: string, tree: Extract<TreeResult, { kind: 'ready' }>) => {
+    state.treeStatus.delete(path);
+    state.directories.set(path, 'complete');
+    for (const item of tree.entries) {
+      if (!state.meta.has(item.path)) {
+        const key = parent(item.path);
+        const items = state.children.get(key);
+        if (items) items.push(item);
+        else state.children.set(key, [item]);
+        state.meta.set(item.path, item);
+      }
+      if (tree.recursive && item.type === 'tree') state.directories.set(item.path, 'complete');
+    }
   };
   const loadTree = (state: State, path: string) => {
     if (state.treeStatus.has(path) || !live(state)) return;
@@ -128,36 +176,18 @@ export function createRepositoryData({ session, source, invalidate }: Repository
     };
     dispatch(state, async () => {
       const request = { signal: state.permit.signal };
-      const upstream = state.upstream ?? await source.resolve(state.permit.repository.id, request);
+      const upstream = state.upstream ?? await resolveHead(state);
       if (!live(state)) return;
-      if (upstream.repositoryId !== state.permit.repository.id) throw new GitHubError('identity');
-      state.upstream = upstream;
       const tree = await source.tree(upstream, path, { ...request, recursive: path === '' });
       if (!live(state)) return;
       if (tree.kind === 'limit') { fail('limit'); return; }
       if (!path) {
-        // The reserved root config is the only blob read before a document is opened.
-        const configEntry = tree.entries.find(item => item.path === 'naikan.json' && regular(item));
-        if (configEntry) {
-          let bytes: Uint8Array | undefined;
-          try { bytes = await source.blob(upstream, configEntry.path, request); }
-          catch (error) { if (errorStatus(error) !== 'limit') throw error; }
-          if (!live(state)) return;
-          state.config = parseConfig(bytes).config;
-        }
+        const config = await readConfig(state, upstream, tree);
+        if (!live(state)) return;
+        state.config = config;
       }
-      state.treeStatus.delete(path);
-      state.directories.set(path, 'complete');
-      for (const item of tree.entries) {
-        if (!state.meta.has(item.path)) {
-          const key = parent(item.path);
-          const items = state.children.get(key);
-          if (items) items.push(item);
-          else state.children.set(key, [item]);
-          state.meta.set(item.path, item);
-        }
-        if (tree.recursive && item.type === 'tree') state.directories.set(item.path, 'complete');
-      }
+      state.upstream = upstream;
+      collectTree(state, path, tree);
       publishTree(state);
     }, fail);
   };
@@ -173,15 +203,55 @@ export function createRepositoryData({ session, source, invalidate }: Repository
       catch { continue; }
       if (permit.repository.id !== id) continue;
       const { name, owner } = permit.repository;
-      const state: State = { permit, repo: { id: opaque(), label: name, description: owner },
-        config: parseConfig().config, meta: new Map(), children: new Map(), directories: new Map([['', 'pending']]),
-        treeStatus: new Map(), ids: new Map(), paths: new Map(), documents: new Map(), headings: new Map(),
-        shelfIds: new Map(), onAbort: () => drop(state) };
-      states.set(id, state);
-      permit.signal.addEventListener('abort', state.onAbort, { once: true });
+      const state = makeState(permit, { id: opaque(), label: name, description: owner });
+      install(state);
       loadTree(state, '');
     }
     changed();
+  };
+  const refresh = async (state: State, version: number) => {
+    const current = () => version === retryVersion && access() === 'ready' && live(state);
+    if (!current()) return;
+    try {
+      const upstream = await resolveHead(state);
+      if (!current()) return;
+      if (state.snapshot?.sha === upstream.commitSha && state.upstream?.treeSha === upstream.treeSha) {
+        for (const [path, status] of [...state.treeStatus]) {
+          if (status !== 'failed' && status !== 'locked') continue;
+          state.treeStatus.delete(path);
+          loadTree(state, path);
+        }
+        for (const [path, result] of state.documents) {
+          if (result.status === 'failed' || result.status === 'locked') state.documents.delete(path);
+        }
+        return;
+      }
+      const tree = await source.tree(upstream, '', { signal: state.permit.signal, recursive: true });
+      if (!current()) return;
+      if (tree.kind === 'limit') throw new GitHubError('limit');
+      const config = await readConfig(state, upstream, tree);
+      if (!current()) return;
+
+      // Build a separate generation before changing any visible content.
+      const next = makeState(state.permit, state.repo);
+      next.upstream = upstream;
+      next.config = config;
+      collectTree(next, '', tree);
+      for (const [path, id] of state.ids) if (next.meta.has(path)) {
+        next.ids.set(path, id);
+        next.paths.set(id, path);
+      }
+      next.shelfIds = new Map(state.shelfIds);
+      publishTree(next);
+      if (!current()) return;
+      install(next);
+      retire(state);
+    } catch (error) {
+      if (current() && !state.snapshot) {
+        state.treeStatus.set('', errorStatus(error));
+        state.directories.set('', 'unavailable');
+      }
+    } finally { changed(); }
   };
   const toEntry = (state: State, item: TreeEntry, label = basename(item.path), category?: string): Entry => {
     let id = state.ids.get(item.path);
@@ -289,19 +359,13 @@ export function createRepositoryData({ session, source, invalidate }: Repository
     },
     retry() {
       if (disposed) return;
-      void session.recheck().then(() => {
+      const version = ++retryVersion;
+      void session.recheck().then(async () => {
+        if (disposed || version !== retryVersion) return;
+        const previous = [...states.values()];
         sync();
-        for (const state of active()) {
-          for (const [path, status] of [...state.treeStatus]) {
-            if (status !== 'failed' && status !== 'locked') continue;
-            state.treeStatus.delete(path);
-            loadTree(state, path);
-          }
-          for (const [path, result] of state.documents) {
-            if (result.status === 'failed' || result.status === 'locked') state.documents.delete(path);
-          }
-        }
-      }, sync);
+        for (const state of previous) await refresh(state, version);
+      }, () => { if (version === retryVersion) sync(); });
     },
     sync,
     dispose() { disposed = true; for (const state of states.values()) drop(state); },

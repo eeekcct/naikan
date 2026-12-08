@@ -24,8 +24,10 @@ async function settled<T>(read: () => T, predicate: (value: T) => boolean): Prom
 function fixture(options: {
   nested?: Readonly<Record<string, readonly TreeEntry[]>>;
   contents?: Readonly<Record<string, string>>;
-  read?: (path: string) => Promise<Uint8Array>;
-  root?: (repo: number) => TreeResult;
+  head?: () => string;
+  recheck?: () => Promise<void>;
+  read?: (path: string, snapshot: RepositorySnapshot) => Promise<Uint8Array>;
+  root?: (repo: number, snapshot: RepositorySnapshot) => TreeResult;
 } = {}) {
   const repos = [11, 12].map(id => ({ id, owner: 'synthetic', name: `sample-${id}`, defaultBranch: 'main' }));
   let status: SessionStatus = 'authorized';
@@ -44,21 +46,21 @@ function fixture(options: {
         return { repository, accountId: generation, sessionGeneration: generation, tokenGeneration: 1, signal,
           assert() { if (signal.aborted || status !== 'authorized') throw new GitHubError('locked'); } };
       },
-      async recheck() {},
+      async recheck() { await options.recheck?.(); },
     },
     source: {
       async resolve(repositoryId): Promise<RepositorySnapshot> {
         calls.push(`resolve:${repositoryId}`);
-        return { repositoryId, commitSha: '1'.repeat(40), treeSha: '2'.repeat(40) };
+        return { repositoryId, commitSha: options.head?.() ?? '1'.repeat(40), treeSha: '2'.repeat(40) };
       },
       async tree(snapshot, path = ''): Promise<TreeResult> {
         calls.push(`tree:${snapshot.repositoryId}:${path}`);
-        if (!path && options.root) return options.root(snapshot.repositoryId);
+        if (!path && options.root) return options.root(snapshot.repositoryId, snapshot);
         return { kind: 'ready', recursive: false, entries: options.nested?.[path] ?? [] };
       },
       async blob(snapshot, path) {
         calls.push(`blob:${snapshot.repositoryId}:${path}`);
-        if (options.read) return options.read(path);
+        if (options.read) return options.read(path, snapshot);
         if (options.contents && Object.hasOwn(options.contents, path)) return text(options.contents[path]);
         throw new GitHubError('invalid-response');
       },
@@ -211,4 +213,111 @@ test('a limited folder stays distinct from empty and retry reopens transient doc
   data.retry();
   await settled(() => data.document(note.id), value => value.status === 'ready');
   expect(attempts).toBe(2);
+});
+
+test('manual retry resolves the head and publishes the new tree, config and index together', async () => {
+  const oldHead = '1'.repeat(40);
+  const newHead = '2'.repeat(40);
+  let head = oldHead;
+  const config = (label: string) => JSON.stringify({ version: 1, categories: [{ id: 'all', label, include: ['**'] }] });
+  const pendingConfig = Promise.withResolvers<Uint8Array>();
+  const { data, calls } = fixture({ head: () => head,
+    root: (repo, snapshot) => ({ kind: 'ready', recursive: true, entries: repo !== 11 ? [] :
+      [file('naikan.json'), file(snapshot.commitSha === oldHead ? 'old-guide.md' : 'new-guide.md')] }),
+    read: async (_path, snapshot) => snapshot.commitSha === oldHead ? text(config('Old')) : pendingConfig.promise,
+  });
+  const [repo] = data.repositories;
+  ready(await settled(() => data.browse(repo.id), value => value.status !== 'loading'));
+  expect(data.categories).toEqual(['Old']);
+  head = newHead;
+  data.retry();
+  await settled(() => calls.filter(call => call === 'blob:11:naikan.json').length, count => count === 2);
+  expect(ready(data.browse(repo.id)).entries.map(entry => entry.path)).toContain('old-guide.md');
+  expect(data.categories).toEqual(['Old']);
+  expect(data.search('new-guide', {})).toEqual([]);
+  pendingConfig.resolve(text(config('New')));
+  await settled(() => data.categories.includes('New'), Boolean);
+  expect(ready(data.browse(repo.id)).entries.map(entry => entry.path)).toContain('new-guide.md');
+  expect(data.categories).toEqual(['New']);
+  expect(data.search('old-guide', {})).toEqual([]);
+  expect(data.search('new-guide', {})).toMatchObject([{ path: 'new-guide.md', category: 'New' }]);
+});
+
+test('a delayed old blob cannot block or populate the refreshed document and headings', async () => {
+  const oldHead = '1'.repeat(40);
+  let head = oldHead;
+  const oldBlob = Promise.withResolvers<Uint8Array>();
+  const { data, calls } = fixture({ head: () => head,
+    root: (repo, snapshot) => ({ kind: 'ready', recursive: true, entries: repo !== 11 ? [] :
+      [file('guide.md'), ...(snapshot.commitSha === oldHead ? [] : [file('new-marker.md')])] }),
+    read: async (_path, snapshot) => snapshot.commitSha === oldHead ? oldBlob.promise : text('# Fresh heading'),
+  });
+  const [repo] = data.repositories;
+  const [item] = ready(await settled(() => data.browse(repo.id), value => value.status !== 'loading')).entries;
+  expect(data.document(item.id)).toEqual({ status: 'loading' });
+  await settled(() => calls.includes('blob:11:guide.md'), Boolean);
+  head = '2'.repeat(40);
+  data.retry();
+  await settled(() => data.search('new-marker', {}).length, count => count === 1);
+  const loaded = ready(await settled(() => data.document(item.id), value => value.status !== 'loading'));
+  expect(loaded.preview).toMatchObject({ blocks: [{ text: 'Fresh heading' }] });
+
+  oldBlob.resolve(text('# Stale heading'));
+  await Bun.sleep(0); // Let the old request's continuation run before asserting.
+  expect(data.search('stale heading', {})).toEqual([]);
+  expect(data.search('fresh heading', {})).toMatchObject([{ id: item.id, anchor: 'fresh-heading' }]);
+  expect(data.document(item.id)).toMatchObject({ value: loaded });
+});
+
+test('manual retry waits for auth and cannot publish a snapshot after lease revocation', async () => {
+  const oldHead = '1'.repeat(40);
+  let head = oldHead;
+  const recheck = Promise.withResolvers<void>();
+  const config = Promise.withResolvers<Uint8Array>();
+  const { data, calls, revoke } = fixture({ head: () => head, recheck: () => recheck.promise,
+    root: (repo, snapshot) => ({ kind: 'ready', recursive: true, entries: repo !== 11 ? [] :
+      snapshot.commitSha === oldHead ? [file('old.md')] : [file('naikan.json'), file('new.md')] }),
+    read: () => config.promise,
+  });
+  const [repo] = data.repositories;
+  await settled(() => data.browse(repo.id), value => value.status === 'ready');
+  head = '2'.repeat(40);
+  data.retry();
+  await Bun.sleep(0);
+  expect(calls.filter(call => call === 'resolve:11')).toHaveLength(1);
+  recheck.resolve();
+  await settled(() => calls.includes('blob:11:naikan.json'), Boolean);
+  revoke();
+  config.resolve(text('{"version":1}'));
+  await Bun.sleep(0);
+  expect(data.access).toBe('locked');
+  expect(data.repositories).toEqual([]);
+  expect(data.browse(repo.id)).toEqual({ status: 'locked' });
+  expect(data.search('new', {})).toEqual([]);
+});
+
+test('a superseded manual retry cannot overwrite a newer snapshot', async () => {
+  const first = '1'.repeat(40);
+  const second = '2'.repeat(40);
+  const third = '3'.repeat(40);
+  let head = first;
+  const intermediateConfig = Promise.withResolvers<Uint8Array>();
+  const { data, calls } = fixture({ head: () => head,
+    root: (repo, snapshot) => ({ kind: 'ready', recursive: true, entries: repo !== 11 ? [] :
+      snapshot.commitSha === second ? [file('naikan.json'), file('intermediate.md')] :
+        [file(snapshot.commitSha === first ? 'initial.md' : 'latest.md')] }),
+    read: () => intermediateConfig.promise,
+  });
+  const [repo] = data.repositories;
+  await settled(() => data.browse(repo.id), value => value.status === 'ready');
+  head = second;
+  data.retry();
+  await settled(() => calls.includes('blob:11:naikan.json'), Boolean);
+  head = third;
+  data.retry();
+  await settled(() => data.search('latest', {}).length, count => count === 1);
+  intermediateConfig.resolve(text('{"version":1}'));
+  await Bun.sleep(0);
+  expect(ready(data.browse(repo.id)).entries.map(entry => entry.path)).toEqual(['latest.md']);
+  expect(data.search('intermediate', {})).toEqual([]);
 });
