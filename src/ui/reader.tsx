@@ -4,7 +4,7 @@ import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import type { Block, Book, Chapter, Edition, ReadingTarget, Shelf } from './port';
 import { AccessNotice, Action, ContentNotice, Copy, Group, Intro, Notice, Row, Screen, Section, typeface, useColors } from './primitives';
 import { updateProgress, useUi } from './provider';
-import { defaultSize, fontSizes, resolveReadingTarget, withPosition } from './reading';
+import { defaultSize, fontSizes, resolveReaderContent, resolveReadingTarget, withPosition } from './reading';
 
 const shelfNames: Record<Shelf, string> = { fiction: 'フィクション', technical: '技術' };
 const shelfOrder: Shelf[] = ['fiction', 'technical'];
@@ -12,13 +12,18 @@ const readingLink = (params: { book: string; edition?: string; chapter?: string;
 const bookLink = (book: string, edition?: string) => ({ pathname: '/book/[book]' as const, params: { book, ...(edition ? { edition } : {}) } });
 
 export function BookshelfScreen() {
+  const { data } = useUi();
+  if (data.access !== 'ready') return <Screen title="本棚"><AccessNotice access={data.access} retry={data.retry} /></Screen>;
+  return <AuthorizedBookshelf />;
+}
+
+function AuthorizedBookshelf() {
   const { data, store } = useUi();
   const [positions, setPositions] = useState(() => store.load().positions);
-  useFocusEffect(useCallback(() => { if (data.access === 'ready') setPositions(store.load().positions); }, [data.access, store]));
-  if (data.access !== 'ready') return <Screen title="本棚"><AccessNotice access={data.access} retry={data.retry} /></Screen>;
+  useFocusEffect(useCallback(() => { setPositions(store.load().positions); }, [store]));
   return <Screen title="本棚">
     <Intro label="読書" title="本棚" detail="作品を開いて版と章を選ぶか、前回の続きから読めます。" />
-    {shelfOrder.map(shelf => {
+    {!data.books.length && data.index === 'building' ? <ContentNotice status="loading" /> : shelfOrder.map(shelf => {
       const books = data.books.filter(b => b.shelf === shelf);
       const last = [...positions].reverse().find(p => books.some(b => b.id === p.book));
       const resume = books.find(b => b.id === last?.book) ?? books[0];
@@ -49,7 +54,7 @@ export function BookScreen() {
   const { data, store } = useUi();
   if (data.access !== 'ready') return <Screen title="作品" fallback="/bookshelf"><AccessNotice access={data.access} retry={data.retry} /></Screen>;
   const book = data.books.find(b => b.id === id);
-  if (!book) return <Screen title="作品" fallback="/bookshelf"><ContentNotice status="missing" /></Screen>;
+  if (!book) return <Screen title="作品" fallback="/bookshelf"><ContentNotice status={data.index === 'building' ? 'loading' : 'missing'} /></Screen>;
   const edition = book.editions.find(e => e.id === editionId);
   const saved = store.load().positions;
   const target = resolveReadingTarget(book, { edition: editionId }, saved);
@@ -68,19 +73,21 @@ export function ReaderScreen() {
   const { data, store } = useUi();
   if (data.access !== 'ready') return <Screen title="リーダー" fallback="/bookshelf"><AccessNotice access={data.access} retry={data.retry} /></Screen>;
   const book = data.books.find(b => b.id === id);
-  if (!book) return <Screen title="リーダー" fallback="/bookshelf"><ContentNotice status="missing" /><Action variant="pill" label="本棚へ" onPress={() => router.navigate('/bookshelf')} /></Screen>;
+  if (!book) return <Screen title="リーダー" fallback="/bookshelf"><ContentNotice status={data.index === 'building' ? 'loading' : 'missing'} /><Action variant="pill" label="本棚へ" onPress={() => router.navigate('/bookshelf')} /></Screen>;
   // Freeze resolution per navigation. A scroll save must not move the target of the open route.
   return <ResolvedReader key={`${id}:${edition ?? ''}:${chapter ?? ''}:${anchor ?? ''}`} book={book} request={{ book: id, edition, chapter, anchor }} saved={() => store.load().positions} />;
 }
 
 function ResolvedReader({ book, request, saved }: { book: Book; request: Partial<ReadingTarget>; saved: () => ReadingTarget[] }) {
+  const { data } = useUi();
   const [positions] = useState(saved);
-  const result = resolveReadingTarget(book, request, positions);
-  if (result.status !== 'ready') return <Screen title="リーダー" fallback="/bookshelf">
+  const result = resolveReaderContent(book, request, positions, data.chapter);
+  if (result.status === 'edition-missing' || result.status === 'chapter-missing') return <Screen title="リーダー" fallback="/bookshelf">
     <Notice title={result.status === 'edition-missing' ? '指定された版は見つかりません' : '指定された章は見つかりません'} detail={result.status === 'edition-missing' ? '別の版には自動で切り替えません。版を選び直してください。' : 'この版の章一覧から選び直してください。'} warning />
     <Action variant="pill" label={result.status === 'edition-missing' ? '版を選び直す' : '章一覧へ'} onPress={() => router.replace(bookLink(book.id, result.status === 'chapter-missing' ? result.edition.id : undefined))} />
   </Screen>;
-  return <ReadingPage book={book} edition={result.edition} chapter={result.chapter} target={result.target} notice={!!result.notice} />;
+  if (!('chapter' in result)) return <Screen title="リーダー" fallback="/bookshelf"><ContentNotice status={result.status} retry={data.retry} /></Screen>;
+  return <ReadingPage key={result.target.anchor} book={book} edition={result.edition} chapter={result.chapter} target={result.target} notice={!!result.notice} />;
 }
 
 function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; edition: Edition; chapter: Chapter; target: ReadingTarget; notice: boolean }) {
@@ -146,7 +153,7 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
         <Section title="この版の章"><Group>{edition.chapters.map((ch, i) => <Row title={ch.title} key={ch.id} selected={ch.id === chapter.id} meta={`${i + 1} 章`} first={!i} onPress={() => next(ch)} />)}</Group></Section>
         <Action variant="pill" label="版を切り替える" onPress={() => { if (active.current) save(); setPanel(null); router.push(bookLink(book.id)); }} />
       </> : <>
-        <Intro label="読書設定" title="文字サイズ" detail="このデモで使用する本文の文字サイズです。" />
+        <Intro label="読書設定" title="文字サイズ" detail="本文の文字サイズを変更します。" />
         <View style={s.sizeControls}>
           <Action label="文字を小さく" variant="pill" disabled={sizeIndex <= 0} onPress={() => font(fontSizes[sizeIndex - 1] ?? defaultSize)} />
           <Copy style={{ fontSize: 19, fontWeight: '800' }}>{size}</Copy>

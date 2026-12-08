@@ -1,0 +1,229 @@
+import { ConnectionController, type ConnectionAdapter, type ConnectionAppState } from '../connection/controller';
+import { DeviceFlow } from '../core/githubDevice';
+import { GitHubRepositorySource } from '../core/githubRepository';
+import { GitHubError, GitHubTransport, type GitHubClock, type GitHubFetch } from '../core/githubTransport';
+import { GitHubSession, type SessionStorage } from '../core/session';
+import { createRepositoryData } from '../integration/repository-data';
+import type { DataProvider, ReadingStore } from '../ui/port';
+import { readProgress } from '../ui/reading';
+
+export type NativeState = 'disabled' | 'checking' | 'disconnected' | 'authorized' | 'empty' | 'locked' | 'failed';
+type ApplicationSnapshot = Readonly<{ state: NativeState; data: DataProvider; store: ReadingStore }>;
+export interface NativeApplication {
+  readonly data: DataProvider;
+  readonly store: ReadingStore;
+  readonly controller?: ConnectionController;
+  getSnapshot(): ApplicationSnapshot;
+  subscribe(listener: () => void): () => void;
+  attach(): () => void;
+  retry(): Promise<void>;
+  logout(): Promise<void>;
+}
+
+/** Supply only vetted ports. `lifecycle` must mean foreground AND device unlocked. */
+export interface NativeApplicationPorts {
+  readonly fetch: GitHubFetch;
+  readonly clock: GitHubClock;
+  readonly sessionStorage: SessionStorage;
+  /** Private storage, covered by the session store's verified purge for full and scoped removal. */
+  readonly readingStore: ReadingStore;
+  readonly lifecycle: ConnectionAppState;
+  readonly openBrowser: ConnectionAdapter['openBrowser'];
+}
+
+const locked = () => ({ status: 'locked' } as const);
+const idle = () => {};
+const cleanupIdle = () => idle;
+const skip = async () => {};
+const defaults = () => readProgress(null);
+const closedStore: ReadingStore = { load: defaults, save: idle };
+const disabledData: DataProvider = { access: 'disabled', index: 'ready', repositories: [], categories: [], books: [], search: () => [],
+  browse: locked, document: locked, chapter: locked, retry: idle };
+const disabledSnapshot: ApplicationSnapshot = { state: 'disabled', data: disabledData, store: closedStore };
+const disabled: NativeApplication = {
+  data: disabledData, store: closedStore,
+  getSnapshot: () => disabledSnapshot, subscribe: cleanupIdle, attach: cleanupIdle, retry: skip, logout: skip,
+};
+
+/** No platform fallbacks: the release entry point remains closed until all ports are supplied. */
+export function createNativeApplication(ports?: NativeApplicationPorts): NativeApplication {
+  if (!ports) return disabled;
+  const { fetch, clock, sessionStorage, readingStore, lifecycle, openBrowser } = ports;
+  const transport = new GitHubTransport(fetch, clock);
+  const session = new GitHubSession(transport, sessionStorage);
+  const listeners = new Set<() => void>();
+
+  let active = false;
+  let attached = false;
+  let operation = false;
+  let lifecycleCheck = false;
+  let failed = false;
+  let revision = 0;
+  let commandRevision = 0;
+  let restoreTask: Promise<void> | undefined;
+  let leaseEnd: number | undefined;
+  let stopTimer: (() => void) | undefined;
+  let storeScope: object | undefined;
+
+  function state(): NativeState {
+    if (!attached || !active) return 'locked';
+    if (operation || lifecycleCheck) return 'checking';
+    if (failed) return 'failed';
+    const current = session.status;
+    return current === 'uninitialized' ? 'checking' : current;
+  }
+  const ready = () => { const value = state(); return value === 'authorized' || value === 'empty'; };
+  const canStart = () => state() === 'disconnected';
+  const access = () => {
+    const current = state();
+    if (current === 'authorized' || current === 'empty') return 'ready';
+    return current === 'disconnected' ? 'locked' : current;
+  };
+
+  function publish() {
+    const before = snapshot.state;
+    const current = state();
+    if (current !== 'authorized') storeScope = undefined;
+    const store = current !== 'authorized' ? closedStore : before === 'authorized' ? snapshot.store : guardedStore(storeScope = {});
+    // Preserve live access guards while changing the provider identity for consumers.
+    snapshot = { state: current, data: Object.create(data), store };
+    const nextEnd = ready() ? session.leaseExpiresAt : undefined;
+    if (leaseEnd !== nextEnd) {
+      stopTimer?.();
+      leaseEnd = nextEnd;
+      stopTimer = nextEnd === undefined ? undefined : clock.after(Math.max(0, nextEnd - clock.now()), () => {
+        leaseEnd = undefined;
+        stopTimer = undefined;
+        reconcile();
+      });
+    }
+    if ((before === 'disconnected') !== (snapshot.state === 'disconnected')) controller.syncAvailability();
+    for (const listener of listeners) listener();
+  }
+
+  function reconcile() {
+    if (ready()) projection.sync();
+    publish();
+  }
+
+  const projection = createRepositoryData({
+    session: {
+      get status() { return session.status; },
+      list: () => session.list(), access: id => session.access(id),
+      async recheck() {
+        const epoch = revision;
+        const command = commandRevision;
+        try { await session.recheck(); }
+        catch (error) { if (active && epoch === revision && command === commandRevision) failed = true; throw error; }
+        finally { publish(); }
+      },
+    },
+    source: new GitHubRepositorySource(session),
+    invalidate: publish,
+  });
+
+  async function transition(work: () => Promise<void>) {
+    if (!attached || !active || lifecycleCheck || operation) return;
+    commandRevision++;
+    operation = true;
+    failed = false;
+    publish();
+    try { await work(); }
+    catch (error) { failed = true; throw error; }
+    finally { operation = false; reconcile(); }
+  }
+
+  async function lifecycleChanged(next: boolean, restore = false) {
+    const epoch = ++revision;
+    active = next;
+    lifecycleCheck = next;
+    // setForeground invalidates the old lease and aborts in-flight work synchronously.
+    const foreground = session.setForeground(next);
+    if (restore) {
+      const task = session.startup().finally(() => { if (restoreTask === task) restoreTask = undefined; });
+      restoreTask = task;
+    }
+    reconcile();
+    try {
+      await Promise.all([foreground, restoreTask]);
+    } catch { if (epoch === revision) failed = true; }
+    finally {
+      if (epoch === revision) {
+        lifecycleCheck = false;
+        if (session.status === 'authorized' || session.status === 'empty') failed = false;
+        reconcile();
+      }
+    }
+  }
+
+  const controller = new ConnectionController({
+    flow: new DeviceFlow(transport), clock, appState: lifecycle, openBrowser, canStart,
+    session: {
+      get status() { return session.status; },
+      async connect(auth) {
+        if (!canStart()) throw new GitHubError('locked');
+        await transition(() => session.connect(auth));
+      },
+    },
+  });
+
+  async function retry() {
+    try {
+      await transition(async () => {
+        // Recover any pending purge/failed restore before verifying the inventory.
+        try { await session.retryPurge(); }
+        catch (error) {
+          if (!(error instanceof GitHubError) || error.code !== 'locked') throw error;
+          await session.recheck();
+        }
+      });
+    } catch { /* The snapshot exposes a sanitized failure. */ }
+  }
+
+  function guardedStore(scope: object): ReadingStore {
+    const currentGrant = () => scope === storeScope && state() === 'authorized';
+    return {
+      load() { return currentGrant() ? readingStore.load() : defaults(); },
+      save(progress) { if (currentGrant()) readingStore.save(progress); },
+    };
+  }
+
+  const data: DataProvider = {
+    get access() { return access(); },
+    get index() { return ready() ? projection.index : 'ready'; },
+    get repositories() { return ready() ? projection.repositories : []; },
+    get categories() { return ready() ? projection.categories : []; },
+    get books() { return ready() ? projection.books : []; },
+    search: (...args) => ready() ? projection.search(...args) : [],
+    browse: (...args) => ready() ? projection.browse(...args) : locked(),
+    document: id => ready() ? projection.document(id) : locked(),
+    chapter: (...args) => ready() ? projection.chapter(...args) : locked(),
+    retry() { if (ready()) projection.retry(); else void retry(); },
+  };
+  let snapshot: ApplicationSnapshot = { state: 'locked', data, store: closedStore };
+  return {
+    controller, data,
+    get store() { return snapshot.store; },
+    attach() {
+      if (attached) throw new Error('Native application already attached');
+      attached = true;
+      void lifecycleChanged(lifecycle.isActive(), true);
+      let mounted = true;
+      const unsubscribe = lifecycle.subscribe(next => { if (mounted && active !== next) void lifecycleChanged(next); });
+      return () => {
+        if (!mounted) return;
+        mounted = false;
+        unsubscribe();
+        attached = false;
+        void lifecycleChanged(false);
+      };
+    },
+    getSnapshot: () => snapshot,
+    subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    retry,
+    async logout() {
+      try { await transition(() => session.logout()); }
+      catch { /* Keep access closed while the session retains its purge marker. */ }
+    },
+  };
+}

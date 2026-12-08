@@ -1,4 +1,4 @@
-import type { Book, Progress, ReadingTarget } from './port';
+import type { Book, Chapter, DataProvider, Progress, ReadingTarget } from './port';
 
 export const fontSizes = [16, 19, 22, 26, 30] as const;
 export const defaultSize = 19;
@@ -20,7 +20,7 @@ export function readProgress(raw: string | null): Progress {
   return { size: defaultSize, positions: [] };
 }
 
-export function resolveReadingTarget(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
+function selectChapter(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
   const last = [...positions].reverse().find(p => p.book === book.id && (!requested.edition || p.edition === requested.edition));
   const editionId = requested.edition ?? last?.edition ?? book.editions[0]?.id;
   const edition = book.editions.find(e => e.id === editionId);
@@ -29,11 +29,31 @@ export function resolveReadingTarget(book: Book, requested: Partial<ReadingTarge
   const chapter = edition.chapters.find(c => c.id === chapterId);
   if (!chapter) return { status: 'chapter-missing', edition } as const;
   const remembered = last?.chapter === chapter.id && !requested.chapter ? last?.anchor : undefined;
-  const wanted = requested.anchor ?? remembered;
+  return { status: 'ready', edition, chapter, wanted: requested.anchor ?? remembered } as const;
+}
+
+function resolveAnchor(book: string, edition: string, chapter: Chapter, wanted?: string) {
   const block = chapter.blocks.find(b => b.id === wanted);
   const anchor = block?.id ?? chapter.blocks[0]?.id ?? '';
   return {
-    status: 'ready', edition, chapter, target: { book: book.id, edition: edition.id, chapter: chapter.id, anchor },
+    target: { book, edition, chapter: chapter.id, anchor },
     notice: wanted && !block ? 'anchor-missing' : undefined,
   } as const;
+}
+
+export function resolveReadingTarget(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[]) {
+  const selection = selectChapter(book, requested, positions);
+  if (selection.status !== 'ready') return selection;
+  const { status, edition, chapter, wanted } = selection;
+  return { status, edition, chapter, ...resolveAnchor(book.id, edition.id, chapter, wanted) };
+}
+
+export function resolveReaderContent(book: Book, requested: Partial<ReadingTarget>, positions: readonly ReadingTarget[], load: DataProvider['chapter']) {
+  if (!load) return resolveReadingTarget(book, requested, positions);
+  const selection = selectChapter(book, requested, positions);
+  if (selection.status !== 'ready') return selection;
+  const { edition, chapter, wanted } = selection;
+  const result = load(book.id, edition.id, chapter.id);
+  if (!('value' in result)) return result;
+  return { status: result.status, edition, chapter: result.value, ...resolveAnchor(book.id, edition.id, result.value, wanted) };
 }

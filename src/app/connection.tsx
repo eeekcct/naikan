@@ -1,1 +1,1 @@
-export { ConnectionScreen as default } from '@/ui/connection';
+export { ConnectionRoute as default } from '@/application/connection-route';

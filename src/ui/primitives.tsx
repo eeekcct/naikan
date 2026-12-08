@@ -119,9 +119,10 @@ export function ContentNotice({ status, retry }: { status: ContentStatus; retry?
   </Notice>;
 }
 export function AccessNotice({ access, retry, settings = true }: { access: Exclude<Access, 'ready'>; retry: () => void; settings?: boolean }) {
-  const content = access === 'failed' ? ['接続の確認に失敗しました', '資料は表示しません。接続を再確認してください。'] : access === 'checking' ? ['閲覧権限を確認しています', '確認が終わるまで資料は表示しません。'] : states.locked;
+  const content = access === 'disabled' ? ['このビルドでは GitHub 接続が無効です', '必要な保護機能が利用できないため、リポジトリや資料は表示しません。'] :
+    access === 'failed' ? ['接続の確認に失敗しました', '資料は表示しません。接続を再確認してください。'] : access === 'checking' ? ['閲覧権限を確認しています', '確認が終わるまで資料は表示しません。'] : states.locked;
   return <Notice title={content[0]} detail={content[1]} warning={access !== 'checking'} icon="lock">
-    {access !== 'checking' && <Action label="再確認" variant="pill" onPress={retry} />}
+    {access !== 'checking' && access !== 'disabled' && <Action label="再確認" variant="pill" onPress={retry} />}
     {settings && <Action label="接続設定" variant="pill" onPress={() => router.navigate('/connection')} />}
   </Notice>;
 }

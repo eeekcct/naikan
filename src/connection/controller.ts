@@ -15,6 +15,7 @@ export interface ConnectionAdapter {
   /** Use the same elapsed clock as DeviceFlow (including time spent asleep). */
   clock: Pick<GitHubClock, 'now' | 'after'>;
   appState: ConnectionAppState;
+  canStart?(): boolean;
   openBrowser(url: typeof DEVICE_VERIFICATION_URL): Promise<unknown>;
 }
 
@@ -48,6 +49,9 @@ export class ConnectionController {
     this.listeners.add(listener);
     return () => { this.listeners.delete(listener); };
   };
+
+  /** The application calls this when the shared session's start gate changes. */
+  syncAvailability = () => this.refresh();
 
   /** Attach to one visible presentation; cleanup cancels any unfinished device challenge. */
   attach = () => {
@@ -141,7 +145,7 @@ export class ConnectionController {
       } else phase = { kind: 'paused' };
     } else if (state.kind === 'failed' || state.kind === 'authorized') phase = { kind: 'failed', stage: 'device' };
     else phase = { kind: state.kind };
-    const canStart = this.foreground && !this.busy && !['starting', 'waiting', 'checking', 'authorized', 'empty'].includes(phase.kind);
+    const canStart = this.foreground && !this.busy && this.adapter.canStart?.() !== false && !['starting', 'waiting', 'checking', 'authorized', 'empty'].includes(phase.kind);
     this.snapshot = { ...phase, canStart };
     for (const listener of this.listeners) listener();
   }

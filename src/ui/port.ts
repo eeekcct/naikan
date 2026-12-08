@@ -21,7 +21,7 @@ export type ContentStatus = 'loading' | 'empty' | 'failed' | 'limit' | 'unsuppor
 export type Result<T> = { status: 'ready' | 'partial'; value: T } | { status: ContentStatus };
 export type Directory = { title: string; path: string; entries: readonly Entry[] };
 export type Document = { entry: Entry; preview: Preview };
-export type Access = 'ready' | 'checking' | 'locked' | 'failed';
+export type Access = 'ready' | 'checking' | 'locked' | 'failed' | 'disabled';
 
 export interface DataProvider {
   readonly access: Access;
@@ -32,5 +32,7 @@ export interface DataProvider {
   search(query: string, filters: Filters): readonly SearchHit[];
   browse(repo: string, folder?: string): Result<Directory>;
   document(id: string): Result<Document>;
+  /** Native repositories resolve metadata first and publish the chapter body separately. */
+  chapter?(book: string, edition: string, chapter: string): Result<Chapter>;
   retry(): void;
 }

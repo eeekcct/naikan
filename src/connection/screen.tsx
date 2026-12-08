@@ -24,6 +24,8 @@ export interface DeviceFlowScreenProps {
   controller: ConnectionController;
   /** Pass false when a navigation container keeps an unfocused screen mounted. */
   visible?: boolean;
+  /** Set false when the owner handles attachment synchronously on route focus/blur. */
+  manageAttachment?: boolean;
 }
 
 export function DeviceFlowScreen(props: DeviceFlowScreenProps) {
@@ -31,11 +33,11 @@ export function DeviceFlowScreen(props: DeviceFlowScreenProps) {
 }
 
 /** Embeddable in connection settings without owning navigation or session initialization. */
-export function DeviceFlowPanel({ controller, visible = true }: DeviceFlowScreenProps) {
+export function DeviceFlowPanel({ controller, visible = true, manageAttachment = true }: DeviceFlowScreenProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
   const [clientId, setClientId] = useState('');
   const colors = useColors();
-  useEffect(() => { if (visible) return controller.attach(); }, [controller, visible]);
+  useEffect(() => { if (visible && manageAttachment) return controller.attach(); }, [controller, manageAttachment, visible]);
   if (!visible) return null;
 
   const waiting = state.kind === 'waiting';

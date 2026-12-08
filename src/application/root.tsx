@@ -1,0 +1,1 @@
+export { DemoProvider as ApplicationProvider } from '../ui/demo-provider';
