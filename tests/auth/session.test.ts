@@ -1,0 +1,152 @@
+import {expect, test} from 'bun:test';
+import {GitHubSession} from '../../src/core/session';
+import {GitHubTransport, type GitHubFetch} from '../../src/core/githubTransport';
+import {clock, deferred, json} from './helpers';
+import {fixture, initialPair, inventory, repo, setupStorage} from './sessionFixtures';
+
+const rotated = {access_token: 'ghu_next', refresh_token: 'ghr_next', expires_in: 3600, refresh_token_expires_in: 7200, token_type: 'bearer'};
+
+test('expires at five minutes monotonic; failed revalidation never extends an existing lease', async () => {
+  let failing = false;
+  const {session, time} = await fixture(async url => failing ? new Response(null, {status: 304}) : inventory(url)!);
+  time.advance(299000);
+  failing = true;
+  await expect(session.recheck()).rejects.toMatchObject({code: 'invalid-response'});
+  expect(session.list().map(v => v.id)).toEqual([4]);
+  time.advance(1000);
+  expect(session.list()).toEqual([]);
+  expect(() => session.access(4)).toThrow();
+});
+
+test('refresh rotation writes marker first and publishes only after atomic pair write; late old 401 reuses refresh', async () => {
+  const tooLate = deferred<Response>();
+  const entered = deferred<void>();
+  const ready = deferred<void>();
+  const saved = deferred<void>();
+  const store = setupStorage();
+  const write = store.storage.writeSession;
+  store.storage.writeSession = async record => { if (record.phase === 'ready' && record.pair.accessToken === 'ghu_next') { ready.resolve(); await saved.promise; } await write(record); };
+  let refreshes = 0;
+  const {session} = await fixture(async (url, req) => {
+    if (url.includes('/login/oauth/')) { refreshes++; expect(store.record()?.phase).toBe('refreshing'); expect(req.body).not.toContain('client_secret'); return json(rotated); }
+    const info = inventory(url);
+    if (info) return info;
+    if (req.headers.Authorization === 'Bearer ghu_next') return new Response('ok');
+    if (url.endsWith('/main')) { entered.resolve(); return tooLate.promise; }
+    return new Response(null, {status: 401});
+  }, store);
+  const path = '/repos/sample-owner/fixture';
+  const late = session.repositoryGet(4, `${path}/commits/main`);
+  const lateOutcome = late.catch(error => error);
+  await entered.promise;
+  const first = session.repositoryGet(4, path);
+  await ready.promise;
+  expect(session.list()).toEqual([]);
+  expect(store.record()?.phase).toBe('refreshing');
+  saved.resolve();
+  await expect(first).resolves.toMatchObject({status: 200});
+  tooLate.resolve(new Response(null, {status: 401}));
+  const outcome = await lateOutcome;
+  expect(outcome instanceof Error ? ['locked', 'cancelled'].includes(outcome.message) : outcome.status === 200).toBe(true);
+  expect(refreshes).toBe(1);
+});
+
+test('an ambiguous refresh is never retried even after restart', async () => {
+  let refreshes = 0;
+  const fetch: GitHubFetch = async url => {
+    if (url.includes('/login/oauth/')) { refreshes++; throw new Error('fixture network failure'); }
+    return inventory(url) ?? new Response(null, {status: 401});
+  };
+  const {session, store, time} = await fixture(fetch);
+  await expect(session.repositoryGet(4, '/repos/sample-owner/fixture')).rejects.toMatchObject({code: 'locked'});
+  expect(store.record()?.phase).toBe('refreshing');
+  const restored = new GitHubSession(new GitHubTransport(fetch, time), store.storage);
+  await restored.startup();
+  expect(restored.list()).toEqual([]);
+  expect(restored.status).toBe('locked');
+  expect(refreshes).toBe(1);
+});
+
+test('a failed GET replay after 401 cannot dispatch a second replay', async () => {
+  const time = clock();
+  const replay = deferred<void>();
+  let calls = 0;
+  const {session} = await fixture(async url => {
+    if (url.includes('/login/oauth/')) return json(rotated);
+    const info = inventory(url);
+    if (info) return info;
+    if (++calls === 1) return new Response(null, {status: 401});
+    replay.resolve();
+    return new Response(null, {status: 503});
+  }, setupStorage(), time);
+  const result = session.repositoryGet(4, '/repos/sample-owner/fixture').catch(error => error);
+  await replay.promise;
+  // Drain the transport's microtasks before advancing the fixture clock.
+  await new Promise<void>(resolve => setTimeout(resolve, 0));
+  time.advance(250);
+  expect(await result).toMatchObject({code: 'http', status: 503});
+  expect(calls).toBe(2);
+  expect(session.status).toBe('locked');
+});
+
+test('resuming during a connection save rechecks before adopting the inventory', async () => {
+  const store = setupStorage();
+  const saveStarted = deferred<void>();
+  const finishSave = deferred<void>();
+  const write = store.storage.writeSession;
+  let permitted = true;
+  store.storage.writeSession = async record => {
+    saveStarted.resolve();
+    await finishSave.promise;
+    await write(record);
+  };
+  const session = new GitHubSession(new GitHubTransport(async url => inventory(url, permitted ? [repo] : [])!, clock()), store.storage);
+  await session.startup();
+  const connecting = session.connect({clientId: 'Iv1.synthetic', pair: initialPair});
+  await saveStarted.promise;
+  await session.setForeground(false);
+  permitted = false;
+  await session.setForeground(true);
+  finishSave.resolve();
+  await connecting;
+  expect(session.list()).toEqual([]);
+  expect(session.status).toBe('empty');
+  expect(store.events).toContain('purge:4');
+});
+
+test('purge is journaled before deletion and resumed on startup before reading session', async () => {
+  const {session, store, time} = await fixture();
+  store.events.length = 0;
+  const erase = store.storage.purgeData;
+  store.storage.purgeData = async () => { throw new Error('simulated crash'); };
+  await expect(session.logout()).rejects.toMatchObject({code: 'storage'});
+  expect(store.events).toEqual(['mark']);
+  expect(store.marker()).toEqual({accountId: 7});
+  expect(session.list()).toEqual([]);
+  store.events.length = 0;
+  store.storage.purgeData = erase;
+  const restored = new GitHubSession(new GitHubTransport(async () => { throw new Error('unexpected network'); }, time), store.storage);
+  await restored.startup();
+  expect(store.events).toEqual(['read-purge', 'purge:all', 'verify', 'clear', 'read-session']);
+  expect(restored.status).toBe('disconnected');
+});
+
+test('403 hides the target immediately; completed exclusion purges only that repository', async () => {
+  let permitted = true;
+  const verify = deferred<Response>();
+  const entered = deferred<void>();
+  const {session, store} = await fixture(async url => {
+    if (!permitted && url.endsWith('/user')) { entered.resolve(); return verify.promise; }
+    return inventory(url, permitted ? [repo] : []) ?? new Response(null, {status: 403});
+  });
+  permitted = false;
+  const failed = session.repositoryGet(4, '/repos/sample-owner/fixture');
+  const result = failed.catch(error => error);
+  await entered.promise;
+  expect(session.list()).toEqual([]);
+  expect(() => session.access(4)).toThrow();
+  verify.resolve(json({id: 7}));
+  expect(await result).toMatchObject({code: 'denied'});
+  expect(store.events).toContain('purge:4');
+  expect(store.record()?.phase).toBe('ready');
+});

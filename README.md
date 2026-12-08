@@ -1,56 +1,28 @@
-# Welcome to your Expo app 👋
+# Naikan synthetic UI
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+This Expo SDK 58 prototype uses only bundled, fictional fixtures. The connection screens illustrate states but never contact GitHub, accept credentials, or load external content. The native entry point currently uses the same demo provider. See [the first-release proposal](docs/first-release.md) for the production scope.
 
-## Get started
+## Run and verify locally
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+bun install --frozen-lockfile
+bun x tsc --noEmit
+bun run lint
+node --test tests/ui-fixture.test.mjs
+bun x expo export --platform web
+bun x expo serve --port 8175
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+With the export running, use Node.js with built-in TypeScript and WebSocket support and a local Chromium executable:
 
-### Other setup steps
+```sh
+node tests/ui-browser.mjs http://127.0.0.1:8175
+```
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+Set `CHROMIUM` to override the binary and `UI_EVIDENCE` to save screenshots. The browser test uses a clean profile and asserts that the demo makes no external HTTP requests.
 
-## Learn more
+## Data-provider integration
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- The Expo Router files in `src/app/` delegate to screens in `src/ui/`. The root layout currently mounts `DemoProvider`; a future native entry can mount `UiProvider` with `mode: 'native'` and a separate adapter while keeping the web entry on fixtures.
+- `src/ui/port.ts` defines `DataProvider`: access and index state, authorized repository/category/book snapshots, local search, tree and document lookups, and retry. The methods are synchronous snapshot reads. An async native adapter must publish updated snapshots through context and enforce authorization both at reads and across async boundaries. Authentication and transport are not implemented by this port or the UI; the native connection screen is a placeholder.
+- `ReadingStore` is separate from content. Demo progress uses browser `localStorage` with an in-memory fallback, and only memory on native. A production adapter must scope, gate, persist, and purge positions using the native account and repository access boundary.
