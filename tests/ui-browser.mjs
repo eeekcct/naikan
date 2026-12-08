@@ -39,7 +39,7 @@ socket.onmessage = ({ data }) => {
     const { request, requestId } = message.params;
     const local = request.url.startsWith(`${url}/`);
     if (!local) external.push(new URL(request.url).origin);
-    void cdp(local ? 'Fetch.continueRequest' : 'Fetch.failRequest', local ? { requestId } : { requestId, errorReason: 'BlockedByClient' });
+    void cdp(local ? 'Fetch.continueRequest' : 'Fetch.failRequest', local ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(error => { if (error.message !== 'Invalid InterceptionId.') errors.push(error.message); });
   }
 };
 const cdp = (method, params = {}) => new Promise((resolve, reject) => { pending.set(++id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });

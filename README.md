@@ -1,28 +1,37 @@
-# Naikan synthetic UI
+# Naikan
 
-This Expo SDK 58 prototype uses only bundled, fictional fixtures. The connection screens illustrate states but never contact GitHub, accept credentials, or load external content. The native entry point currently uses the same demo provider. See [the first-release proposal](docs/first-release.md) for the production scope.
+Naikan is a mobile-first viewer for a knowledge repository. A repository can describe how to browse documents, images, tables, and books through a versioned configuration. See the [first-release proposal](docs/first-release.md).
 
-## Run and verify locally
+**Current status:** The Web preview uses fictional fixtures and does not connect to GitHub. On iOS and Android, private GitHub access is intentionally disabled pending a verified native transport and storage path. This is not a release build.
+
+## Run the preview on Windows
+
+With Bun and Node.js installed, open PowerShell in the cloned repository:
+
+```powershell
+bun install --frozen-lockfile
+bun run web --localhost
+```
+
+Open the localhost address from Expo. The Web preview does not need Android SDK, Xcode, a GitHub App, or any credentials. Try the bookshelf, choose an edition, open the reader and change the text size. Reload the page to check that fixture reading progress is restored.
+
+## Verify locally
 
 ```sh
-bun install --frozen-lockfile
 bun x tsc --noEmit
 bun run lint
-node --test tests/ui-fixture.test.mjs
-bun x expo export --platform web
+bun test
+bun x expo export --platform web --source-maps
+node scripts/check-web-isolation.mjs dist
 bun x expo serve --port 8175
 ```
 
-With the export running, use Node.js with built-in TypeScript and WebSocket support and a local Chromium executable:
+With the export running, run `node tests/ui-browser.mjs http://127.0.0.1:8175` in a separate terminal. The smoke test needs a local Chromium binary (`CHROMIUM` overrides the default) and Node.js with built-in WebSocket support. The browser export and source maps exclude native authentication and storage modules. Use synthetic fixtures only when generating screenshots or diagnostics.
 
-```sh
-node tests/ui-browser.mjs http://127.0.0.1:8175
-```
+## Private-data release gates
 
-Set `CHROMIUM` to override the binary and `UI_EVIDENCE` to save screenshots. The browser test uses a clean profile and asserts that the demo makes no external HTTP requests.
+- Verify redirect refusal, bounded decoded responses and cancellation on native devices. The current runtime refuses to open a private connection rather than using an unverified backend.
+- Verify durable credential and purge storage, device lock, backups and app-switcher privacy on both platforms.
+- Wire the bounded persistent cache and stable reading identities to the authorized app runtime. Validate restart and authorization revocation with synthetic private repositories before release.
 
-## Data-provider integration
-
-- The Expo Router files in `src/app/` delegate to screens in `src/ui/`. The root layout currently mounts `DemoProvider`; a future native entry can mount `UiProvider` with `mode: 'native'` and a separate adapter while keeping the web entry on fixtures.
-- `src/ui/port.ts` defines `DataProvider`: access and index state, authorized repository/category/book snapshots, local search, tree and document lookups, and retry. The methods are synchronous snapshot reads. An async native adapter must publish updated snapshots through context and enforce authorization both at reads and across async boundaries. Authentication and transport are not implemented by this port or the UI; the native connection screen is a placeholder.
-- `ReadingStore` is separate from content. Demo progress uses browser `localStorage` with an in-memory fallback, and only memory on native. A production adapter must scope, gate, persist, and purge positions using the native account and repository access boundary.
+See [the application integration notes](src/application/README.md) and [native adapter gates](src/platform/README.md) for the remaining work. No custom backend is required by the proposed architecture.
