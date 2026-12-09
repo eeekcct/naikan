@@ -1,0 +1,104 @@
+name: Android native validation APK
+
+on:
+  push:
+    branches: [ci/android-native-validation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      VALIDATION_PACKAGE: com.example.androidvalidation
+      ANDROID_BUILD_TOOLS: '37.0.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          overwrite-settings: false
+          token: ''
+      - name: Install locked dependencies
+        run: bun --no-env-file install --frozen-lockfile
+      - name: Prebuild with a separate validation identity
+        run: |
+          test ! -e android
+          test ! -e app.config.js
+          test ! -e app.config.ts
+          cat > app.config.js <<'EOF'
+          module.exports = ({ config }) => {
+            // The Android app also embeds Expo's public config; omit the iOS identity.
+            const { ios, ...androidConfig } = config;
+            return {
+              ...androidConfig,
+              name: 'Android Native Validation',
+              slug: 'android-native-validation',
+              scheme: 'example-android-validation',
+              android: { ...config.android, package: process.env.VALIDATION_PACKAGE },
+            };
+          };
+          EOF
+          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+      - name: Provision Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+      - name: Assemble standalone APK with an ephemeral debug key
+        working-directory: android
+        run: |
+          # SDK 58's generated standalone variant uses the app's debug.keystore.
+          rm -f app/debug.keystore
+          trap 'rm -f app/debug.keystore' EXIT
+          keytool -genkeypair -noprompt -keystore app/debug.keystore -storetype JKS \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
+          expected_cert=$(
+            keytool -exportcert -keystore app/debug.keystore -storepass android -alias androiddebugkey |
+              sha256sum | cut -d' ' -f1
+          )
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          test -s "$apk"
+          signer_info=$("$tools/apksigner" verify --print-certs "$apk")
+          actual_cert=$(awk '/^Signer #1 certificate SHA-256 digest: / {print $NF}' <<< "$signer_info")
+          test "$actual_cert" = "$expected_cert"
+          badging=$("$tools/aapt" dump badging "$apk")
+          package_id=$(awk -F "'" '/^package: name=/ {print $2}' <<< "$badging")
+          test "$package_id" = "$VALIDATION_PACKAGE"
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" <<< "$badging"
+          bundle_bytes=$(unzip -p "$apk" assets/index.android.bundle | wc -c)
+          test "$bundle_bytes" -gt 0
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-native-validation-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
