@@ -42,7 +42,7 @@ export const GITHUB_API_VERSION = '2026-03-10';
 const API = 'https://api.github.com';
 const OAUTH = 'https://github.com';
 const oauthPaths = {device: '/login/device/code', token: '/login/oauth/access_token'} as const;
-const apiRoutes = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/[a-f0-9]{40}(?:\?recursive=1)?|blobs\/[a-f0-9]{40}))?)$/;
+const apiRoutes = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\?recursive=1)?|blobs\/(?:[a-f0-9]{40}|[a-f0-9]{64})))?)$/;
 export interface GitHubGetOptions {
   maxBytes?: number;
   deadline?: number;

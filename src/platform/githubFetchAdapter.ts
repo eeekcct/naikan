@@ -8,7 +8,7 @@ export type GitHubFetchBackend = {kind: 'unverified'; fetch?: BackendFetch} | {k
 const responseHeaders = new Set(['content-length', 'content-encoding', 'etag', 'link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset']);
 const apiHeaders = new Set(['accept', 'authorization', 'x-github-api-version', 'if-none-match']);
 const oauthHeaders = new Set(['accept', 'content-type']);
-const apiRoute = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/[a-f0-9]{40}(?:\?recursive=1)?|blobs\/[a-f0-9]{40}))?)$/;
+const apiRoute = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\?recursive=1)?|blobs\/(?:[a-f0-9]{40}|[a-f0-9]{64})))?)$/;
 
 function requestHeaders(url: string, request: GitHubRequest): Record<string, string> {
   let target: URL;

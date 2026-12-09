@@ -19,6 +19,24 @@ function synthetic(rest?: GitHubFetch): GitHubFetch {
   };
 }
 
+test('pins, lists and reads an explicitly authorized SHA-256 repository', async () => {
+  const head = 'a'.repeat(64), tree = 'b'.repeat(64), blob = 'c'.repeat(64);
+  const {session} = await fixture(async url => {
+    const info = inventory(url);
+    if (info) return info;
+    if (url.endsWith('/fixture')) return json(repo);
+    if (url.endsWith('/branches/main')) return json({name:'main', commit:{sha:head,commit:{tree:{sha:tree}}}});
+    if (url.endsWith(`/git/trees/${tree}`)) return json({sha:tree,truncated:false,tree:[{...markdown,sha:blob}]});
+    if (url.endsWith(`/git/blobs/${blob}`)) return new Response('ok');
+    throw new Error('unexpected route');
+  });
+  const source = new GitHubRepositorySource(session);
+  const snapshot = await source.resolve(4);
+  expect(snapshot).toMatchObject({commitSha:head,treeSha:tree});
+  await source.tree(snapshot);
+  expect(await source.blob(snapshot, 'start.md')).toEqual(new TextEncoder().encode('ok'));
+});
+
 test('pins tree SHA, falls back from truncated recursion, marks an oversized child without hiding its siblings', async () => {
   const {session} = await fixture(synthetic(async url => {
     if (url.endsWith('?recursive=1')) return json({sha: root, truncated: true, tree: [markdown]});

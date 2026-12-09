@@ -5,7 +5,7 @@ import type {PurgeMarker, RepositoryAccess} from '../core/session';
 
 const MAX_PAYLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_ENTRIES = 1024;
-const KEY = /^([1-9][0-9]{0,15})\/([1-9][0-9]{0,15})\/[0-9a-f]{40}\/[0-9a-f]{40}\//;
+const KEY = /^([1-9][0-9]{0,15})\/([1-9][0-9]{0,15})\/(?:[0-9a-f]{40}|[0-9a-f]{64})\/(?:[0-9a-f]{40}|[0-9a-f]{64})\//;
 const storageFailure = (): never => { throw new GitHubError('storage'); };
 const size = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0;
 
