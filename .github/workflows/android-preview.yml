@@ -1,7 +1,6 @@
-name: Android fixture APK
+name: Android fixture APK (manual only)
 on:
-  push:
-    branches: [ci/android-device-preview]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
