@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1
+FROM node:26.12.1-bookworm-slim AS node-runtime
+FROM oven/bun:1.4.5 AS bun-runtime
+FROM eclipse-temurin:17-jdk-noble AS android-sdk
+ARG TARGETARCH
+RUN test "$TARGETARCH" = amd64 || { echo 'Build this image with --platform linux/amd64.' >&2; exit 1; }
+COPY --from=node-runtime /usr/local/bin/node /usr/local/bin/node
+COPY --from=bun-runtime /usr/local/bin/bun /usr/local/bin/bun
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl unzip python3 && rm -rf /var/lib/apt/lists/*
+ENV ANDROID_HOME=/opt/android-sdk
+ENV PATH=/opt/android-sdk/cmdline-tools/latest/bin:$PATH
+RUN curl -fsSL --retry 3 -o /tmp/sdk.zip https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
+ && echo '4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583  /tmp/sdk.zip' | sha256sum -c - \
+ && unzip -q /tmp/sdk.zip -d /tmp/android-cli \
+ && mkdir -p "$ANDROID_HOME/cmdline-tools" \
+ && mv /tmp/android-cli/cmdline-tools "$ANDROID_HOME/cmdline-tools/latest" \
+ && rm /tmp/sdk.zip
+# Building the image with this argument explicitly opts into the Android SDK licenses.
+ARG ACCEPT_ANDROID_SDK_LICENSES=0
+RUN test "$ACCEPT_ANDROID_SDK_LICENSES" = 1 \
+ && yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null \
+ && sdkmanager --sdk_root="$ANDROID_HOME" 'platforms;android-37.0' 'build-tools;37.0.0' 'ndk;27.1.12297006'
+
+FROM android-sdk AS build
+WORKDIR /work
+COPY package.json bun.lock ./
+RUN bun --no-env-file install --frozen-lockfile
+COPY . .
+ENV CI=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1
+RUN node scripts/build-android-preview.mjs \
+ && mkdir /out \
+ && cp android/app/build/outputs/apk/release/app-release.apk /out/naikan-fixture.apk
+
+FROM scratch AS apk
+COPY --from=build /out/ /
