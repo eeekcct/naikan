@@ -56,3 +56,5 @@ if ($LASTEXITCODE -ne 0) { throw 'Launch command failed.' }
 If there is an older validation install, stop before replacing it. Only with explicit approval to erase that test app's state, run `adb -s $Device uninstall $Package` and check `adb -s $Device shell pm list packages $Package` no longer lists it. Never uninstall the ordinary app or clear its data.
 
 After verified native transport, storage and lifecycle ports are available, validate separately on an authorized device with a test GitHub App and selected repositories containing only synthetic data: Device Flow, selected-only access, read and resume after restart, logout and denial after revocation. The redirect/body-limit, backup and storage checks in `docs/first-release.md` remain separate gates. Do not add live inputs to this workflow or publish the APK as a release.
+
+For a credential-free Android transport/mailbox check without installing this app, see the [network loopback fixture](android-network-fixture.md).
