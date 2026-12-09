@@ -6,8 +6,12 @@ import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPOutputStream
+import okhttp3.Call
+import okhttp3.Connection
 import okhttp3.Dns
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
@@ -16,6 +20,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
@@ -25,7 +30,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class BoundedNetworkTest {
-  private fun withPeers(interceptor: Interceptor? = null, test: (MockWebServer, MockWebServer, OkHttpClient) -> Unit) {
+  private fun withPeers(interceptor: Interceptor? = null, listener: EventListener = EventListener.NONE, test: (MockWebServer, MockWebServer, OkHttpClient) -> Unit) {
     val cert = HeldCertificate.Builder().commonName("source.test")
       .addSubjectAlternativeName("source.test").addSubjectAlternativeName("target.test").build()
     val serverKeys = HandshakeCertificates.Builder().heldCertificate(cert).build()
@@ -33,6 +38,7 @@ class BoundedNetworkTest {
     val client = boundaryClient(OkHttpClient.Builder()
       .dns(object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName("127.0.0.1")) })
       .sslSocketFactory(trust.sslSocketFactory(), trust.trustManager)
+      .eventListener(listener)
       .apply { if (interceptor != null) addInterceptor(interceptor) })
     MockWebServer().use { source -> MockWebServer().use { target ->
       listOf(source, target).forEach {
@@ -94,29 +100,67 @@ class BoundedNetworkTest {
     assertEquals(1, target.requestCount)
   }
 
-  @Test fun `decodes gzip before counting and refuses an over-limit chunk`() = withPeers { source, _, client ->
-    val zipped = ByteArrayOutputStream().apply { GZIPOutputStream(this).use { it.write(ByteArray(16_384)) } }.toByteArray()
-    for (limit in listOf(16_383, 16_384)) {
-      source.enqueue(MockResponse().setHeader("Content-Encoding", "gzip").setBody(Buffer().write(zipped)))
-      val exchange = BoundedExchange(call(client, url(source, "source.test")), limit)
-      assertFalse((exchange.response()["headers"] as Map<*, *>).containsKey("content-length"))
-      var admitted = 0
-      if (limit == 16_383) {
-        assertThrows(BoundaryFailure::class.java) { while (true) admitted += exchange.read()?.size ?: break }
-        assertTrue(admitted <= limit)
-      } else {
-        while (true) admitted += exchange.read()?.size ?: break
-        assertEquals(limit, admitted)
+  private class BodyEvents : EventListener() {
+    val starts = AtomicInteger()
+    val releases = AtomicInteger()
+    override fun responseBodyStart(call: Call) { starts.incrementAndGet() }
+    override fun connectionReleased(call: Call, connection: Connection) { releases.incrementAndGet() }
+  }
+
+  @Test fun `requests identity and refuses other content codings before any body read`() {
+    val events = BodyEvents()
+    withPeers(listener = events) { source, _, client ->
+      val zipped = ByteArrayOutputStream().apply { GZIPOutputStream(this).use { it.write(byteArrayOf(42)) } }.toByteArray()
+      for ((index, codings) in listOf(listOf("gzip"), listOf("br"), listOf("gzip", "identity"), listOf("identity, gzip")).withIndex()) {
+        source.enqueue(MockResponse().setBody(Buffer().write(zipped)).apply { codings.forEach { addHeader("Content-Encoding", it) } })
+        val exchange = BoundedExchange(call(client, url(source, "source.test")), 1)
+        try {
+          assertEquals("RESPONSE", assertThrows(BoundaryFailure::class.java) { exchange.response() }.reason)
+        } finally {
+          exchange.cancel()
+        }
+        assertEquals("identity", source.takeRequest(1, TimeUnit.SECONDS)?.getHeader("Accept-Encoding"))
+        assertEquals(0, events.starts.get())
+        assertEquals(index + 1, events.releases.get())
       }
+      source.enqueue(MockResponse().setHeader("Content-Encoding", "Identity").setBody("ok"))
+      val exchange = BoundedExchange(call(client, url(source, "source.test")), 2)
+      assertEquals(200, exchange.response()["status"])
+      assertArrayEquals("ok".toByteArray(), exchange.read())
+      assertNull(exchange.read())
+      assertEquals(1, events.starts.get())
     }
   }
 
-  @Test fun `chunked overflow and 403 diagnostic use different native limits`() = withPeers { source, _, client ->
-    source.enqueue(MockResponse().setChunkedBody("over", 2))
+  @Test fun `refuses chunked framing before reads or internal follow-up`() {
+    val events = BodyEvents()
+    withPeers(listener = events) { source, _, client ->
+      for ((index, status) in listOf(200, 302, 403, 503).withIndex()) {
+        source.enqueue(MockResponse().setResponseCode(status).setChunkedBody("fixture", 2).apply {
+          if (status == 503) setHeader("Retry-After", "0")
+          if (status == 302) setHeader("Location", url(source, "source.test", "/followed"))
+        })
+        val exchange = BoundedExchange(call(client, url(source, "source.test")), 32)
+        try {
+          assertEquals("RESPONSE", assertThrows(BoundaryFailure::class.java) { exchange.response() }.reason)
+        } finally {
+          exchange.cancel()
+        }
+        assertEquals("/", source.takeRequest(1, TimeUnit.SECONDS)?.path)
+        assertEquals(0, events.starts.get())
+        assertEquals(index + 1, events.releases.get())
+      }
+      assertEquals(4, source.requestCount)
+    }
+  }
+
+  @Test fun `close-delimited overflow and 403 diagnostic use different native limits`() = withPeers { source, _, client ->
+    source.enqueue(MockResponse().setBody("over").removeHeader("Content-Length")
+      .setHeader("Connection", "close").setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
     val overflow = BoundedExchange(call(client, url(source, "source.test")), 0)
     overflow.response()
-    assertThrows(BoundaryFailure::class.java) { overflow.read() }
-    source.enqueue(MockResponse().setResponseCode(403).setChunkedBody("fixture", 2))
+    assertEquals("LIMIT", assertThrows(BoundaryFailure::class.java) { overflow.read() }.reason)
+    source.enqueue(MockResponse().setResponseCode(403).setBody("fixture"))
     val diagnostic = BoundedExchange(call(client, url(source, "source.test")), 0)
     diagnostic.response()
     var admitted = 0

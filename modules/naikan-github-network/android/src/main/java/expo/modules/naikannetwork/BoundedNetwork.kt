@@ -33,7 +33,7 @@ private val clientId = Regex("""[A-Za-z0-9_]{1,128}(\.[A-Za-z0-9_]{1,128})?""")
 private val deviceCode = Regex("[A-Za-z0-9_]{1,512}")
 private val refreshToken = Regex("ghr_[A-Za-z0-9_]+")
 
-internal class BoundaryFailure(val reason: String) : Exception(reason)
+internal class BoundaryFailure(val reason: String) : IOException(reason)
 internal class ExchangeAttempt { val sent = AtomicBoolean() }
 
 internal fun boundaryClient(builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient = builder
@@ -45,11 +45,24 @@ internal fun boundaryClient(builder: OkHttpClient.Builder = OkHttpClient.Builder
   // Never let surplus bytes after an understated length become a later exchange.
   .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
   .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+  // Set this before OkHttp's BridgeInterceptor so it never installs a gzip decoder.
+  .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Accept-Encoding", "identity").build()) }
   .addNetworkInterceptor { chain ->
     val request = chain.request()
     // OkHttp can propose some HTTP follow-ups even without redirects/connection retries.
     if (request.tag(ExchangeAttempt::class.java)?.sent?.compareAndSet(false, true) != true) throw IOException("offline")
-    chain.proceed(request)
+    val reply = chain.proceed(request)
+    val codings = reply.headers("Content-Encoding")
+    val identity = codings.isEmpty() || (codings.size == 1 && codings.single().equals("identity", ignoreCase = true))
+    // OkHttp 4.9.2 has no chunk metadata length limit. Reject transfer-coded
+    // responses entirely; a limit on bytes returned by read() cannot bound that parser.
+    if (!identity || reply.headers("Transfer-Encoding").isNotEmpty()) {
+      // Throw before returning the response. OkHttp 4.9.2 detaches the exchange on this
+      // path; explicitly closing the body here would try to drain unread wire bytes.
+      chain.call().cancel()
+      throw BoundaryFailure("RESPONSE")
+    }
+    reply
   }.build()
 
 internal fun githubRequest(raw: String, method: String, headers: Map<String, String>, cap: Int, form: String?): Request {
@@ -124,9 +137,6 @@ internal class BoundedExchange(private val call: Call, private val successCap: I
 
   fun read(): ByteArray? = exclusive {
     val reply = response ?: throw BoundaryFailure("INVALID")
-    // OkHttp strips Content-Encoding and compressed Content-Length when its built-in gzip decoder is used.
-    val encoding = reply.header("Content-Encoding")
-    if (encoding != null && !encoding.equals("identity", ignoreCase = true)) throw BoundaryFailure("RESPONSE")
     val body = reply.body ?: throw BoundaryFailure("RESPONSE")
     if (remaining == initialLimit(reply.code) && body.contentLength() > remaining) throw BoundaryFailure("LIMIT")
     // Ask for at most the remaining budget + one sentinel byte. No overflow chunk crosses the bridge.
