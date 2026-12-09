@@ -58,6 +58,19 @@ test('untrusted destinations, methods and credential-bearing headers are rejecte
   await expect(fetch(url, {...request, headers: {...request.headers, Cookie: 'fixture'}})).rejects.toThrow('invalid');
 });
 
+test('repository object routes accept exact SHA-1 and SHA-256 lengths only', async () => {
+  const fetch = createGitHubFetch({kind: 'verified', fetch: fetchFixture});
+  for (const length of [40, 64]) {
+    const hash = 'a'.repeat(length);
+    for (const path of [`trees/${hash}?recursive=1`, `blobs/${hash}`]) {
+      expect((await fetch(`https://api.github.com/repos/demo/fixture/git/${path}`, request)).status).toBe(304);
+    }
+  }
+  for (const hash of ['a'.repeat(39), 'a'.repeat(41), 'a'.repeat(63), 'a'.repeat(65), 'z'.repeat(64)]) {
+    await expect(fetch(`https://api.github.com/repos/demo/fixture/git/blobs/${hash}`, request)).rejects.toThrow('invalid');
+  }
+});
+
 test('streams bytes lazily and sanitizes body errors', async () => {
   let pulls = 0;
   const fetch = createGitHubFetch({kind: 'verified', fetch: async url => ({

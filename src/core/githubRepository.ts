@@ -13,7 +13,7 @@ export interface RepositoryContentCache {
 }
 export type ContentRequest = Pick<GitHubGetOptions, 'prefetch' | 'signal' | 'deadline'>;
 interface InternalSnapshot { permit: RepositoryAccess; entries: Map<string, TreeEntry>; directories: Map<string, readonly TreeEntry[]> }
-const SHA = /^[0-9a-f]{40}$/;
+const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MiB = 1_048_576;
 const validPath = (path: unknown): path is string => typeof path === 'string' && path.length <= 4096 && !/[\u0000-\u001f\u007f\\]/.test(path) && path.split('/').every(segment => segment && segment !== '.' && segment !== '..');
 const malformed = (): never => { throw new GitHubError('invalid-response'); };
