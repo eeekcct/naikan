@@ -1,5 +1,6 @@
 package expo.modules.naikannetwork
 
+import java.io.IOException
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
@@ -10,6 +11,8 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
 internal class BridgeCall(val response: () -> Map<String, Any>, val read: () -> ByteArray?, val cancel: () -> Unit)
+internal class BoundaryFailure(val reason: String) : IOException(reason)
+internal const val TIMEOUT_SECONDS = 15L
 
 private const val MAX_EXCHANGES = 2
 private val wireHeaders = listOf("content-length", "content-encoding", "etag", "link", "retry-after", "x-ratelimit-remaining", "x-ratelimit-reset")
@@ -24,6 +27,7 @@ internal fun bridgeFailure(error: Exception): String = when (val reason = (error
 internal class BridgeExchanges(
   private val worker: Executor = ThreadPoolExecutor(MAX_EXCHANGES, MAX_EXCHANGES, 0, TimeUnit.SECONDS, ArrayBlockingQueue(MAX_EXCHANGES)),
   private val timer: ScheduledThreadPoolExecutor = ScheduledThreadPoolExecutor(MAX_EXCHANGES).apply { removeOnCancelPolicy = true },
+  private val timeoutSeconds: Long = TIMEOUT_SECONDS,
 ) {
   private enum class Phase { RESPONSE, READ, RUNNING, READY, DELIVERING, TERMINAL }
   private class Entry(val call: BridgeCall) {
@@ -44,7 +48,7 @@ internal class BridgeExchanges(
     if (destroyed || active.size >= MAX_EXCHANGES || sequence == Int.MAX_VALUE) throw BoundaryFailure("BUSY")
     val entry = Entry(factory())
     val id = ++sequence
-    entry.deadline = timer.schedule({ close(id, discardDelivery = false) }, TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    entry.deadline = timer.schedule({ close(id, discardDelivery = false) }, timeoutSeconds, TimeUnit.SECONDS)
     active[id] = entry
     id
   }

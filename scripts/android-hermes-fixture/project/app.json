@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Naikan Hermes Fixture",
+    "slug": "naikan-hermes-fixture",
+    "platforms": ["android"],
+    "jsEngine": "hermes",
+    "android": {
+      "package": "org.naikan.hermesfixture",
+      "blockedPermissions": ["android.permission.INTERNET"]
+    }
+  }
+}

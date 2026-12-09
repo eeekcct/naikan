@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.naikanhermesfixture'
+version = '0.0.1'
+
+android {
+  namespace 'expo.modules.naikanhermesfixture'
+}
+
+dependencies {
+  testImplementation 'junit:junit:4.13.2'
+}

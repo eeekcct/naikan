@@ -22,7 +22,6 @@ private const val CHUNK = 8192
 private const val DIAGNOSTIC = 64 * 1024
 private const val FORM = "application/x-www-form-urlencoded"
 private const val RAW = "application/vnd.github.raw+json"
-internal const val TIMEOUT_SECONDS = 15L
 private const val OBJECT_ID = "(?:[a-f0-9]{40}|[a-f0-9]{64})"
 private val apiRoute = Regex("""/((user(/installations(/[1-9][0-9]{0,15}/repositories)?(\?per_page=100&page=[1-9][0-9]{0,3})?)?)|(repos/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+(/(commits|branches)/[A-Za-z0-9_%~!'()*.-]+|/git/(trees/$OBJECT_ID(\?recursive=1)?|blobs/$OBJECT_ID))?))""")
 private val apiHeaders = setOf("accept", "authorization", "x-github-api-version", "if-none-match")
@@ -33,7 +32,6 @@ private val clientId = Regex("""[A-Za-z0-9_]{1,128}(\.[A-Za-z0-9_]{1,128})?""")
 private val deviceCode = Regex("[A-Za-z0-9_]{1,512}")
 private val refreshToken = Regex("ghr_[A-Za-z0-9_]+")
 
-internal class BoundaryFailure(val reason: String) : IOException(reason)
 internal class ExchangeAttempt { val sent = AtomicBoolean() }
 
 internal fun boundaryClient(builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient = builder

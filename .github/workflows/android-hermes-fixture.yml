@@ -1,0 +1,160 @@
+name: Android offline Hermes benchmark APK
+
+# Integrate and push only after independent review of the offline fixture.
+on:
+  push:
+    branches: [ci/android-hermes-fixture]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-hermes-fixture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    if: ${{ !github.event.deleted }}
+    runs-on: ubuntu-latest # GitHub-hosted Linux x86-64; the APK targets ARM64.
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      ANDROID_BUILD_TOOLS: '37.0.0'
+    steps:
+      - name: Check build host architecture
+        run: test "$(uname -m)" = x86_64
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache-jdk: false
+          overwrite-settings: false
+          token: ''
+      - name: Provision Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+      - name: Stage and prebuild the isolated project
+        run: |
+          project="$RUNNER_TEMP/naikan-hermes-fixture"
+          bash scripts/android-hermes-fixture/prepare.sh "$project"
+          cd "$project"
+          bun --no-env-file install --frozen-lockfile
+          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+      - name: Run fixture JVM tests and assemble a bundled release APK
+        run: |
+          cd "$RUNNER_TEMP/naikan-hermes-fixture/android"
+          ./gradlew :naikan-hermes-fixture:testReleaseUnitTest :app:assembleRelease \
+            -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+      - name: Sign and verify the offline Hermes APK
+        run: |
+          raw_apk="$RUNNER_TEMP/naikan-hermes-fixture/android/app/build/outputs/apk/release/app-release.apk"
+          test -s "$raw_apk" || { echo 'Missing fixture release APK' >&2; exit 1; }
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+
+          # Explicitly use a unique test signer for this run, not Expo's embedded debug key.
+          # This password is a disposable convention, not a repository or release secret.
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/naikan-hermes-signing.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          key="$signing_dir/fixture.jks"
+          apk="$signing_dir/app-release.apk"
+          keytool -genkeypair -noprompt -keystore "$key" -storetype JKS \
+            -storepass android -keypass android -alias fixture \
+            -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Naikan Offline Hermes Fixture'
+          keytool -exportcert -keystore "$key" -storepass android -alias fixture \
+            -file "$signing_dir/expected.der"
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias fixture \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$apk" "$raw_apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          cat > "$signing_dir/VerifyFixtureSigner.java" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Arrays;
+
+          class VerifyFixtureSigner {
+            public static void main(String[] args) throws Exception {
+              var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+              var certs = result.getSignerCertificates();
+              if (!result.isVerified() || certs.size() != 1 ||
+                  !Arrays.equals(certs.get(0).getEncoded(), Files.readAllBytes(Path.of(args[1])))) {
+                throw new IllegalStateException("APK did not verify against the fixture signing certificate");
+              }
+            }
+          }
+          JAVA
+          java --class-path "$tools/lib/apksigner.jar" "$signing_dir/VerifyFixtureSigner.java" \
+            "$apk" "$signing_dir/expected.der"
+
+          # Inspect the final APK's manifest, not the Expo config or prebuild inputs.
+          badging=$("$tools/aapt" dump badging "$apk")
+          package_id=$(awk -F "'" '/^package: name=/ {print $2}' <<< "$badging")
+          if [[ "$package_id" != org.naikan.hermesfixture ]]; then
+            printf 'Unexpected APK package: %s\n' "$package_id" >&2
+            exit 1
+          fi
+          permissions=$("$tools/aapt" dump permissions "$apk")
+          if [[ "$permissions" != *"package: org.naikan.hermesfixture"* ||
+                "$permissions" == *android.permission.INTERNET* ]]; then
+            echo 'Offline permission gate failed' >&2
+            exit 1
+          fi
+
+          python3 - "$apk" <<'PY'
+          import hashlib
+          import struct
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              names = apk.namelist()
+              abis = {name.split('/')[1] for name in names
+                      if name.startswith('lib/') and name.count('/') >= 2 and name.endswith('.so')}
+              if abis != {'arm64-v8a'}:
+                  sys.exit(f'Unexpected native ABIs: {sorted(abis)}')
+              vm = 'lib/arm64-v8a/libhermesvm.so'
+              bundle = 'assets/index.android.bundle'
+              if names.count(vm) != 1 or apk.getinfo(vm).file_size == 0:
+                  sys.exit('Missing, empty, or duplicate ARM64 Hermes VM')
+              if names.count(bundle) != 1:
+                  sys.exit('Missing or duplicate embedded bundle')
+              hbc = apk.read(bundle)
+
+          # Hermes HBC: magic, declared file length and SHA-1 integrity footer.
+          # The footer is a format check; APK signature verification is separate.
+          if len(hbc) <= 128 + 20 or hbc[:8] != bytes.fromhex('c61fbc03c103191f'):
+              sys.exit('Embedded bundle is not Hermes bytecode')
+          if struct.unpack_from('<I', hbc, 32)[0] != len(hbc) or hashlib.sha1(hbc[:-20]).digest() != hbc[-20:]:
+              sys.exit('Hermes bytecode length or integrity footer is invalid')
+          print(f'Validated embedded Hermes bytecode ({len(hbc)} bytes)')
+          PY
+
+          sha256sum "$apk"
+          install -D -m 0644 "$apk" "$RUNNER_TEMP/naikan-hermes-verified/app-release.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-hermes-fixture-apk
+          path: ${{ runner.temp }}/naikan-hermes-verified/app-release.apk
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0

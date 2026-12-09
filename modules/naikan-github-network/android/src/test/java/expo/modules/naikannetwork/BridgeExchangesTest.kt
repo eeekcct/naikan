@@ -103,10 +103,11 @@ class BridgeExchangesTest {
     rejected("BUSY") { pool.open { call } }
   }
 
-  @Test fun deadlineCancelsButCannotReleaseAResultDuringDelivery() {
+  @Test fun defaultDeadlineSchedules15SecondsAndCannotReleaseAResultDuringDelivery() {
     val deadlines = ArrayDeque<Runnable>()
     val timer = object : ScheduledThreadPoolExecutor(1) {
       override fun schedule(command: Runnable, delay: Long, unit: TimeUnit): ScheduledFuture<*> {
+        assertEquals(15_000L, unit.toMillis(delay))
         deadlines.addLast(command)
         return super.schedule({}, 1, TimeUnit.DAYS)
       }
