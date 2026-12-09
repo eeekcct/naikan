@@ -59,10 +59,12 @@ jobs:
           cd "$project"
           bun --no-env-file install --frozen-lockfile
           bun --no-env-file x --no-install expo prebuild --platform android --no-install
-      - name: Run fixture JVM tests and assemble a bundled release APK
+      - name: Run fixture JVM tests
+        run: bash scripts/android-network-fixture/build.sh --hermes-host-tests
+      - name: Assemble a bundled release APK
         run: |
           cd "$RUNNER_TEMP/naikan-hermes-fixture/android"
-          ./gradlew :naikan-hermes-fixture:testReleaseUnitTest :app:assembleRelease \
+          ./gradlew :app:assembleRelease \
             -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
       - name: Sign and verify the offline Hermes APK
         run: |

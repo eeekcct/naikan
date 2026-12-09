@@ -2,7 +2,7 @@
 # Build one test-only self-instrumenting APK, not the Naikan application.
 set -euo pipefail
 
-out=${1:?Usage: bash scripts/android-network-fixture/build.sh NEW_OUTPUT_DIR}
+out=${1:?Usage: bash scripts/android-network-fixture/build.sh NEW_OUTPUT_DIR or --hermes-host-tests}
 fixture=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 root=$(cd -- "$fixture/../.." && pwd)
 src="$root/modules/naikan-github-network/android/src"
@@ -10,13 +10,15 @@ main="$src/main/java/expo/modules/naikannetwork"
 tests="$src/test/java/expo/modules/naikannetwork"
 java=${JAVA_HOME:+$JAVA_HOME/bin/}java
 keytool=${JAVA_HOME:+$JAVA_HOME/bin/}keytool
-sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
-platform=${ANDROID_FIXTURE_PLATFORM_JAR:-${sdk:?Set ANDROID_HOME or ANDROID_FIXTURE_PLATFORM_JAR}/platforms/android-33/android.jar}
-tools=${ANDROID_FIXTURE_BUILD_TOOLS:-${sdk:?Set ANDROID_HOME or ANDROID_FIXTURE_BUILD_TOOLS}/build-tools/35.0.0}
-aapt=${ANDROID_FIXTURE_AAPT:-$tools/aapt}
+if [[ $out != --hermes-host-tests ]]; then
+  sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+  platform=${ANDROID_FIXTURE_PLATFORM_JAR:-${sdk:?Set ANDROID_HOME or ANDROID_FIXTURE_PLATFORM_JAR}/platforms/android-33/android.jar}
+  tools=${ANDROID_FIXTURE_BUILD_TOOLS:-${sdk:?Set ANDROID_HOME or ANDROID_FIXTURE_BUILD_TOOLS}/build-tools/35.0.0}
+  aapt=${ANDROID_FIXTURE_AAPT:-$tools/aapt}
 
-mkdir -- "$out"
-out=$(cd -- "$out" && pwd)
+  mkdir -- "$out"
+  out=$(cd -- "$out" && pwd)
+fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/jars" "$work/dex"
@@ -47,6 +49,16 @@ compile() {
 }
 
 sources=("$main/BoundedNetwork.kt" "$main/BridgeExchanges.kt")
+if [[ $out == --hermes-host-tests ]]; then
+  module="$root/scripts/android-hermes-fixture/project/modules/naikan-hermes-fixture/android/src"
+  compile -classpath "$rpath" -d "$work/host.jar" "${sources[@]}" \
+    "$module/main/java/expo/modules/naikannetwork/SyntheticTransfer.kt" \
+    "$module/test/java/expo/modules/naikannetwork/SyntheticTransferTest.kt" \
+    "$tests/BridgeExchangesTest.kt"
+  "$java" -cp "$work/host.jar:$rpath" org.junit.runner.JUnitCore \
+    expo.modules.naikannetwork.SyntheticTransferTest expo.modules.naikannetwork.BridgeExchangesTest
+  exit 0
+fi
 compile -classpath "$rpath" -d "$work/host.jar" "${sources[@]}" "$tests/"*.kt
 "$java" -cp "$work/host.jar:$rpath" org.junit.runner.JUnitCore \
   expo.modules.naikannetwork.BoundedNetworkTest \

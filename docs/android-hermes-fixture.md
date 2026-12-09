@@ -8,13 +8,14 @@ Use a compatible Android build host (Linux x86-64 with JDK 17, Node 26.12.1 and 
 
 ```sh
 fixture=/path/to/new-fixture-project
+bash scripts/android-network-fixture/build.sh --hermes-host-tests
 bash scripts/android-hermes-fixture/prepare.sh "$fixture"
 cd "$fixture"
 export EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1
 bun --no-env-file install --frozen-lockfile
 bun x --no-install expo prebuild --platform android --no-install
 cd android
-./gradlew :naikan-hermes-fixture:testReleaseUnitTest :app:assembleRelease \
+./gradlew :app:assembleRelease \
   -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
 ```
 
