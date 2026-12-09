@@ -1,4 +1,4 @@
-import {GitHubError, type GitHubFetch, type GitHubRequest, type GitHubResponse} from '../core/githubTransport';
+import {GITHUB_JSON_LIMIT, GITHUB_RAW, GitHubError, isGitHubApiPath, type GitHubFetch, type GitHubRequest, type GitHubResponse} from '../core/githubTransport';
 
 type NativeRequest = GitHubRequest & {credentials: 'omit'};
 type BackendFetch = (url: string, init: NativeRequest) => Promise<GitHubResponse>;
@@ -8,14 +8,14 @@ export type GitHubFetchBackend = {kind: 'unverified'; fetch?: BackendFetch} | {k
 const responseHeaders = new Set(['content-length', 'content-encoding', 'etag', 'link', 'retry-after', 'x-ratelimit-remaining', 'x-ratelimit-reset']);
 const apiHeaders = new Set(['accept', 'authorization', 'x-github-api-version', 'if-none-match']);
 const oauthHeaders = new Set(['accept', 'content-type']);
-const apiRoute = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\?recursive=1)?|blobs\/(?:[a-f0-9]{40}|[a-f0-9]{64})))?)$/;
+
 
 function requestHeaders(url: string, request: GitHubRequest): Record<string, string> {
   let target: URL;
   try { target = new URL(url); } catch { throw new GitHubError('invalid'); }
   if (target.href !== url || target.hash || target.username || target.password || request.redirect !== 'manual') throw new GitHubError('invalid');
   const api = target.origin === 'https://api.github.com' && request.method === 'GET' && request.body === undefined &&
-    apiRoute.test(target.pathname + target.search);
+    isGitHubApiPath(target.pathname + target.search);
   const oauth = target.origin === 'https://github.com' && request.method === 'POST' && typeof request.body === 'string' &&
     (target.pathname === '/login/device/code' || target.pathname === '/login/oauth/access_token') && !url.includes('?');
   if ((!api && !oauth) || url.endsWith('?') || url.endsWith('#')) throw new GitHubError('invalid');
@@ -29,6 +29,9 @@ function requestHeaders(url: string, request: GitHubRequest): Record<string, str
     seen.add(name);
     headers[key] = value;
   }
+  const accept = Object.entries(headers).find(([key]) => key.toLowerCase() === 'accept')?.[1];
+  const ceiling = oauth ? 64 * 1024 : accept === GITHUB_RAW ? 10 * 1024 * 1024 : GITHUB_JSON_LIMIT;
+  if (!Number.isSafeInteger(request.maxBytes) || request.maxBytes < 0 || request.maxBytes > ceiling) throw new GitHubError('invalid');
   return headers;
 }
 
@@ -43,12 +46,13 @@ export function createGitHubFetch(backend: GitHubFetchBackend): GitHubFetch {
     const abort = () => { controller.abort(); cleanup(); };
     const cleanup = () => request.signal.removeEventListener('abort', abort);
     request.signal.addEventListener('abort', abort, {once: true});
-    const networkError = () => new GitHubError(request.signal.aborted ? 'cancelled' : 'offline');
+    const networkError = (error?: unknown) => new GitHubError(request.signal.aborted ? 'cancelled' :
+      error instanceof GitHubError && (error.code === 'limit' || error.code === 'invalid' || error.code === 'invalid-response' || error.code === 'busy' || error.code === 'unsupported') ? error.code : 'offline');
     let response: GitHubResponse;
     try {
-      response = await nativeFetch(url, {method: request.method, headers, redirect: 'manual', credentials: 'omit', signal: controller.signal,
+      response = await nativeFetch(url, {method: request.method, headers, redirect: 'manual', credentials: 'omit', signal: controller.signal, maxBytes: request.maxBytes,
         ...(request.body === undefined ? {} : {body: request.body})});
-    } catch { abort(); throw networkError(); }
+    } catch (error) { abort(); throw networkError(error); }
     try {
       if (request.signal.aborted) throw new GitHubError('cancelled');
       const {status} = response;
@@ -74,7 +78,7 @@ export function createGitHubFetch(backend: GitHubFetchBackend): GitHubFetch {
                 if (controller.signal.aborted) throw networkError();
                 if (part.done) cleanup();
                 return part;
-              } catch { abort(); throw networkError(); }
+              } catch (error) { abort(); throw networkError(error); }
             },
             async cancel() { abort(); try { await reader.cancel(); } catch { /* native request already stopped */ } },
             releaseLock() { try { reader.releaseLock(); } catch { abort(); throw networkError(); } },

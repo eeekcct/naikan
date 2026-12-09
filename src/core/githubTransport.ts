@@ -11,6 +11,8 @@ export interface GitHubRequest {
   headers: Record<string, string>;
   redirect: 'manual';
   signal: AbortSignal;
+  /** Per-request decoded success-body limit, enforced before crossing a native bridge. */
+  maxBytes: number;
   body?: string;
 }
 export interface GitHubResponse {
@@ -43,6 +45,7 @@ const API = 'https://api.github.com';
 const OAUTH = 'https://github.com';
 const oauthPaths = {device: '/login/device/code', token: '/login/oauth/access_token'} as const;
 const apiRoutes = /^\/(?:user(?:\/installations(?:\/[1-9]\d{0,15}\/repositories)?(?:\?per_page=100&page=[1-9]\d{0,3})?)?|repos\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+(?:\/(?:commits|branches)\/[A-Za-z0-9_%~!'()*.-]+|\/git\/(?:trees\/(?:[a-f0-9]{40}|[a-f0-9]{64})(?:\?recursive=1)?|blobs\/(?:[a-f0-9]{40}|[a-f0-9]{64})))?)$/;
+export function isGitHubApiPath(path: string): boolean { return apiRoutes.test(path); }
 export interface GitHubGetOptions {
   maxBytes?: number;
   deadline?: number;
@@ -84,7 +87,7 @@ export class GitHubTransport {
 
   async get(path: string, token: string, options: GitHubGetOptions = {}): Promise<GitHubPayload> {
     const url = API + path;
-    if (!apiRoutes.test(path) || new URL(url).href !== url || !/^ghu_[a-zA-Z0-9_]+$/.test(token)) throw new GitHubError('invalid');
+    if (!isGitHubApiPath(path) || new URL(url).href !== url || !/^ghu_[a-zA-Z0-9_]+$/.test(token)) throw new GitHubError('invalid');
     const headers: Record<string, string> = {Accept: options.accept ?? GITHUB_JSON, Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': GITHUB_API_VERSION};
     if (options.etag && safeEtag(options.etag)) headers['If-None-Match'] = options.etag;
     const deadline = Math.min(options.deadline ?? Infinity, this.clock.now() + 15_000);
@@ -148,7 +151,7 @@ export class GitHubTransport {
       const response = await Promise.race([interrupted, Promise.resolve().then(() => {
         check();
         this.assertReady();
-        return this.fetch(url, {method, headers, redirect: 'manual', signal: controller.signal, ...(body === undefined ? {} : {body})});
+        return this.fetch(url, {method, headers, redirect: 'manual', signal: controller.signal, maxBytes, ...(body === undefined ? {} : {body})});
       })]);
       check();
       const {status} = response;
@@ -198,6 +201,7 @@ export class GitHubTransport {
     } catch (error) {
       if (error instanceof GitHubError) {
         if (forbidden && error.code === 'timeout') throw new GitHubError('timeout', 403);
+        if (forbidden && (error.code === 'limit' || error.code === 'invalid-response')) throw new GitHubError('invalid-response', 403);
         if (!forbidden || error.code !== 'offline') throw error;
       }
       throw forbidden ? new GitHubError('invalid-response', 403) : new GitHubError('offline');
