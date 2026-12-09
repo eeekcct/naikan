@@ -3,6 +3,9 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
+group = 'expo.modules.naikannetwork'
+version = '0.0.1'
+
 android {
   namespace 'expo.modules.naikannetwork'
   defaultConfig {
