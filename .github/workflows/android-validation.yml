@@ -71,21 +71,26 @@ jobs:
       - name: Assemble standalone APK with an ephemeral debug key
         working-directory: android
         run: |
-          # SDK 58's generated standalone variant uses the app's debug.keystore.
-          rm -f app/debug.keystore
-          trap 'rm -f app/debug.keystore' EXIT
-          keytool -genkeypair -noprompt -keystore app/debug.keystore -storetype JKS \
+          # Do not depend on which signingConfig the generated Gradle project selects.
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/naikan-signing.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          signing_key="$signing_dir/validation.jks"
+          keytool -genkeypair -noprompt -keystore "$signing_key" -storetype JKS \
             -storepass android -keypass android -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
           expected_cert=$(
-            keytool -exportcert -keystore app/debug.keystore -storepass android -alias androiddebugkey |
+            keytool -exportcert -keystore "$signing_key" -storepass android -alias androiddebugkey |
               sha256sum | cut -d' ' -f1
           )
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
 
-          apk=app/build/outputs/apk/release/app-release.apk
+          raw_apk=app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
-          if ! test -s "$apk"; then echo 'Missing standalone APK' >&2; exit 1; fi
+          if ! test -s "$raw_apk"; then echo 'Missing standalone APK' >&2; exit 1; fi
+          "$tools/apksigner" sign --ks "$signing_key" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$signing_dir/app-release.apk" "$raw_apk"
+          apk="$signing_dir/app-release.apk"
           signer_info=$("$tools/apksigner" verify --print-certs "$apk")
           actual_cert=$(awk '/^Signer #1 certificate SHA-256 digest: / {print tolower($NF)}' <<< "$signer_info")
           if ! test "$actual_cert" = "$expected_cert"; then echo 'APK signer does not match the generated validation key' >&2; exit 1; fi
@@ -98,9 +103,10 @@ jobs:
           bundle_bytes=$(unzip -p "$apk" assets/index.android.bundle | wc -c)
           if ! test "$bundle_bytes" -gt 0; then echo 'Missing bundled JavaScript' >&2; exit 1; fi
           sha256sum "$apk"
+          install -D -m 0644 "$apk" "$RUNNER_TEMP/naikan-verified/app-release.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android-native-validation-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: ${{ runner.temp }}/naikan-verified/app-release.apk
           if-no-files-found: error
           retention-days: 1
