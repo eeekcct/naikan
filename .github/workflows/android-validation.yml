@@ -78,10 +78,8 @@ jobs:
           keytool -genkeypair -noprompt -keystore "$signing_key" -storetype JKS \
             -storepass android -keypass android -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
-          expected_cert=$(
-            keytool -exportcert -keystore "$signing_key" -storepass android -alias androiddebugkey |
-              sha256sum | cut -d' ' -f1
-          )
+          keytool -exportcert -keystore "$signing_key" -storepass android -alias androiddebugkey \
+            -file "$signing_dir/expected.der"
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
 
           raw_apk=app/build/outputs/apk/release/app-release.apk
@@ -91,9 +89,28 @@ jobs:
             --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
             --out "$signing_dir/app-release.apk" "$raw_apk"
           apk="$signing_dir/app-release.apk"
-          signer_info=$("$tools/apksigner" verify --print-certs "$apk")
-          actual_cert=$(awk '/^Signer #1 certificate SHA-256 digest: / {print tolower($NF)}' <<< "$signer_info")
-          if ! test "$actual_cert" = "$expected_cert"; then echo 'APK signer does not match the generated validation key' >&2; exit 1; fi
+          "$tools/apksigner" verify --verbose "$apk"
+          # Compare the verified X.509 certificate, not localized apksigner stdout.
+          cat > "$signing_dir/VerifyValidationSigner.java" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Arrays;
+
+          class VerifyValidationSigner {
+            public static void main(String[] args) throws Exception {
+              var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+              var signers = result.getSignerCertificates();
+              if (!result.isVerified() || signers.size() != 1 ||
+                  !Arrays.equals(signers.get(0).getEncoded(), Files.readAllBytes(Path.of(args[1])))) {
+                throw new IllegalStateException("APK signature invalid or signer differs from validation key");
+              }
+            }
+          }
+          JAVA
+          java --class-path "$tools/lib/apksigner.jar" "$signing_dir/VerifyValidationSigner.java" \
+            "$apk" "$signing_dir/expected.der"
           badging=$("$tools/aapt" dump badging "$apk")
           package_id=$(awk -F "'" '/^package: name=/ {print $2}' <<< "$badging")
           if ! test "$package_id" = "$VALIDATION_PACKAGE"; then echo "Unexpected APK package: $package_id" >&2; exit 1; fi
