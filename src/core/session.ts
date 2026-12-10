@@ -62,7 +62,7 @@ export class GitHubSession {
   private transition = false;
   private wallHigh = -Infinity;
   private wallSample = {wall: -Infinity, now: -Infinity};
-  constructor(readonly transport: GitHubTransport, private readonly store: SessionStorage) {}
+  constructor(readonly transport: GitHubTransport, private readonly store: SessionStorage, private readonly expectedClientId?: string) {}
 
   get status(): SessionStatus {
     if (!this.initialized) return this.blocked ? 'locked' : 'uninitialized';
@@ -87,7 +87,10 @@ export class GitHubSession {
         const stored = await this.store.readSession();
         if (stored && !validRecord(stored)) throw new GitHubError('storage');
         if (stored?.phase === 'purging') await this.purge(stored.marker, stored);
-        else if (stored) this.install(stored);
+        else if (stored) {
+          if (!this.matchesClientId(stored.clientId)) throw new GitHubError('storage');
+          this.install(stored);
+        }
         this.blocked = this.live?.record.phase === 'refreshing';
         this.initialized = true;
       });
@@ -95,8 +98,12 @@ export class GitHubSession {
     if (this.live && !this.blocked && this.foreground) await this.recheck();
   }
 
+  private matchesClientId(clientId: string): boolean {
+    return this.expectedClientId === undefined || clientId === this.expectedClientId;
+  }
+
   async connect(auth: DeviceAuthorization) {
-    if (!validClientId(auth.clientId) || !validPair(auth.pair)) throw new GitHubError('invalid');
+    if (!validClientId(auth.clientId) || !this.matchesClientId(auth.clientId) || !validPair(auth.pair)) throw new GitHubError('invalid');
     if (!this.initialized || this.pendingMarker || this.transition || !this.foreground) return requireAccess();
     this.transition = true;
     this.advanceSession();

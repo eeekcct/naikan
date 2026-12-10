@@ -5,7 +5,7 @@ import {nativeGitHubFetch} from '../src/platform/githubFetch';
 
 const url = 'https://api.github.com/user';
 const request: GitHubRequest = {
-  method: 'GET', redirect: 'manual', signal: new AbortController().signal, maxBytes: 1024,
+  method: 'GET', redirect: 'manual', signal: new AbortController().signal,
   headers: {Authorization: `Bearer ${'ghu_' + 'fixture'}`},
 };
 

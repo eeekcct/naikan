@@ -1,6 +1,6 @@
 import { ConnectionController, type ConnectionAdapter, type ConnectionAppState } from '../connection/controller';
 import { DeviceFlow } from '../core/githubDevice';
-import { GitHubRepositorySource } from '../core/githubRepository';
+import { GitHubRepositorySource, type RepositoryContentCache } from '../core/githubRepository';
 import { GitHubError, GitHubTransport, type GitHubClock, type GitHubFetch } from '../core/githubTransport';
 import { GitHubSession, type RepositoryAccess, type SessionStorage } from '../core/session';
 import type { ReadingPersistence } from '../integration/reading-persistence';
@@ -28,6 +28,8 @@ export interface NativeApplicationPorts {
   readonly sessionStorage: SessionStorage;
   /** Private storage, covered by the session store's verified purge for full and scoped removal. */
   readonly readingStore: ReadingPersistence;
+  /** When supplied, covered by the same verified purge as the reading store. */
+  readonly contentCache?: RepositoryContentCache;
   readonly lifecycle: ConnectionAppState;
   readonly openBrowser: ConnectionAdapter['openBrowser'];
 }
@@ -47,11 +49,11 @@ const disabled: NativeApplication = {
 };
 
 /** No platform fallbacks: the release entry point remains closed until all ports are supplied. */
-export function createNativeApplication(ports?: NativeApplicationPorts): NativeApplication {
+export function createNativeApplication(ports?: NativeApplicationPorts, expectedClientId?: string): NativeApplication {
   if (!ports) return disabled;
   const { fetch, clock, sessionStorage, readingStore, lifecycle, openBrowser } = ports;
   const transport = new GitHubTransport(fetch, clock);
-  const session = new GitHubSession(transport, sessionStorage);
+  const session = new GitHubSession(transport, sessionStorage, expectedClientId);
   const listeners = new Set<() => void>();
 
   let active = false;
@@ -137,7 +139,7 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
         finally { publish(); }
       },
     },
-    source: new GitHubRepositorySource(session),
+    source: new GitHubRepositorySource(session, ports.contentCache),
     invalidate: publish,
   });
 
@@ -176,7 +178,7 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
   }
 
   const controller = new ConnectionController({
-    flow: new DeviceFlow(transport), clock, appState: lifecycle, openBrowser, canStart,
+    flow: new DeviceFlow(transport), clock, appState: lifecycle, openBrowser, canStart, expectedClientId,
     session: {
       get status() { return session.status; },
       async connect(auth) {

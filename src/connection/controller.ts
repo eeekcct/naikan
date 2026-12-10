@@ -16,6 +16,7 @@ export interface ConnectionAdapter {
   clock: Pick<GitHubClock, 'now' | 'after'>;
   appState: ConnectionAppState;
   canStart?(): boolean;
+  expectedClientId?: string;
   openBrowser(url: typeof DEVICE_VERIFICATION_URL): Promise<unknown>;
 }
 
@@ -26,7 +27,7 @@ type Phase =
 export type ConnectionState = Phase & { readonly canStart: boolean };
 
 // Reject common lookalikes before they can reach even the device-code endpoint.
-function isPublicClientId(value: string) {
+export function isPublicClientId(value: string) {
   return validClientId(value) && !/^(?:\d+$|[a-f0-9]{40}$|gh[pousr]_|github_pat_)/i.test(value);
 }
 
@@ -84,7 +85,9 @@ export class ConnectionController {
     this.refresh();
     if (!this.snapshot.canStart) return;
     if (!clientId) { this.result = { kind: 'unconfigured' }; this.refresh(); return; }
-    if (!isPublicClientId(clientId)) { this.result = { kind: 'invalid-client-id' }; this.refresh(); return; }
+    if (!isPublicClientId(clientId) || (this.adapter.expectedClientId !== undefined && this.adapter.expectedClientId !== clientId)) {
+      this.result = { kind: 'invalid-client-id' }; this.refresh(); return;
+    }
     const attempt = ++this.attempt;
     this.browser = 'ready';
     this.result = { kind: 'starting' };
