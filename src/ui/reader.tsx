@@ -8,6 +8,8 @@ import { defaultSize, fontSizes, resolveReaderContent, selectReadingChapter } fr
 
 const shelfNames: Record<Shelf, string> = { fiction: 'フィクション', technical: '技術' };
 const shelfOrder: Shelf[] = ['fiction', 'technical'];
+const anchorInset = 10;
+const emptyChapterLayout = () => ({ viewport: 0, content: 0, offsets: new Map<string, number>() });
 const readingLink = (params: { book: string; edition?: string; chapter?: string; anchor?: string }) => ({ pathname: '/read/[book]' as const, params });
 const bookLink = (book: string, edition?: string) => ({ pathname: '/book/[book]' as const, params: { book, ...(edition ? { edition } : {}) } });
 
@@ -98,9 +100,10 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
   const [size, setSize] = useState(() => store.load().size);
   const [panel, setPanel] = useState<'toc' | 'size' | null>(null);
   const [saved, setSaved] = useState(false);
-  const [viewport, setViewport] = useState(480);
+  const [viewport, setViewport] = useState(0);
   const list = useRef<ComponentRef<typeof ScrollView>>(null);
-  const offsets = useRef<Record<string, number>>({});
+  const layout = useRef(emptyChapterLayout());
+  const jumpFrame = useRef<number | null>(null);
   const current = useRef(target.anchor);
   const pending = useRef(target.anchor);
   const active = useRef(false);
@@ -118,12 +121,38 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
     const sub = AppState.addEventListener('change', state => { if (state !== 'active' && active.current) save(); });
     return () => { active.current = false; sub.remove(); if (timer.current) clearTimeout(timer.current); };
   }, [save]));
-  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  function jump() {
-    if (!pending.current || !(pending.current in offsets.current)) return;
-    ignoreUntil.current = Date.now() + 450;
-    list.current?.scrollTo({ y: Math.max(0, offsets.current[pending.current] - 10), animated: false });
-    pending.current = '';
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    if (jumpFrame.current !== null) {
+      cancelAnimationFrame(jumpFrame.current);
+      jumpFrame.current = null;
+    }
+  }, []);
+  function scheduleJump() {
+    if (!pending.current || jumpFrame.current !== null) return;
+    jumpFrame.current = requestAnimationFrame(() => {
+      jumpFrame.current = null;
+      const { viewport, content, offsets } = layout.current;
+      const offset = offsets.get(pending.current);
+      if (!list.current || !viewport || !content || offset === undefined) return;
+      const y = Math.max(0, offset - anchorInset);
+      // Android clamps against the mounted content height. Do not consume the
+      // anchor until the viewport and content callbacks report a reachable offset.
+      if (y > Math.max(0, content - viewport)) return;
+      ignoreUntil.current = Date.now() + 450;
+      list.current.scrollTo({ y, animated: false });
+      pending.current = '';
+    });
+  }
+  function togglePanel(nextPanel: NonNullable<typeof panel>) {
+    if (!panel) {
+      // The chapter ScrollView unmounts while a panel is open. Its measurements
+      // must not restore the new mount, particularly after changing font size.
+      layout.current = emptyChapterLayout();
+      pending.current = current.current;
+      setViewport(0);
+    }
+    setPanel(panel === nextPanel ? null : nextPanel);
   }
   function next(nextChapter: Chapter, start = nextChapter.blocks[0]?.id) {
     if (active.current) save();
@@ -131,7 +160,6 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
     router.replace(readingLink({ book: book.id, edition: edition.id, chapter: nextChapter.id, anchor: start }));
   }
   function font(nextSize: number) {
-    pending.current = current.current;
     setSize(nextSize);
     store.saveSize(nextSize);
   }
@@ -139,8 +167,8 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
   return <Screen title="リーダー" fallback="/bookshelf" fixed>
     <View style={[s.tools, { backgroundColor: c.panel, borderBottomColor: c.line }]}>
       <View style={s.toolsInner}>
-        <Action label="目次" icon="list" selected={panel === 'toc'} onPress={() => setPanel(panel === 'toc' ? null : 'toc')} />
-        <Action label="文字サイズ" icon="type" selected={panel === 'size'} onPress={() => setPanel(panel === 'size' ? null : 'size')} />
+        <Action label="目次" icon="list" selected={panel === 'toc'} onPress={() => togglePanel('toc')} />
+        <Action label="文字サイズ" icon="type" selected={panel === 'size'} onPress={() => togglePanel('size')} />
         <Action label={saved ? '位置を保存済み' : '位置を保存'} icon={saved ? 'check' : undefined} selected={saved} onPress={() => setSaved(active.current && save())} />
       </View>
     </View>
@@ -163,32 +191,40 @@ function ReadingPage({ book, edition, chapter, target, notice }: { book: Book; e
         </View>
         <ReadingBlock block={{ id: 'sample', role: 'paragraph', text: '窓を開けると、朝の風がページをそっとめくった。' }} size={size} />
       </>}
-      <Action label="完了" variant="primary" onPress={() => { pending.current = current.current; setPanel(null); }} />
+      <Action label="完了" variant="primary" onPress={() => setPanel(null)} />
     </View></ScrollView> : <ScrollView key="chapter" ref={list} style={{ flex: 1 }} scrollEventThrottle={32} contentContainerStyle={s.readerScroll}
-      onLayout={e => { setViewport(e.nativeEvent.layout.height); jump(); }} onContentSizeChange={jump}
+      onLayout={e => {
+        const height = e.nativeEvent.layout.height;
+        layout.current.viewport = height;
+        setViewport(height);
+        scheduleJump();
+      }}
+      onContentSizeChange={(_, height) => { layout.current.content = height; scheduleJump(); }}
       onScroll={e => {
         if (!active.current || pending.current || Date.now() < ignoreUntil.current) return;
-        const y = e.nativeEvent.contentOffset.y + 14;
-        const point = chapter.blocks.filter(b => offsets.current[b.id] !== undefined && offsets.current[b.id] <= y).at(-1)?.id ?? chapter.blocks[0]?.id;
+        const y = e.nativeEvent.contentOffset.y + anchorInset + 4;
+        const point = chapter.blocks.findLast(b => (layout.current.offsets.get(b.id) ?? Infinity) <= y)?.id ?? chapter.blocks[0]?.id;
         if (!point || point === current.current) return;
         current.current = point;
         if (saved) setSaved(false);
         if (timer.current) clearTimeout(timer.current);
         timer.current = setTimeout(() => { if (active.current) save(); }, 160);
       }}>
-      <View style={s.page} onLayout={jump}>
+      <View style={s.page}>
         <View style={[s.chapterTop, { borderBottomColor: c.line }]}>
           <Copy tone="accent" style={s.kicker}>{`${edition.label}  /  第 ${index + 1} 章 ・ 全 ${edition.chapters.length} 章`}</Copy>
           <Copy tone="soft" style={{ fontSize: 15 }}>{book.title}</Copy>
           <Copy heading style={{ fontFamily: typeface, fontSize: size + 10, lineHeight: Math.round((size + 10) * 1.4), fontWeight: '700' }}>{chapter.title}</Copy>
         </View>
         {notice && <Notice title="前の位置を復元できませんでした" detail="段落または見出しが見つからないため、章の先頭から表示しています。" warning />}
-        {chapter.blocks.map((block, i) => <View key={block.id} onLayout={e => {
-          // All blocks share the same offset parent. Leave the title visible at chapter start.
-          offsets.current[block.id] = i === 0 ? 0 : e.nativeEvent.layout.y + s.readerScroll.paddingTop;
-          if (pending.current === block.id) requestAnimationFrame(jump);
-        }}><ReadingBlock block={block} size={size} /></View>)}
-        <View style={{ height: Math.max(36, viewport - 220) }} />
+        {chapter.blocks.map((block, i) => <View key={block.id}
+          // The last block must be tall enough to align at the inset; allow 1 dp for layout rounding.
+          style={i > 0 && i === chapter.blocks.length - 1 ? { minHeight: Math.max(0, viewport - anchorInset + 1) } : undefined}
+          onLayout={e => {
+            // All blocks share the same offset parent. Leave the title visible at chapter start.
+            layout.current.offsets.set(block.id, i === 0 ? 0 : e.nativeEvent.layout.y + s.readerScroll.paddingTop);
+            if (pending.current === block.id) scheduleJump();
+          }}><ReadingBlock block={block} size={size} /></View>)}
       </View>
     </ScrollView>}
     {!panel && <View style={[s.chapterFooter, { backgroundColor: c.panel, borderTopColor: c.line }]}><View style={s.chapterFooterInner}>
