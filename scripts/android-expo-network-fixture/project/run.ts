@@ -7,6 +7,8 @@ export type Scenario = {id: string; cap: number; size: number; framing: string; 
 export const scenarios: readonly Scenario[] = rows;
 const cancelPrefix = 512;
 const comparisonWindowMs = 1000;
+const storageAreas = ['internalCache', 'internalCode', 'internalOther', 'externalCache', 'externalFiles'] as const;
+const deltaFields = ['Events', 'PeakFilesDelta', 'FinalFilesDelta', 'PeakBytesDelta', 'FinalBytesDelta'] as const;
 const gitPath = '/repos/synthetic/fixture/git/blobs/' + '0'.repeat(40);
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 
@@ -14,7 +16,7 @@ export interface FixtureModule extends AndroidGitHubModule {
   startupReady(): boolean;
   endStartup(): void;
   startupResult(): Record<string, number> | null;
-  stopStartup(): void;
+  stopStartup(): Record<string, number> | null;
   prepare(id: string): void;
   ready(): boolean;
   readPending(): boolean;
@@ -22,7 +24,7 @@ export interface FixtureModule extends AndroidGitHubModule {
   mark(): void;
   end(): void;
   result(): Record<string, number> | null;
-  stopMeasurement(): void;
+  stopMeasurement(): Record<string, number> | null;
 }
 type Evidence = {outcome: string; delivered: number; largestChunk: number; published: number; peakValid: boolean; storageClean: boolean;
   native: {sourceBytes: number; readCalls: number; readFailures: number; connectionsAcquired: number; connectionsReleased: number}};
@@ -71,22 +73,61 @@ function storageIsClean(summary: Record<string, number>) {
     summary[`baseline${metric}`] === summary[`sampledMax${metric}`] && summary[`baseline${metric}`] === summary[`after${metric}`]);
 }
 export function storageAttributionIsClean(summary: Record<string, number>) {
-  return ['internalCache', 'internalCode', 'internalOther', 'externalCache', 'externalFiles'].every(area =>
-    ['Events', 'PeakFilesDelta', 'FinalFilesDelta', 'PeakBytesDelta', 'FinalBytesDelta'].every(field => summary[area + field] === 0));
+  return storageAreas.every(area => deltaFields.every(field => summary[area + field] === 0));
 }
 function noTransport(summary: Record<string, number>) {
   return ['sourceBytes', 'readCalls', 'readFailures', 'connectionsAcquired', 'connectionsReleased'].every(key => summary[key] === 0);
 }
 
+function storageObservation(summary: Record<string, number>, interrupted: boolean, incomplete = false) {
+  const count = summary.watchExpected;
+  const totals = [['BaselineFiles', 'baselineFiles'], ['BaselineBytes', 'baselineFileBytes'], ['AfterFiles', 'afterFiles'],
+    ['AfterBytes', 'afterFileBytes'], ['Events', 'fileEvents']] as const;
+  const nonnegative = (n: number) => Number.isSafeInteger(n) && n >= 0;
+  const observationMissing = incomplete || summary.observationComplete !== 1 ||
+    ![0, 1].includes(summary.knownStorageDirty) || ![0, 16].includes(summary.dispatchDenials) ||
+    !Number.isSafeInteger(count) || count < 1 ||
+    summary.watchedDirs !== count || summary.watchStartAcks !== count || summary.watchEndAcks !== count ||
+    !Number.isSafeInteger(summary.samples) || summary.samples < 2 ||
+    !nonnegative(summary.sampledMaxFiles) || !nonnegative(summary.sampledMaxFileBytes) ||
+    !totals.every(([field, total]) => nonnegative(summary[total]) && storageAreas.every(area => nonnegative(summary[area + field])) &&
+      storageAreas.reduce((sum, area) => sum + summary[area + field], 0) === summary[total]) ||
+    !storageAreas.every(area => deltaFields.every(field => Number.isSafeInteger(summary[area + field])));
+  const aggregateDiff = ['Files', 'FileBytes'].some(metric => {
+    const before = summary[`baseline${metric}`];
+    return nonnegative(before) && ['sampledMax', 'after'].some(prefix => {
+      const value = summary[`${prefix}${metric}`];
+      return nonnegative(value) && before !== value;
+    });
+  });
+  const knownDirty = summary.knownStorageDirty === 1 || (nonnegative(summary.fileEvents) && summary.fileEvents > 0) || aggregateDiff ||
+    storageAreas.some(area => deltaFields.some(field => Number.isSafeInteger(summary[area + field]) && summary[area + field] !== 0));
+  return {interrupted, observationMissing, knownDirty: knownDirty ? true : observationMissing ? null : false};
+}
+
+function stopSafely(stop: () => Record<string, number> | null) {
+  try { return stop() ?? {}; } catch { return {}; }
+}
+
+export function admitSingleTabletStartup(summary: Record<string, unknown>) {
+  if (summary.knownDirty === true || (typeof summary.fileEvents === 'number' && summary.fileEvents > 0)) return 'startup-storage-failed';
+  if (summary.observationMissing !== false || summary.interrupted !== false || summary.noTransport !== true) return 'invalid-startup';
+  if (summary.storageClean !== true || summary.attributionClean !== true || summary.fileEvents !== 0) return 'startup-storage-failed';
+  return 'ready';
+}
+
 export async function runNoNetwork(native: FixtureModule, lifecycle: AbortSignal) {
+  let summary: Record<string, number> | null = null;
   try {
     await until(() => native.startupReady(), lifecycle);
     if (lifecycle.aborted) throw new Error('fixture-interrupted');
     native.endStartup();
-    const summary = await until(() => native.startupResult(), lifecycle);
-    return {...summary, phase: 'startup-no-network', noTransport: noTransport(summary), storageClean: storageIsClean(summary),
-      attributionClean: storageAttributionIsClean(summary)};
-  } finally { native.stopStartup(); }
+    summary = await until(() => native.startupResult(), lifecycle);
+  } catch { /* Recover the delivered evidence atomically when stopping below. */ }
+  const result = stopSafely(() => native.stopStartup());
+  const own = summary ?? result;
+  return {...own, ...storageObservation(own, lifecycle.aborted, summary === null), phase: 'startup-no-network',
+    noTransport: noTransport(own), storageClean: storageIsClean(own), attributionClean: storageAttributionIsClean(own)};
 }
 
 export async function runOfflineControl(native: FixtureModule, lifecycle: AbortSignal) {
@@ -101,7 +142,7 @@ export async function runOfflineControl(native: FixtureModule, lifecycle: AbortS
     const summary = await until(() => native.result(), lifecycle);
     return {...summary, phase: 'offline-idle', noTransport: noTransport(summary), storageClean: storageIsClean(summary),
       attributionClean: storageAttributionIsClean(summary)};
-  } finally { native.stopMeasurement(); }
+  } finally { stopSafely(() => native.stopMeasurement()); }
 }
 
 export async function runScenario(native: FixtureModule, row: Scenario, lifecycle: AbortSignal) {
@@ -144,10 +185,13 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
     after: (ms, callback) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer); }});
   let outcome = 'fixture-error';
   let published = 0;
+  let summary: Record<string, number> | null = null;
+  let partial: Record<string, number> = {};
   try {
     if (lifecycle.aborted) throw new Error();
     native.prepare(row.id);
     await until(() => native.ready(), lifecycle);
+    if (lifecycle.aborted) throw new Error('fixture-interrupted');
     const comparisonEnd = performance.now() + comparisonWindowMs;
     try {
       // Format-only input to the shipping JS validator; native discards all headers.
@@ -159,26 +203,45 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
       outcome = result.status === 200 && verifyBytes(result.bytes, row.size) ? 'success' : 'unexpected-payload';
     } catch (error) { outcome = error instanceof GitHubError ? error.code : 'fixture-error'; }
     await until(() => native.settled(), lifecycle);
-    // Match the offline observation floor without changing the transport deadline.
-    if (row.id === 'below') await until(() => performance.now() >= comparisonEnd, lifecycle);
+    // Keep every short case under observation for at least the original below floor.
+    // The transport has already settled: this does not extend its deadline.
+    await until(() => performance.now() >= comparisonEnd, lifecycle);
     if (lifecycle.aborted) throw new Error('fixture-interrupted');
     native.end();
-    const summary = await until(() => native.result(), lifecycle);
-    const peakValid = summary.samples >= 2 && summary.watchedDirs >= 1 &&
-      ['PssKiB', 'RssKiB', 'JavaBytes', 'NativeBytes'].every(metric => [summary[`baseline${metric}`], summary[`sampledMax${metric}`], summary[`after${metric}`]]
-        .every(x => Number.isSafeInteger(x) && x > 0) && summary[`sampledMax${metric}`] >= Math.max(summary[`baseline${metric}`], summary[`after${metric}`]));
-    const storageClean = storageIsClean(summary);
-    const evidence = {outcome, delivered, largestChunk, published, peakValid, storageClean, native: {
-      sourceBytes: summary.sourceBytes, readCalls: summary.readCalls, readFailures: summary.readFailures,
-      connectionsAcquired: summary.connectionsAcquired, connectionsReleased: summary.connectionsReleased,
-    }};
-    const attributionClean = storageAttributionIsClean(summary);
-    return {id: row.id, ...summary, outcome, delivered, largestChunk, published, peakValid, storageClean,
-      attributionClean, passed: checkedPattern && judgement(row, evidence) && attributionClean};
-  } catch { return {id: row.id, outcome: lifecycle.aborted ? 'interrupted' : outcome, passed: false}; }
+    summary = await until(() => native.result(), lifecycle);
+  } catch { /* The stop snapshot can still contain known violations. */ }
   finally {
     cancel.abort();
     lifecycle.removeEventListener('abort', stop);
-    native.stopMeasurement();
+    partial = stopSafely(() => native.stopMeasurement());
   }
+  const own = summary ?? partial;
+  const observation = storageObservation(own, lifecycle.aborted, summary === null);
+  const peakValid = !observation.observationMissing &&
+    ['PssKiB', 'RssKiB', 'JavaBytes', 'NativeBytes'].every(metric => [own[`baseline${metric}`], own[`sampledMax${metric}`], own[`after${metric}`]]
+      .every(x => Number.isSafeInteger(x) && x > 0) && own[`sampledMax${metric}`] >= Math.max(own[`baseline${metric}`], own[`after${metric}`]));
+  const storageClean = storageIsClean(own);
+  const evidence = {outcome, delivered, largestChunk, published, peakValid, storageClean, native: {
+    sourceBytes: own.sourceBytes, readCalls: own.readCalls, readFailures: own.readFailures,
+    connectionsAcquired: own.connectionsAcquired, connectionsReleased: own.connectionsReleased,
+  }};
+  const attributionClean = storageAttributionIsClean(own);
+  return {id: row.id, ...own, ...observation, outcome: lifecycle.aborted ? 'interrupted' : outcome,
+    delivered, largestChunk, published, peakValid, storageClean, attributionClean,
+    passed: !observation.interrupted && observation.knownDirty === false && own.dispatched === 1 &&
+      checkedPattern && judgement(row, evidence) && attributionClean};
+}
+
+export async function runSingleTablet(native: FixtureModule, lifecycle: AbortSignal, plan = scenarios) {
+  const startup = await runNoNetwork(native, lifecycle);
+  const status = admitSingleTabletStartup(startup);
+  const cases = [];
+  if (status === 'ready') for (const row of plan) {
+    if (lifecycle.aborted) break;
+    const result = await runScenario(native, row, lifecycle);
+    cases.push(result);
+    if (!result.passed) break;
+  }
+  return {startup, status, passed: status === 'ready' && !lifecycle.aborted && plan.length > 0 &&
+    cases.length === plan.length && cases.every(row => row.passed), cases};
 }

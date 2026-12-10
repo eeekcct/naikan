@@ -37,7 +37,7 @@ for (const file of ['entry.tsx', 'run.ts', 'scenarios.json']) copy(fixture, file
 for (const file of ['android/build.gradle', `${android}/BridgeExchanges.kt`]) copy(source, file, `${modulePath}/${file}`);
 for (const file of ['android/src/main/AndroidManifest.xml', 'android/src/main/res/xml/fixture_network_security.xml',
   `${android}/ExpoNetworkFixtureModule.kt`, `${android}/ReceiveMeasurement.kt`, `${android}/StorageAttribution.kt`,
-  `${android}/StartupStorageProvider.kt`]) copy(fixture, file, `${modulePath}/${file}`);
+  `${android}/StartupStorageProvider.kt`, `${android}/WindowAdmission.kt`]) copy(fixture, file, `${modulePath}/${file}`);
 
 // Only the staged fixture counts bytes at the real source read; even the refused sentinel is counted.
 const boundary = readFileSync(regular(source, `${android}/BoundedNetwork.kt`), 'utf8');
@@ -52,5 +52,5 @@ pkg.expo = {autolinking: {android: {exclude: ['expo-secure-store', 'expo-web-bro
 json('package.json', pkg);
 json(`${modulePath}/package.json`, {name: 'expo-network-fixture', version: '0.0.1', private: true});
 json(`${modulePath}/expo-module.config.json`, {platforms: ['android'], android: {modules: ['expo.modules.naikannetwork.ExpoNetworkFixtureModule']}});
-json('app.json', {expo: {name: 'Naikan NET-01 Diagnostic', slug: 'naikan-expo-network-diagnostic', version: '1.0.0',
-  platforms: ['android'], jsEngine: 'hermes', updates: {enabled: false}, android: {package: 'org.naikan.exponetworkdiagnostic', allowBackup: false}}});
+json('app.json', {expo: {name: 'Naikan NET-01 Single Tablet', slug: 'naikan-expo-network-single', version: '1.0.0',
+  platforms: ['android'], jsEngine: 'hermes', updates: {enabled: false}, android: {package: 'org.naikan.exponetworksingle', allowBackup: false}}});

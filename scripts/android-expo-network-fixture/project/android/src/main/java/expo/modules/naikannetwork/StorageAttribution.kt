@@ -20,6 +20,7 @@ internal class StorageTally {
   private val lengths = LongArray(StorageArea.entries.size)
   val files get() = counts.sum()
   val bytes get() = lengths.sum()
+  fun absolute() = StorageArea.entries.associateWith { counts[it.ordinal] to lengths[it.ordinal] }
 
   fun add(area: StorageArea, length: Long) {
     counts[area.ordinal]++

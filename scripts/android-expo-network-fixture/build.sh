@@ -30,8 +30,8 @@ package=$("$tools/aapt" dump badging "$apk")
 permissions=$("$tools/aapt" dump permissions "$apk")
 policy_path=$(python3 -B "$here/resource_path.py" "$tools" "$apk")
 policy=$("$tools/aapt" dump xmltree "$apk" "$policy_path")
-[[ $package == *"package: name='org.naikan.exponetworkdiagnostic' "* ]]
-[[ $package == *"application-label:'Naikan NET-01 Diagnostic'"* ]]
+[[ $package == *"package: name='org.naikan.exponetworksingle' "* ]]
+[[ $package == *"application-label:'Naikan NET-01 Single Tablet'"* ]]
 min_sdk=$(printf '%s\n' "$package" | sed -n "s/^sdkVersion:'\([0-9][0-9]*\)'$/\1/p")
 [[ $min_sdk =~ ^[0-9]+$ && $min_sdk -le 33 ]]
 [[ $package != *"maxSdkVersion:'"* ]] # Top-level maximum, not per-permission limits.
