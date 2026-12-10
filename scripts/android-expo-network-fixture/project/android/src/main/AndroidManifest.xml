@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
-  <application android:networkSecurityConfig="@xml/fixture_network_security" />
+  <application android:networkSecurityConfig="@xml/fixture_network_security">
+    <provider android:name="expo.modules.naikannetwork.StartupStorageProvider"
+      android:authorities="${applicationId}.storage-observation" android:exported="false"
+      android:grantUriPermissions="false" android:initOrder="1000" />
+  </application>
 </manifest>

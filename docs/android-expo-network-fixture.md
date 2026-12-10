@@ -20,6 +20,18 @@ Record baseline, sampled maximum and final process PSS/RSS (KiB), Java used heap
 
 The app observes mutations in existing directories under its internal data root and available app-specific external files/cache roots, with start/end create-delete controls in the internal cache. A new child directory is observable as a parent mutation. It samples regular-file counts/lengths before, during and after the receive; it exports counters only. Require unchanged counts/bytes and zero non-control events. File events, incomplete controls, unreadable sample roots, or failures to settle are reasons to investigate, not to claim absence; this is not a syscall trace, a whole-device storage audit, or backup/storage acceptance.
 
+## First-launch storage attribution (diagnostic only)
+
+Compare two independent first launches of the **same newly reviewed diagnostic APK**, on matched Android API/device conditions, each with fresh state for the isolated fixture only. A warm process or reused app data is not a first-launch control. Record the APK identity outside the app report. No device operation or re-run of an earlier APK is authorized here.
+
+- Both arms use the same non-exported startup observer before the app's `Application.onCreate`, then close it before arming the next observer. Tap the chosen button promptly and at a comparable time in each arm; startup observation expires after 30 seconds. `startup` describes only the provider-to-button observation, including the start/end positive controls. It cannot see writes before the watches were registered, including work done while resolving the app directory roots.
+- **Run no-network control**: isolate the device from external networking and do not start a peer or create a reverse mapping. This lane takes a second observation with no dispatch, after the start control and at least one second of foreground idle; native cannot arm a receive case in this process after choosing this lane. `noTransport` means all fixture native read/connection counters were zero; it does not measure system traffic. A clean observation is not a receive pass.
+- **Run NET-01 loopback**: on another fresh launch, use the authorized loopback procedure below. The separate `startup` row must show `noTransport: true`. `cases` still contain the original read, connection, delivery, memory and aggregate storage evidence. The tripwire still stops at a failed case. A dirty startup can be compared with receive evidence but cannot yield overall `passed: true`. Offsetting category changes or missing category counters cannot pass even if the aggregate looks unchanged.
+
+In each row, the only additional storage fields are elapsed `durationMs` and five fixed area labels (`internalCache`, `internalCode`, `internalOther`, `externalCache`, `externalFiles`) with event counts and sampled-peak/final deltas of file count and bytes from that row's baseline. Deltas can be negative at the final checkpoint. An event is grouped by the **watched directory**; for a new directory, its creation can be counted under the parent while later snapshots count files under the new area. Category peaks may occur at different times and must not be added to reconstruct the aggregate peak. Filesystem names, paths and contents are not recorded in evidence. Observer notifications are asynchronous and not writer identities or exact write times; compare window lengths and keep gaps/short-lived changes outside the sample as unobserved, not absent.
+
+If the same area changes before dispatch or on the no-network lane, a receive is not necessary for that class of mutation; framework/OS bootstrap or delayed first-use work deserves review. If only the receive lane changes with valid controls, investigate fixture/transport-adjacent work and timing differences; that does not prove body persistence. Missing controls, unmatched first-launch state or timing, or changes that cannot be explained leave NET-01 open. Do not exclude a category or accept a write from this diagnostic alone.
+
 ## Host validation and build
 
 From the reviewed commit use Node 26.12.1, Bun 1.4.5, Python 3 and a Linux x86-64 Android build host with JDK 17 and the SDK/NDK listed in [android-validation.md](android-validation.md) / the dedicated workflow. Accept licences on that host. No build tools or device settings are inferred from host lint or staging results.
@@ -29,6 +41,16 @@ bun --no-env-file install --frozen-lockfile
 bun --no-env-file test tests/android-expo-network-fixture.test.ts
 python3 -B -m unittest discover -s scripts/android-expo-network-fixture -v
 bash scripts/android-expo-network-fixture/build.sh /path/to/new-app-dir
+```
+
+For a fast host-only check of the anonymous category arithmetic, with Kotlin/JVM 2.2 and JDK 17, run the following in a disposable checkout. It does not exercise Android observers or Expo JNI.
+
+```sh
+fixture=scripts/android-expo-network-fixture
+kotlinc "$fixture/StorageAttributionHostTest.kt" \
+  "$fixture/project/android/src/main/java/expo/modules/naikannetwork/StorageAttribution.kt" \
+  -include-runtime -d storage-attribution-test.jar
+java -jar storage-attribution-test.jar
 ```
 
 The build requires a new destination and reports the digest of the signed test APK at `android/app/build/outputs/apk/release/app-release.apk` inside it. The dedicated CI verifies packaging, without uploading the APK or running a device. The test/debug signing used by prebuild is not a distribution signer.

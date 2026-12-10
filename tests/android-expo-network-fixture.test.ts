@@ -1,7 +1,53 @@
 import {expect, test} from 'bun:test';
 import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
-import {judgement, scenarios, verifyBytes} from '../scripts/android-expo-network-fixture/project/run';
+import {judgement, runNoNetwork, runOfflineControl, scenarios, storageAttributionIsClean, verifyBytes,
+  type FixtureModule} from '../scripts/android-expo-network-fixture/project/run';
+
+function observation(fileEvents: number, afterFileBytes: number) {
+  return {samples: 2, watchedDirs: 7, fileEvents, baselineFiles: 1,
+    sampledMaxFiles: afterFileBytes > 65 ? 2 : 1, afterFiles: afterFileBytes > 65 ? 2 : 1,
+    baselineFileBytes: 65, sampledMaxFileBytes: afterFileBytes, afterFileBytes,
+    sourceBytes: 0, readCalls: 0, readFailures: 0, connectionsAcquired: 0, connectionsReleased: 0};
+}
+
+test('cold-start control reports the dirty evidence without opening a transport', async () => {
+  let ended = false;
+  let closed = false;
+  const native = {
+    open() { throw new Error('unexpected transport'); },
+    startupReady: () => true,
+    endStartup() { ended = true; },
+    startupResult: () => ended ? observation(1, 844353) : null,
+    stopStartup() { closed = true; },
+  } as unknown as FixtureModule;
+  const result = await runNoNetwork(native, new AbortController().signal);
+  expect(result).toMatchObject({phase: 'startup-no-network', noTransport: true, fileEvents: 1, afterFileBytes: 844353, storageClean: false});
+  expect(closed).toBe(true);
+});
+
+test('offline idle uses the positive controls but no exchange, and event-only evidence stays dirty', async () => {
+  const calls: string[] = [];
+  const native = {
+    prepare: (id: string) => calls.push(id),
+    ready: () => true,
+    open() { throw new Error('unexpected transport'); },
+    end: () => calls.push('end'),
+    result: () => observation(1, 65),
+    stopMeasurement: () => calls.push('stop'),
+  } as unknown as FixtureModule;
+  const result = await runOfflineControl(native, new AbortController().signal);
+  expect(calls).toEqual(['offline-control', 'end', 'stop']);
+  expect(result).toMatchObject({phase: 'offline-idle', noTransport: true, storageClean: false});
+});
+
+test('offsetting category changes cannot hide behind unchanged aggregate values', () => {
+  const buckets = Object.fromEntries(['internalCache', 'internalCode', 'internalOther', 'externalCache', 'externalFiles'].flatMap(
+    area => ['Events', 'PeakFilesDelta', 'FinalFilesDelta', 'PeakBytesDelta', 'FinalBytesDelta'].map(field => [area + field, 0])));
+  expect(storageAttributionIsClean(buckets)).toBe(true);
+  expect(storageAttributionIsClean({})).toBe(false);
+  expect(storageAttributionIsClean({...buckets, internalCacheFinalBytesDelta: -32, internalCodeFinalBytesDelta: 32})).toBe(false);
+});
 
 test('requires native sentinel and understands withheld overflow chunks', () => {
   const scenario = scenarios.find(row => row.id === 'overflow')!;
@@ -51,6 +97,9 @@ test('stages only a dedicated Expo loopback project with an inert shipping adapt
     expect(readFileSync(join(source, 'NaikanGitHubNetworkModule.kt'), 'utf8')).toContain('RELEASE_NETWORK_VERIFIED = false');
     expect(readFileSync(join(stage, 'app.json'), 'utf8')).toContain('org.naikan.exponetworkfixture');
     expect(readFileSync(join(packaged, 'ExpoNetworkFixtureModule.kt'), 'utf8')).toContain('http://127.0.0.1:18765/');
+    expect(readFileSync(join(packaged, 'StartupStorageProvider.kt'), 'utf8')).toContain('class StartupStorageProvider : ContentProvider()');
+    const manifest = readFileSync(join(stage, 'modules/expo-network-fixture/android/src/main/AndroidManifest.xml'), 'utf8');
+    expect(manifest).toMatch(/<provider[^>]+StartupStorageProvider[^>]+android:exported="false"[^>]*\/>/);
     expect(Bun.spawnSync([process.execPath, 'scripts/android-expo-network-fixture/stage.mjs', stage]).exitCode).not.toBe(0);
   } finally { rmSync(parent, {recursive: true, force: true}); }
 });

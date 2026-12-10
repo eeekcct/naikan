@@ -27,14 +27,22 @@ class ExpoNetworkFixtureModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("NaikanExpoNetworkFixture")
+    Function("startupReady") { sanitized { StartupStorageObservation.ready() } }
+    Function("endStartup") { sanitized { StartupStorageObservation.end() } }
+    Function("startupResult") { sanitized<Any?> { StartupStorageObservation.result() } }
+    Function("stopStartup") { StartupStorageObservation.stop() }
     Function("prepare") { scenario: String -> sanitized {
-      if (measurement != null || scenario !in setOf("below", "exact", "declared", "overflow", "cancel", "recover", "text-size", "raw-ceiling")) {
+      if (measurement != null ||
+        scenario !in setOf("offline-control", "below", "exact", "declared", "overflow", "cancel", "recover", "text-size", "raw-ceiling")) {
         throw BoundaryFailure("INVALID")
       }
+      val offlineOnly = scenario == "offline-control"
+      StartupStorageObservation.admit(offlineOnly)
       ObserveRead.reset()
       val context = appContext.reactContext ?: throw BoundaryFailure("INVALID")
-      measurement = ReceiveMeasurement(context).also { it.prepare() }
-      caseId = scenario
+      measurement = ReceiveMeasurement(context)
+      measurement?.prepare()
+      caseId = if (offlineOnly) null else scenario
     } }
     Function("ready") { sanitized { measurement?.ready() == true } }
     Function("open") { url: String, method: String, headers: Map<String, String>, cap: Double, body: String? ->
@@ -77,6 +85,7 @@ class ExpoNetworkFixtureModule : Module() {
       caseId = null
     }
     OnDestroy {
+      StartupStorageObservation.stop()
       exchanges.shutdown()
       client.connectionPool.evictAll()
       measurement?.close()

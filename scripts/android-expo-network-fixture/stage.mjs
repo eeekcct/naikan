@@ -36,7 +36,8 @@ for (const file of ['bun.lock', 'tsconfig.json', 'src/core/githubTransport.ts', 
 for (const file of ['entry.tsx', 'run.ts', 'scenarios.json']) copy(fixture, file);
 for (const file of ['android/build.gradle', `${android}/BridgeExchanges.kt`]) copy(source, file, `${modulePath}/${file}`);
 for (const file of ['android/src/main/AndroidManifest.xml', 'android/src/main/res/xml/fixture_network_security.xml',
-  `${android}/ExpoNetworkFixtureModule.kt`, `${android}/ReceiveMeasurement.kt`]) copy(fixture, file, `${modulePath}/${file}`);
+  `${android}/ExpoNetworkFixtureModule.kt`, `${android}/ReceiveMeasurement.kt`, `${android}/StorageAttribution.kt`,
+  `${android}/StartupStorageProvider.kt`]) copy(fixture, file, `${modulePath}/${file}`);
 
 // Only the staged fixture counts bytes at the real source read; even the refused sentinel is counted.
 const boundary = readFileSync(regular(source, `${android}/BoundedNetwork.kt`), 'utf8');
