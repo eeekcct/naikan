@@ -106,6 +106,45 @@ try {
     p.book === 'lighthouse' && p.edition === 'revised' && p.chapter === 'arrivals' && p.anchor === 'window')`, 'restored edition, chapter and heading saved again');
   await click('文字サイズ'); await text('22'); await click('完了');
   await click('次の章'); await text('朝の汽笛'); await click('前の章'); await text('灯る窓');
+  const landing = async (phrase, previous) => {
+    const geometry = `(() => {
+      const find = value => [...document.querySelectorAll('div,[role=heading],h1,h2,h3')].find(e => !e.children.length && e.textContent.startsWith(value));
+      const target = find(${JSON.stringify(phrase)});
+      const before = find(${JSON.stringify(previous)});
+      const scroller = target && [...document.querySelectorAll('div')].find(e => e.contains(target) && getComputedStyle(e).overflowY === 'auto');
+      const controls = [...document.querySelectorAll('[role=button]')].find(e => e.textContent === '目次');
+      if (!scroller || !before || !controls) return { missing: {target: !!target, before: !!before, scroller: !!scroller, controls: !!controls}, path: location.pathname, text: document.body.innerText.slice(-450) };
+      const top = scroller.getBoundingClientRect().top;
+      return { gap: target.getBoundingClientRect().top - top, precedingBottom: before.getBoundingClientRect().bottom - top,
+        controlsGap: top - controls.getBoundingClientRect().bottom, maxScroll: scroller.scrollHeight - scroller.clientHeight, scroll: scroller.scrollTop };
+    })()`;
+    for (let n = 0; n < 35; n++) {
+      const g = await js(geometry);
+      if (g && Math.abs(g.gap - 10) <= 2 && g.precedingBottom <= 1 && g.controlsGap >= 0 && g.controlsGap <= 2) return;
+      await pause(120);
+    }
+    assert.fail(`Reader did not land below controls for ${phrase}: ${JSON.stringify(await js(geometry))}`);
+  };
+  for (const [anchor, phrase, previous] of [
+    ['tide-2', '汽笛が聞こえたとき', '遠くの汽笛'],
+    ['tide-3', '帰りの船に乗る前に', '汽笛が聞こえたとき'],
+  ]) {
+    await click('ホーム');
+    await js(`localStorage.setItem('naikan.synthetic.reading.v1', JSON.stringify({size: 30,
+      positions: [{book: 'lighthouse', edition: 'revised', chapter: 'tide', anchor: ${JSON.stringify(anchor)}}]}))`);
+    await nav('/'); await text('リポジトリ');
+    // The shell is server-rendered; wait for the bookshelf button to handle a tap.
+    for (let n = 0; n < 20 && await js('location.pathname === "/"'); n++) {
+      await click('本棚');
+      await pause(120);
+    }
+    await text('改訂版 · 朝の汽笛'); await click('潮の標本を続きから読む');
+    await landing(phrase, previous);
+    await click('文字サイズ'); await click('文字を小さく'); await click('完了');
+    await landing(phrase, previous);
+    await click('位置を保存');
+    assert.equal(await js(`JSON.parse(localStorage.getItem('naikan.synthetic.reading.v1')).positions.at(-1).anchor`), anchor);
+  }
   await click('ホーム'); await click('リポジトリ'); await click('サンプル資料室'); await click('観測資料');
   await click('観測一覧'); await text('波高（m）'); await click('戻る');
   await click('観測の配色見本'); await wait('Array.from(document.images).some(i=>i.complete && i.naturalWidth===128)');
@@ -121,7 +160,7 @@ try {
   await nav('/read/lighthouse?edition=missing'); await text('指定された版は見つかりません');
   assert.deepEqual(external, []);
   assert.deepEqual(errors, []);
-  console.log('PASS 390×844 light/dark: home, no-match + heading search, dual shelves, edition/ToC/font/resume after reload, chapters, tree/table/image/error, preflow, lock/retry, stale edition; no console errors or external requests.');
+  console.log('PASS 390×844 light/dark: home, no-match + heading search, dual shelves, edition/ToC, near-end resume geometry after reload and font resize, chapters, tree/table/image/error, preflow, lock/retry, stale edition; no console errors or external requests.');
 } finally { socket.close(); }
 } finally {
   if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {
@@ -129,5 +168,5 @@ try {
     chromium.kill();
     await exited;
   }
-  await rm(profile, { recursive: true, force: true });
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
 }
