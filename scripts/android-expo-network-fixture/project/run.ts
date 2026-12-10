@@ -1,0 +1,137 @@
+import {GITHUB_RAW, GitHubError, GitHubTransport} from '@/core/githubTransport';
+import {createAndroidGitHubBackend, type AndroidGitHubModule} from '@/platform/androidGitHubNetwork';
+import {createGitHubFetch} from '@/platform/githubFetchAdapter';
+import rows from './scenarios.json';
+
+export type Scenario = {id: string; cap: number; size: number; framing: string; outcome: string};
+export const scenarios: readonly Scenario[] = rows;
+const cancelPrefix = 512;
+const gitPath = '/repos/synthetic/fixture/git/blobs/' + '0'.repeat(40);
+const delay = () => new Promise<void>(resolve => setTimeout(resolve, 10));
+
+export interface FixtureModule extends AndroidGitHubModule {
+  prepare(id: string): void;
+  ready(): boolean;
+  readPending(): boolean;
+  settled(): boolean;
+  mark(): void;
+  end(): void;
+  result(): Record<string, number> | null;
+  stopMeasurement(): void;
+}
+type Evidence = {outcome: string; delivered: number; largestChunk: number; published: number; peakValid: boolean; storageClean: boolean;
+  native: {sourceBytes: number; readCalls: number; readFailures: number; connectionsAcquired: number; connectionsReleased: number}};
+
+export function verifyBytes(bytes: Uint8Array, size: number, offset = 0) {
+  if (bytes.length !== size) return false;
+  for (let i = 0; i < size; i++) {
+    const position = i + offset;
+    const block = position >>> 8;
+    const column = position & 255;
+    const expected = column < 4 ? (block >>> (8 * column)) & 255 : (block ^ 255) & 255;
+    if (bytes[i] !== expected) return false;
+  }
+  return true;
+}
+export function judgement(row: Scenario, evidence: Evidence): boolean {
+  const {native: n, delivered, largestChunk} = evidence;
+  if (evidence.outcome !== row.outcome || evidence.published !== (row.outcome === 'success' ? row.size : 0) ||
+    !evidence.peakValid || !evidence.storageClean ||
+    n.connectionsAcquired !== 1 || n.connectionsReleased !== 1 ||
+    !Number.isInteger(delivered) || !Number.isInteger(largestChunk) || largestChunk < 0 || largestChunk > 8192) return false;
+  switch (row.framing) {
+    case 'stall': return delivered === cancelPrefix && n.sourceBytes === cancelPrefix && n.readCalls >= 2 && n.readFailures === 1;
+    case 'length':
+      if (row.outcome === 'limit') return delivered === 0 && largestChunk === 0 && n.sourceBytes === 0 && n.readCalls === 0 && n.readFailures === 0;
+      return delivered === row.size && n.sourceBytes === row.size && n.readCalls > 1 && n.readFailures === 0;
+    case 'close':
+      if (row.outcome === 'limit') return delivered >= row.cap - 8191 && delivered <= row.cap && n.sourceBytes === row.cap + 1 && n.readCalls > 1 && n.readFailures === 0;
+      return delivered === row.size && n.sourceBytes === row.size && n.readCalls > 1 && n.readFailures === 0;
+    default: return false;
+  }
+}
+async function until<T>(read: () => T | null | false, signal: AbortSignal): Promise<T> {
+  const deadline = performance.now() + 3000;
+  while (!signal.aborted && performance.now() < deadline) {
+    const result = read();
+    if (result !== null && result !== false) return result;
+    await delay();
+  }
+  throw new Error('fixture-observation');
+}
+
+export async function runScenario(native: FixtureModule, row: Scenario, lifecycle: AbortSignal) {
+  let delivered = 0;
+  let largestChunk = 0;
+  let checkedPattern = true;
+  const cancel = new AbortController();
+  const stop = () => cancel.abort();
+  lifecycle.addEventListener('abort', stop, {once: true});
+  const backend = createAndroidGitHubBackend({
+    open: (...args) => native.open(...args), start: (...args) => native.start(...args), finish: id => native.finish(id), abort: id => native.abort(id),
+    take: id => {
+      const result = native.take(id);
+      if (result === null && row.framing === 'stall' && delivered === cancelPrefix && native.readPending()) {
+        native.mark();
+        cancel.abort();
+      }
+      return result;
+    },
+  });
+  // Use the shipping JS wrapper, policy and transport, but only in the staged root. No live backend is enabled.
+  const fetch = createGitHubFetch({kind: 'verified', async fetch(url, request) {
+    const response = await backend(url, request);
+    const body = response.body;
+    return {...response, body: body && {getReader() {
+      const reader = body.getReader();
+      return {...reader, async read() {
+        const part = await reader.read();
+        if (part.value) {
+          // Verify every prefix, including aborted responses, without retaining an extra copy.
+          checkedPattern &&= verifyBytes(part.value, part.value.length, delivered);
+          largestChunk = Math.max(largestChunk, part.value.length);
+          delivered += part.value.length;
+        }
+        return part;
+      }};
+    }}};
+  }});
+  const transport = new GitHubTransport(fetch, {now: () => performance.now(), wallNow: () => Date.now(),
+    after: (ms, callback) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer); }});
+  let outcome = 'fixture-error';
+  let published = 0;
+  try {
+    if (lifecycle.aborted) throw new Error();
+    native.prepare(row.id);
+    await until(() => native.ready(), lifecycle);
+    try {
+      // Format-only input to the shipping JS validator; native discards all headers.
+      const result = await transport.get(gitPath, ['ghu', 'synthetic'].join('_'), {
+        accept: GITHUB_RAW, maxBytes: row.cap, retry: false, signal: cancel.signal,
+      });
+      published = result.bytes.length;
+      native.mark(); // Capture while the assembled JS payload is live, without extending the request deadline.
+      outcome = result.status === 200 && published === row.size ? 'success' : 'unexpected-payload';
+    } catch (error) { outcome = error instanceof GitHubError ? error.code : 'fixture-error'; }
+    await until(() => native.settled(), lifecycle);
+    native.end();
+    const summary = await until(() => native.result(), lifecycle);
+    const peakValid = summary.samples >= 2 && summary.watchedDirs >= 1 &&
+      ['PssKiB', 'RssKiB', 'JavaBytes', 'NativeBytes'].every(metric => [summary[`baseline${metric}`], summary[`sampledMax${metric}`], summary[`after${metric}`]]
+        .every(x => Number.isSafeInteger(x) && x > 0) && summary[`sampledMax${metric}`] >= Math.max(summary[`baseline${metric}`], summary[`after${metric}`]));
+    const storageClean = summary.fileEvents === 0 && ['Files', 'FileBytes'].every(metric =>
+      Number.isSafeInteger(summary[`baseline${metric}`]) && summary[`baseline${metric}`] >= 0 &&
+      summary[`baseline${metric}`] === summary[`sampledMax${metric}`] && summary[`baseline${metric}`] === summary[`after${metric}`]);
+    const evidence = {outcome, delivered, largestChunk, published, peakValid, storageClean, native: {
+      sourceBytes: summary.sourceBytes, readCalls: summary.readCalls, readFailures: summary.readFailures,
+      connectionsAcquired: summary.connectionsAcquired, connectionsReleased: summary.connectionsReleased,
+    }};
+    return {id: row.id, ...summary, outcome, delivered, largestChunk, published, peakValid, storageClean,
+      passed: checkedPattern && judgement(row, evidence)};
+  } catch { return {id: row.id, outcome: lifecycle.aborted ? 'interrupted' : outcome, passed: false}; }
+  finally {
+    cancel.abort();
+    lifecycle.removeEventListener('abort', stop);
+    native.stopMeasurement();
+  }
+}
