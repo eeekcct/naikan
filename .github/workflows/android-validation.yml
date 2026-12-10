@@ -18,7 +18,7 @@ jobs:
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
-      VALIDATION_PACKAGE: com.example.androidvalidation
+      VALIDATION_PACKAGE: com.example.androidvalidation.launchcheck
       ANDROID_BUILD_TOOLS: '37.0.0'
     defaults:
       run:
@@ -56,9 +56,9 @@ jobs:
             const { ios, ...androidConfig } = config;
             return {
               ...androidConfig,
-              name: 'Android Native Validation',
+              name: 'Naikan Launch Check',
               slug: 'android-native-validation',
-              scheme: 'example-android-validation',
+              scheme: 'naikan-android-launchcheck',
               android: { ...config.android, package: process.env.VALIDATION_PACKAGE },
             };
           };
