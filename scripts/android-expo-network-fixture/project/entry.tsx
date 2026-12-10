@@ -5,7 +5,7 @@ import {runScenario, scenarios, type FixtureModule} from './run';
 
 function Fixture() {
   const active = useRef<AbortController | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [started, setStarted] = useState(false);
   const [report, setReport] = useState('Not run');
   useEffect(() => {
     const state = AppState.addEventListener('change', next => { if (next !== 'active') active.current?.abort(); });
@@ -13,10 +13,10 @@ function Fixture() {
     return () => { active.current?.abort(); state.remove(); blur.remove(); };
   }, []);
   async function run() {
-    if (active.current || AppState.currentState !== 'active') return;
+    if (started || active.current || AppState.currentState !== 'active') return;
     const controller = new AbortController();
     active.current = controller;
-    setBusy(true);
+    setStarted(true);
     setReport('Running synthetic loopback checks');
     const output = [];
     try {
@@ -31,11 +31,11 @@ function Fixture() {
       const passed = !controller.signal.aborted && output.length === scenarios.length && output.every(row => row.passed);
       setReport(JSON.stringify({fixture: 'expo-network', runtime: 'Hermes', passed, cases: output}, null, 2));
     } catch { setReport('Fixture unavailable; no valid evidence'); }
-    finally { active.current = null; setBusy(false); }
+    finally { active.current = null; }
   }
   return <ScrollView contentContainerStyle={{paddingHorizontal: 24, paddingVertical: 64}}>
     <Text>Android Expo network fixture — synthetic only</Text>
-    <Button title="Run NET-01 loopback" disabled={busy} onPress={() => void run()} />
+    <Button title="Run NET-01 loopback" disabled={started} onPress={() => void run()} />
     <Text selectable>{report}</Text>
   </ScrollView>;
 }

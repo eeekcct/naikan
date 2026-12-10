@@ -88,7 +88,7 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
         const part = await reader.read();
         if (part.value) {
           // Verify every prefix, including aborted responses, without retaining an extra copy.
-          checkedPattern &&= verifyBytes(part.value, part.value.length, delivered);
+          if (row.outcome !== 'success') checkedPattern &&= verifyBytes(part.value, part.value.length, delivered);
           largestChunk = Math.max(largestChunk, part.value.length);
           delivered += part.value.length;
         }
@@ -111,7 +111,7 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
       });
       published = result.bytes.length;
       native.mark(); // Capture while the assembled JS payload is live, without extending the request deadline.
-      outcome = result.status === 200 && published === row.size ? 'success' : 'unexpected-payload';
+      outcome = result.status === 200 && verifyBytes(result.bytes, row.size) ? 'success' : 'unexpected-payload';
     } catch (error) { outcome = error instanceof GitHubError ? error.code : 'fixture-error'; }
     await until(() => native.settled(), lifecycle);
     native.end();

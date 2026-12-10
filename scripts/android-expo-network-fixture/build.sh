@@ -7,7 +7,7 @@ if [[ $# != 1 ]]; then
 fi
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 tools=${ANDROID_HOME:?Set ANDROID_HOME}/build-tools/37.0.0
-[[ -x "$tools/aapt" && -x "$tools/apksigner" ]]
+[[ -x "$tools/aapt" && -x "$tools/aapt2" && -x "$tools/apksigner" ]]
 export CI=1 EXPO_NO_TELEMETRY=1 EXPO_NO_DOTENV=1
 bun --no-env-file "$here/stage.mjs" "$1"
 cd -- "$1"
@@ -28,10 +28,10 @@ apk=android/app/build/outputs/apk/release/app-release.apk
 [[ -s "$apk" ]]
 package=$("$tools/aapt" dump badging "$apk")
 permissions=$("$tools/aapt" dump permissions "$apk")
-manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
-policy=$("$tools/aapt" dump xmltree "$apk" res/xml/fixture_network_security.xml)
+policy_path=$(python3 -B "$here/resource_path.py" "$tools" "$apk")
+policy=$("$tools/aapt" dump xmltree "$apk" "$policy_path")
 [[ $package == *"package: name='org.naikan.exponetworkfixture'"* ]]
-[[ $permissions == *android.permission.INTERNET* && $manifest == *android:networkSecurityConfig* ]]
+[[ $permissions == *android.permission.INTERNET* ]]
 [[ $policy == *'127.0.0.1'* && $policy != *'github.com'* ]]
 python3 - "$apk" <<'PY'
 import struct, sys, zipfile
