@@ -52,5 +52,5 @@ pkg.expo = {autolinking: {android: {exclude: ['expo-secure-store', 'expo-web-bro
 json('package.json', pkg);
 json(`${modulePath}/package.json`, {name: 'expo-network-fixture', version: '0.0.1', private: true});
 json(`${modulePath}/expo-module.config.json`, {platforms: ['android'], android: {modules: ['expo.modules.naikannetwork.ExpoNetworkFixtureModule']}});
-json('app.json', {expo: {name: 'Naikan Expo Network Fixture', slug: 'naikan-expo-network-fixture', version: '1.0.0',
-  platforms: ['android'], jsEngine: 'hermes', updates: {enabled: false}, android: {package: 'org.naikan.exponetworkfixture', allowBackup: false}}});
+json('app.json', {expo: {name: 'Naikan NET-01 Diagnostic', slug: 'naikan-expo-network-diagnostic', version: '1.0.0',
+  platforms: ['android'], jsEngine: 'hermes', updates: {enabled: false}, android: {package: 'org.naikan.exponetworkdiagnostic', allowBackup: false}}});

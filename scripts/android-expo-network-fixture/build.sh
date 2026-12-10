@@ -30,7 +30,11 @@ package=$("$tools/aapt" dump badging "$apk")
 permissions=$("$tools/aapt" dump permissions "$apk")
 policy_path=$(python3 -B "$here/resource_path.py" "$tools" "$apk")
 policy=$("$tools/aapt" dump xmltree "$apk" "$policy_path")
-[[ $package == *"package: name='org.naikan.exponetworkfixture'"* ]]
+[[ $package == *"package: name='org.naikan.exponetworkdiagnostic' "* ]]
+[[ $package == *"application-label:'Naikan NET-01 Diagnostic'"* ]]
+min_sdk=$(printf '%s\n' "$package" | sed -n "s/^sdkVersion:'\([0-9][0-9]*\)'$/\1/p")
+[[ $min_sdk =~ ^[0-9]+$ && $min_sdk -le 33 ]]
+[[ $package != *"maxSdkVersion:'"* ]] # Top-level maximum, not per-permission limits.
 [[ $permissions == *android.permission.INTERNET* ]]
 [[ $policy == *'127.0.0.1'* && $policy != *'github.com'* ]]
 python3 - "$apk" <<'PY'
@@ -42,5 +46,5 @@ with zipfile.ZipFile(sys.argv[1]) as apk:
     assert bundle[:8] == bytes.fromhex('c61fbc03c103191f'), 'Not Hermes bytecode'
     assert len(bundle) == struct.unpack_from('<I', bundle, 32)[0], 'Invalid bytecode file length'
 PY
-"$tools/apksigner" verify "$apk"
+"$tools/apksigner" verify --min-sdk-version 33 --max-sdk-version 33 --verbose --print-certs "$apk"
 sha256sum "$apk"

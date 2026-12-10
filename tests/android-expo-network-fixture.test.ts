@@ -1,7 +1,7 @@
 import {expect, test} from 'bun:test';
 import {mkdtempSync, readFileSync, readdirSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
-import {judgement, runNoNetwork, runOfflineControl, scenarios, storageAttributionIsClean, verifyBytes,
+import {judgement, runNoNetwork, runOfflineControl, runScenario, scenarios, storageAttributionIsClean, verifyBytes,
   type FixtureModule} from '../scripts/android-expo-network-fixture/project/run';
 
 function observation(fileEvents: number, afterFileBytes: number) {
@@ -39,6 +39,23 @@ test('offline idle uses the positive controls but no exchange, and event-only ev
   const result = await runOfflineControl(native, new AbortController().signal);
   expect(calls).toEqual(['offline-control', 'end', 'stop']);
   expect(result).toMatchObject({phase: 'offline-idle', noTransport: true, storageClean: false});
+});
+
+test('first receive holds its observer for the same minimum post-ready window as offline idle', async () => {
+  let readyAt = 0;
+  let endedAt = 0;
+  const native = {
+    prepare() {},
+    ready() { readyAt = performance.now(); return true; },
+    open() { throw new Error('synthetic no-response control'); },
+    settled: () => true,
+    end() { endedAt = performance.now(); },
+    result: () => observation(1, 65),
+    stopMeasurement() {},
+  } as unknown as FixtureModule;
+  const result = await runScenario(native, scenarios[0], new AbortController().signal);
+  expect(result).toMatchObject({id: 'below', passed: false, fileEvents: 1});
+  expect(endedAt - readyAt).toBeGreaterThanOrEqual(1000);
 });
 
 test('offsetting category changes cannot hide behind unchanged aggregate values', () => {
@@ -95,7 +112,13 @@ test('stages only a dedicated Expo loopback project with an inert shipping adapt
     expect(readFileSync(join(packaged, 'BridgeExchanges.kt'), 'utf8')).toBe(readFileSync(join(source, 'BridgeExchanges.kt'), 'utf8'));
     expect(readFileSync(join(stage, 'src/platform/androidGitHubNetwork.ts'), 'utf8')).toBe(readFileSync('src/platform/androidGitHubNetwork.ts', 'utf8'));
     expect(readFileSync(join(source, 'NaikanGitHubNetworkModule.kt'), 'utf8')).toContain('RELEASE_NETWORK_VERIFIED = false');
-    expect(readFileSync(join(stage, 'app.json'), 'utf8')).toContain('org.naikan.exponetworkfixture');
+    const config = JSON.parse(readFileSync(join(stage, 'app.json'), 'utf8')).expo;
+    expect(config.android).toMatchObject({package: 'org.naikan.exponetworkdiagnostic', allowBackup: false});
+    expect(config.name).toBe('Naikan NET-01 Diagnostic');
+    expect(config.updates.enabled).toBe(false);
+    const manifestPackage = JSON.parse(readFileSync('app.json', 'utf8')).expo.android.package;
+    expect(config.android.package).not.toBe(manifestPackage);
+    expect(config.android.package).not.toBe('org.naikan.exponetworkfixture');
     expect(readFileSync(join(packaged, 'ExpoNetworkFixtureModule.kt'), 'utf8')).toContain('http://127.0.0.1:18765/');
     expect(readFileSync(join(packaged, 'StartupStorageProvider.kt'), 'utf8')).toContain('class StartupStorageProvider : ContentProvider()');
     const manifest = readFileSync(join(stage, 'modules/expo-network-fixture/android/src/main/AndroidManifest.xml'), 'utf8');

@@ -6,6 +6,7 @@ import rows from './scenarios.json';
 export type Scenario = {id: string; cap: number; size: number; framing: string; outcome: string};
 export const scenarios: readonly Scenario[] = rows;
 const cancelPrefix = 512;
+const comparisonWindowMs = 1000;
 const gitPath = '/repos/synthetic/fixture/git/blobs/' + '0'.repeat(40);
 const delay = () => new Promise<void>(resolve => setTimeout(resolve, 10));
 
@@ -93,7 +94,7 @@ export async function runOfflineControl(native: FixtureModule, lifecycle: AbortS
     if (lifecycle.aborted) throw new Error('fixture-interrupted');
     native.prepare('offline-control');
     await until(() => native.ready(), lifecycle);
-    const finishAt = performance.now() + 1000;
+    const finishAt = performance.now() + comparisonWindowMs;
     await until(() => performance.now() >= finishAt, lifecycle);
     if (lifecycle.aborted) throw new Error('fixture-interrupted');
     native.end();
@@ -147,6 +148,7 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
     if (lifecycle.aborted) throw new Error();
     native.prepare(row.id);
     await until(() => native.ready(), lifecycle);
+    const comparisonEnd = performance.now() + comparisonWindowMs;
     try {
       // Format-only input to the shipping JS validator; native discards all headers.
       const result = await transport.get(gitPath, ['ghu', 'synthetic'].join('_'), {
@@ -157,6 +159,9 @@ export async function runScenario(native: FixtureModule, row: Scenario, lifecycl
       outcome = result.status === 200 && verifyBytes(result.bytes, row.size) ? 'success' : 'unexpected-payload';
     } catch (error) { outcome = error instanceof GitHubError ? error.code : 'fixture-error'; }
     await until(() => native.settled(), lifecycle);
+    // Match the offline observation floor without changing the transport deadline.
+    if (row.id === 'below') await until(() => performance.now() >= comparisonEnd, lifecycle);
+    if (lifecycle.aborted) throw new Error('fixture-interrupted');
     native.end();
     const summary = await until(() => native.result(), lifecycle);
     const peakValid = summary.samples >= 2 && summary.watchedDirs >= 1 &&
