@@ -12,9 +12,9 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/ci/android-native-validation'
-BEFORE = 'ab5358e3dca90c6bc9709cfec129622ccb9c94ffe5987e55c092643554d4cb19'
-HEAD = '8b50bf5ab9b051cb2cbc5cd8c7b20fd99d108607b97093b20aafa4880bb7d6bf'
-TREE = '3d1974ebaec2ec76cf9c35d1e2e7203819990cf0451fc573ca43a89c2db21cb5'
+BEFORE = 'ff1bd0476aa3d153444ba73c2946589e3aa294bd2e23ee90f7c5c7cc3019f7e6'
+HEAD = '059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4'
+TREE = 'd0d20841d6af48c744ac1f9e818a28fabc53444a1650000ebebc3620dc61d7a5'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
 PACKAGE = 'com.example.androidvalidation.draft8b50bf5a'
 SCHEME = 'naikan-validation-draft8b50bf5a'

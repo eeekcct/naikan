@@ -14,7 +14,7 @@ concurrency:
 jobs:
   apk:
     # Admit only the first attempt of the approved transition from the failed CI tip.
-    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.event.before == 'ab5358e3dca90c6bc9709cfec129622ccb9c94ffe5987e55c092643554d4cb19' }}
+    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.event.before == 'ff1bd0476aa3d153444ba73c2946589e3aa294bd2e23ee90f7c5c7cc3019f7e6' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -39,7 +39,7 @@ jobs:
           test ! -e "$source"
           git init --object-format=sha256 "$source"
           git -C "$source" fetch --no-tags --depth=1 https://github.com/eeekcct/naikan.git \
-            8b50bf5ab9b051cb2cbc5cd8c7b20fd99d108607b97093b20aafa4880bb7d6bf
+            059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4
           git -C "$source" checkout --detach FETCH_HEAD
           python3 .github/android-validation/inspect.py source "$source"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
