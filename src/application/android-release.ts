@@ -29,12 +29,10 @@ function hasMethods(value: unknown, methods: readonly string[]): boolean {
   return value !== null && typeof value === 'object' && methods.every(name => typeof Reflect.get(value, name) === 'function');
 }
 
-/** The release caller owns admission. The injectable reviewed branch is exercised offline. */
+/** Bind only the ordinary Android ports; incomplete native packaging fails closed. */
 export function composeAndroidApplication(
-  admission: 'disabled' | 'reviewed',
   load: () => CandidateBindings,
 ): NativeApplication {
-  if (admission !== 'reviewed') return createNativeApplication();
   try {
     const { network, owner, clock, lifecycle, openBrowser } = load();
     if (!network || !owner?.reading || !owner.cache || !clock || !lifecycle || typeof openBrowser !== 'function' ||

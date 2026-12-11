@@ -4,9 +4,6 @@ import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-// The native entry point also refuses direct calls until the device gate is approved.
-private const val RELEASE_NETWORK_VERIFIED = false
-
 class NaikanGitHubNetworkModule : Module() {
   private val client = boundaryClient()
   private val exchanges = BridgeExchanges()
@@ -17,7 +14,6 @@ class NaikanGitHubNetworkModule : Module() {
     // Synchronous registration gives JS an abort handle before any I/O starts.
     Function("open") { url: String, method: String, headers: Map<String, String>, cap: Double, body: String? ->
       sanitized {
-        if (!RELEASE_NETWORK_VERIFIED) throw BoundaryFailure("UNSUPPORTED")
         if (!cap.isFinite() || cap < 0 || cap > 10 * 1024 * 1024 || cap != cap.toInt().toDouble()) throw BoundaryFailure("INVALID")
         exchanges.open {
           val exchange = BoundedExchange(client.newCall(githubRequest(url, method, headers, cap.toInt(), body)), cap.toInt())

@@ -11,8 +11,7 @@ import { NativeApplicationProvider } from './native-provider';
 
 export { ApplicationNavigator } from './navigation.native';
 
-// Release-source stop: no build/env setting or user action can look up or use the ports.
-const release = composeAndroidApplication('disabled', () => {
+const release = composeAndroidApplication(() => {
   const storage = requireOptionalNativeModule<AndroidPrivateStorageModule>('NaikanPrivateStorage');
   const network = requireOptionalNativeModule<AndroidGitHubModule>('NaikanGitHubNetwork');
   return {

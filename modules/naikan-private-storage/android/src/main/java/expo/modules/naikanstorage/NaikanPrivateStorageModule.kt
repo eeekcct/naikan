@@ -15,8 +15,6 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-// Independent of JS. Registration is not admission to private storage.
-private const val RELEASE_STORAGE_VERIFIED = false
 private const val MAX_ID = 9_007_199_254_740_991L
 private const val RECORD_LIMIT = 2048
 private const val LIFECYCLE_EVENT = "onPrivateLifecycleChanged"
@@ -50,7 +48,7 @@ class NaikanPrivateStorageModule : Module() {
       worker.shutdown()
     }
 
-    Function("lifecycleStamp") { if (RELEASE_STORAGE_VERIFIED) stamp().toDouble() else 0.0 }
+    Function("lifecycleStamp") { stamp().toDouble() }
     Function("elapsedRealtime") { gated { SystemClock.elapsedRealtime().toDouble() } }
     AsyncFunction("isUnlocked") {
       gated {
@@ -169,7 +167,7 @@ class NaikanPrivateStorageModule : Module() {
 
   private fun resumeForeground() {
     synchronized(foregroundLock) {
-      if (!RELEASE_STORAGE_VERIFIED || destroyed) return
+      if (destroyed) return
       if (foreground == null) {
         val context = appContext.reactContext?.applicationContext ?: return
         foreground = AndroidPrivateLifecycle(context) {
@@ -265,7 +263,6 @@ class NaikanPrivateStorageModule : Module() {
   private fun wireScope(scope: LongArray?): List<Double>? = scope?.map { it.toDouble() }
 
   private inline fun <T> gated(action: () -> T): T {
-    if (!RELEASE_STORAGE_VERIFIED) throw CodedException("ERR_NAIKAN_STORAGE_DISABLED", "Private storage unavailable", null)
     return try { action() }
     catch (_: Exception) { throw CodedException("ERR_NAIKAN_STORAGE", "Private storage operation failed", null) }
   }
