@@ -12,11 +12,11 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/feat/first-release'
-HEAD = '059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4'
-TREE = 'd0d20841d6af48c744ac1f9e818a28fabc53444a1650000ebebc3620dc61d7a5'
+HEAD = 'cdf6ef11a1e4452450f123bfd862b8aac44a00fadf0dbff05e49aaf17649e334'
+TREE = 'b7064b6f0458234c8009c2346944810db04687b9988b765cbbed126fd64c489b'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
-PACKAGE = 'io.github.eeekcct.naikan'
-SCHEME = 'naikan'
+PACKAGE = 'io.github.eeekcct.naikan.smoke'
+SCHEME = 'naikansmoke'
 MODULES = ('expo.modules.naikannetwork.NaikanGitHubNetworkModule',
            'expo.modules.naikanstorage.NaikanPrivateStorageModule')
 FIXTURE = re.compile(r'fixture|preflow|launchcheck|expo[.-]dev[.-](?:client|launcher|menu)', re.I)
@@ -52,54 +52,11 @@ def check_event(event, env, actual):
          and all(event.get(k) is False for k in ('created','deleted','forced')), 'push transition')
 
 
-BLOCKED_PERMISSIONS = ['android.permission.SYSTEM_ALERT_WINDOW',
-                       'android.permission.READ_EXTERNAL_STORAGE',
-                       'android.permission.WRITE_EXTERNAL_STORAGE']
 CANDIDATE_PATHS = {
-    '.github/android/VerifyValidationSigner.java',
     '.github/android/test-packaging.cjs',
     '.github/android/verify.py',
-    '.github/workflows/android-network-fixture.yml',
-    '.github/workflows/android-reading-fixture.yml',
     '.github/workflows/android-validation.yml',
-    'app.json',
-    'docs/android-network-fixture.md',
-    'docs/android-reading-fixture.md',
-    'docs/android-validation.md',
-    'package.json',
-    'scripts/android-network-fixture/AndroidManifest.xml',
-    'scripts/android-network-fixture/NetworkFixtureInstrumentation.kt',
-    'scripts/android-network-fixture/build.sh',
-    'scripts/android-network-fixture/test-host.sh',
-    'scripts/android-reading-fixture/build.sh',
-    'scripts/android-reading-fixture/stage.mjs',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/android/build.gradle',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/android/src/main/AndroidManifest.xml',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/android/src/main/java/org/naikan/readingfixture/ReadingFixtureModule.kt',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/android/src/main/java/org/naikan/readingfixture/ReadingRecord.kt',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/expo-module.config.json',
-    'scripts/android-reading-fixture/stage/modules/naikan-reading-fixture/package.json',
-    'scripts/android-reading-fixture/stage/src/app/connection.tsx',
-    'scripts/android-reading-fixture/stage/src/app/index.tsx',
-    'scripts/android-reading-fixture/stage/src/application/fixture-store.ts',
-    'scripts/android-reading-fixture/stage/src/application/root.native.tsx',
-    'scripts/reset-project.js',
-    'src/platform/README.md',
-    'src/platform/nativeBoundaryProbe.ts',
-    'src/platform/nativeBoundaryProbeEntry.native.ts',
-    'src/platform/nativeBoundaryProbeEntry.ts',
-    'tests/android-reading-fixture.test.ts',
-    'tests/fixture-reading.test.ts',
-    'tests/integration/fixture-reading-store.ts',
-    'tests/native-boundary-spike.test.ts',
 }
-
-
-def check_app_config(original, actual):
-    expected = json.loads(json.dumps(original))
-    expected['expo']['android'].update(package=PACKAGE, allowBackup=False,
-                                      blockedPermissions=BLOCKED_PERMISSIONS)
-    need(actual == expected, 'unexpected application config change')
 
 
 def check_review_pin(env, candidate, tree):
@@ -119,12 +76,11 @@ def check_source(root):
          and git(root, 'rev-parse', HEAD+'^{tree}') == TREE, 'Draft candidate and exact parent tree')
     need(set(git(root, 'diff', '--name-only', '--no-renames', HEAD, candidate).splitlines()) == CANDIDATE_PATHS,
          'unexpected candidate paths')
-    check_app_config(json.loads(git(root,'show',HEAD+':app.json')), json.loads((root/'app.json').read_text()))
     need(not git(root, 'status', '--porcelain=v1', '--untracked-files=all'), 'dirty Draft')
     need(digest(root/'bun.lock') == LOCK, 'lock digest')
     source = (root/'src/application/root.android.tsx').read_text()
-    need(source.count("composeAndroidApplication('disabled',") == 1, 'disabled Android root')
-    print(f'Draft={candidate} tree={git(root,"rev-parse","HEAD^{tree}")} reviewed_base={HEAD} base_tree={TREE} android=disabled')
+    need(source.count('composeAndroidApplication(() =>') == 1, 'ordinary Android root')
+    print(f'Draft={candidate} tree={tree} reviewed_app={HEAD} app_tree={TREE} android=ordinary')
 
 
 def check_wrapper(android):

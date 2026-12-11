@@ -8,9 +8,14 @@ function withoutReleaseSigning(text) {
   return text.replace(stock, '$1            signingConfig null');
 }
 
-// Test packaging only. Keep the application configuration and identity intact.
+// Disposable CI overlay. Leave app.json and the production entry unchanged.
 function testPackaging({ config }) {
-  const result = withAndroidManifest(config, (mod) => {
+  const result = withAndroidManifest({
+    ...config,
+    name: 'Naikan Smoke',
+    scheme: 'naikansmoke',
+    android: { ...config.android, package: 'io.github.eeekcct.naikan.smoke' },
+  }, (mod) => {
     const app = mod.modResults.manifest.application?.[0];
     if (!app?.$) throw new Error('No generated application manifest');
     app.$['android:testOnly'] = 'true';
