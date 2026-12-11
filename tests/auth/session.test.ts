@@ -229,3 +229,81 @@ test('403 hides the target immediately; completed exclusion purges only that rep
   expect(store.events).toContain('purge:4');
   expect(store.record()?.phase).toBe('ready');
 });
+
+test('a held publish cannot use its old permit or delay denial while logout is pending', async () => {
+  const {session, store} = await fixture();
+  const permit = session.access(4);
+  const waiting = deferred<void>();
+  const publish = deferred<void>();
+  let written = false;
+  store.events.length = 0;
+  const write = session.commitRepositoryData(permit, async () => {
+    waiting.resolve();
+    await publish.promise;
+    permit.assert(); // Recheck at the guarded publication seam, not just request creation.
+    written = true;
+  }).catch((error: unknown) => error);
+  await waiting.promise;
+  const logout = session.logout();
+  try {
+    expect(permit.signal.aborted).toBe(true);
+    expect(session.list()).toEqual([]);
+  } finally { publish.resolve(); await logout; }
+  expect(await write).toMatchObject({code: 'locked'});
+  expect(written).toBe(false);
+  expect(store.events).toEqual(['mark', 'purge:all', 'verify', 'clear']);
+});
+
+test('neither same-account reauthorization nor another account bypasses an incomplete logout', async () => {
+  let account = 7;
+  let fetches = 0;
+  const {session, store} = await fixture(async url => { fetches++; return inventory(url, [repo], account)!; });
+  const old = session.access(4);
+  const verify = store.storage.verifyPurged;
+  store.storage.verifyPurged = async () => false;
+  await expect(session.logout()).rejects.toMatchObject({code: 'storage'});
+  expect(store.marker()).toEqual({accountId: 7});
+  const authorization = {clientId: 'Iv1.synthetic', pair: {...initialPair, accessToken: 'ghu_new', refreshToken: 'ghr_new'}};
+  const before = fetches;
+  for (const attemptedAccount of [7, 8]) {
+    account = attemptedAccount;
+    await expect(session.connect(authorization)).rejects.toMatchObject({code: 'locked'});
+    expect(session.list()).toEqual([]);
+    expect(() => old.assert()).toThrow();
+    expect(store.marker()).toEqual({accountId: 7});
+  }
+  expect(fetches).toBe(before);
+  store.storage.verifyPurged = verify;
+  await session.retryPurge();
+  expect(store.marker()).toBeNull();
+  await session.connect(authorization);
+  expect(session.access(4).accountId).toBe(8);
+  expect(() => old.assert()).toThrow();
+});
+
+for (const loss of ['revoked', 'excluded', 'unknown'] as const) {
+  test(`a fresh ${loss} inventory cannot restore an old repository permit`, async () => {
+    let allowed = true;
+    const {session, store} = await fixture(async url => {
+      if (allowed) return inventory(url)!;
+      if (loss === 'revoked') {
+        if (url.endsWith('/login/oauth/access_token')) return json({error: 'bad_refresh_token'});
+        return json({}, {status: 401});
+      }
+      if (loss === 'unknown' && new URL(url).pathname.endsWith('/repositories')) return json({});
+      if (loss === 'unknown') return inventory(url)!;
+      return inventory(url, [])!;
+    });
+    const old = session.access(4);
+    store.events.length = 0;
+    allowed = false;
+    await session.setForeground(false);
+    if (loss === 'excluded') await session.setForeground(true);
+    else await expect(session.setForeground(true)).rejects.toBeDefined();
+    expect(old.signal.aborted).toBe(true);
+    expect(session.list()).toEqual([]);
+    expect(() => session.access(4)).toThrow();
+    expect(store.events.includes('purge:4')).toBe(loss === 'excluded');
+    expect(store.events).not.toContain('purge:all');
+  });
+}

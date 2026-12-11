@@ -287,8 +287,13 @@ test('unverified deletion leaves the session journal pending across restart', as
   await expect(restored.startup()).rejects.toMatchObject({code: 'storage'});
   expect(restored.status).toBe('locked');
   disk.backend.purge = purge;
-  await restored.startup();
+  await expect(restored.startup()).rejects.toMatchObject({code: 'storage'});
+  expect(restored.logoutStatus).toBe('incomplete');
+  expect(store.marker()).toEqual({accountId: 7});
+  expect(disk.entries.size).toBe(1);
+  await restored.retryPurge();
   expect(restored.status).toBe('disconnected');
+  expect(restored.logoutStatus).toBe('complete');
   expect(store.marker()).toBeNull();
   expect(disk.entries.size).toBe(0);
 });

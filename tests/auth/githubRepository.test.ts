@@ -1,6 +1,7 @@
 import {expect, test} from 'bun:test';
 import {GitHubRepositorySource, type RepositoryContentCache} from '../../src/core/githubRepository';
 import type {GitHubFetch} from '../../src/core/githubTransport';
+import {createAndroidContentCache} from '../../src/platform/androidContentCache';
 import {fixture, inventory, repo} from './sessionFixtures';
 import {deferred, json} from './helpers';
 
@@ -116,4 +117,38 @@ test('aborted old blob cannot publish or write after logout and purge', async ()
   late.resolve(new Response('ok', {headers: {ETag: '"fixture"'}}));
   expect(await read).toBeInstanceOf(Error);
   expect(writes).toBe(0);
+});
+
+test('confirmed repository exclusion cancels Android cache before waiting for its serialized write', async () => {
+  let visible = true;
+  let write = false;
+  let next = 0;
+  const cancelled: number[] = [];
+  const writeStarted = deferred<void>();
+  const {session, store} = await fixture(async (url, req) => inventory(url, visible ? [repo] : []) ??
+    synthetic(async treeUrl => treeUrl.endsWith(root) ? json({sha: root, truncated: false, tree: [markdown]}) :
+      new Response('ok', {headers: {ETag: '"fixture"'}}))(url, req));
+  const source = new GitHubRepositorySource(session, createAndroidContentCache({
+    reserveCache(account, repository, pinned, blob, generation, deadline, size, tag) {
+      expect([account, repository, pinned, blob, generation, size]).toEqual([7, 4, commit, file, 1, 2]);
+      expect(deadline).toBeGreaterThan(0);
+      write = tag !== null;
+      return ++next;
+    },
+    appendCache: (_ticket, wire) => wire === '~6f6b',
+    startCache() { if (write) writeStarted.resolve(); return true; },
+    cacheResult: () => write ? null : false,
+    takeCache() { throw new Error('No read delivery expected'); },
+    cancelCache: id => { cancelled.push(id); },
+  }));
+  const snapshot = await source.resolve(4);
+  await source.tree(snapshot);
+  const reading = source.blob(snapshot, 'start.md').catch(error => error);
+  await writeStarted.promise;
+  visible = false;
+  await session.recheck();
+  expect(await reading).toMatchObject({code: 'locked'});
+  expect(cancelled).toEqual([1, 2]);
+  expect(store.events).toContain('purge:4');
+  expect(session.status).toBe('empty');
 });

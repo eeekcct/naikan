@@ -1,11 +1,12 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { NativeApplication, NativeState } from '../application/native-runtime';
+import type { LogoutStatus } from '../core/session';
 import type { DataProvider, ReadingStore } from './port';
 
 export type Scenario = 'ready' | 'checking' | 'locked' | 'failed' | 'indexing' | 'partial' | 'empty';
 type AppModel = { data: DataProvider; store: ReadingStore } & (
   | { mode: 'demo'; demo: { scenario: Scenario; setScenario: (scenario: Scenario) => void }; native?: never }
-  | { mode: 'native'; native: { application: NativeApplication; state: NativeState }; demo?: never }
+  | { mode: 'native'; native: { application: NativeApplication; state: NativeState; logoutStatus?: LogoutStatus; canLogout?: boolean }; demo?: never }
 );
 const Context = createContext<AppModel | null>(null);
 export function UiProvider({ value, children }: { value: AppModel; children: ReactNode }) {

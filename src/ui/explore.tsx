@@ -2,6 +2,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { useUi } from './provider';
+import { PreviewBanner } from './preview-banner';
 import type { Filters, Kind, SearchHit } from './port';
 import { AccessNotice, Action, ContentNotice, Copy, Group, Icon, Intro, Notice, Row, Screen, Section, entryHref, kindIcons, kindLabels, useColors } from './primitives';
 
@@ -13,7 +14,7 @@ function openHit(hit: SearchHit) {
 
 export function HomeScreen() {
   const c = useColors();
-  const { data, mode } = useUi();
+  const { data } = useUi();
   const [input, setInput] = useState('');
   const [filter, setFilter] = useState<Filters>({});
   const [expanded, setExpanded] = useState(false);
@@ -53,12 +54,9 @@ export function HomeScreen() {
         </Group>
       </Section>
       <Section title="設定">
-        <Group><Row title="接続設定" detail={mode === 'demo' ? '接続の流れと状態を確認' : '閲覧権限と対象を確認'} icon="settings" first onPress={() => router.push('/connection')} /></Group>
+        <Group><Row title="接続設定" detail="閲覧権限と対象を確認" icon="settings" first onPress={() => router.push('/connection')} /></Group>
       </Section>
-      {mode === 'demo' && <View style={[s.demo, { borderTopColor: c.line }]}>
-        <Copy tone="accent" style={{ fontSize: 13, fontWeight: '800' }}>デモ · サンプル資料のみ</Copy>
-        <Copy tone="soft" style={{ fontSize: 13, lineHeight: 20 }}>GitHub には接続していません。</Copy>
-      </View>}
+      <PreviewBanner />
     </>}
   </Screen>;
 }
@@ -71,10 +69,10 @@ function FilterLine({ label, values, active, onChange }: { label: string; values
 }
 
 export function ExploreScreen() {
-  const { data, mode } = useUi();
+  const { data } = useUi();
   return <Screen title="リポジトリ">
     {data.access !== 'ready' ? <AccessNotice access={data.access} retry={data.retry} /> : <>
-      <Intro label="閲覧できる場所" title="リポジトリを選ぶ" detail={mode === 'demo' ? '合成ファイルを使って、フォルダをたどる操作を試せます。' : '閲覧を許可されたリポジトリを表示します。'} />
+      <Intro label="閲覧できる場所" title="リポジトリを選ぶ" detail="このアプリで閲覧できるリポジトリを表示します。" />
       {data.repositories.length ? <Section title="リポジトリ一覧"><Group>{data.repositories.map((repo, i) => <Row key={repo.id} title={repo.label} detail={repo.description} first={!i} icon="folder" onPress={() => router.push({ pathname: '/repo/[repo]', params: { repo: repo.id } })} />)}</Group></Section> : <Notice title="閲覧できるリポジトリがありません" detail="接続設定で対象を確認してください。" />}
     </>}
   </Screen>;
@@ -102,5 +100,4 @@ const s = StyleSheet.create({
   input: { flex: 1, minWidth: 0, paddingVertical: 10, minHeight: 50, fontSize: 17 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   space: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 9 },
-  demo: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 14, marginTop: 20, gap: 1 },
 });

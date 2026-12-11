@@ -344,7 +344,7 @@ export function createRepositoryData({ session, source, invalidate }: Repository
           if (!allowed(state)) continue;
           const position = state.shelf?.encodePosition(target);
           if (!position || !allowed(state)) continue;
-          try { return backing.savePosition(scope(state), position) === true && allowed(state); }
+          try { return backing.savePosition(scope(state), position, state.permit) === true && allowed(state); }
           catch { return false; }
         }
         return false;
@@ -353,7 +353,7 @@ export function createRepositoryData({ session, source, invalidate }: Repository
         if (!currentGrant() || !fontSizes.some(option => option === size)) return;
         const first = active()[0];
         if (!first || !allowed(first)) return;
-        try { backing.saveSize(first.permit.accountId, size); }
+        try { backing.saveSize(first.permit.accountId, size, first.permit); }
         catch { /* Storage failure must not prevent reading. */ }
       },
     };

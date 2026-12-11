@@ -22,7 +22,7 @@ test('fails closed without the native module or when bridge counts are impossibl
 
 test('the native app entry has no dispatch backend for real requests', async () => {
   await expect(nativeGitHubFetch('https://api.github.com/user', {
-    method: 'GET', headers: {}, redirect: 'manual', signal: new AbortController().signal,
+    method: 'GET', headers: {}, redirect: 'manual', signal: new AbortController().signal, maxBytes: 0,
   })).rejects.toThrow('unsupported');
 });
 

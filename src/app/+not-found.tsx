@@ -1,0 +1,1 @@
+export { NotFoundRoute as default } from '@/application/not-found-route';

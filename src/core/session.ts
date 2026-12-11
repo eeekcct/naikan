@@ -15,6 +15,12 @@ export interface SessionStorage {
   readPurge(): Promise<PurgeMarker | null>;
   writePurge(marker: PurgeMarker): Promise<void>;
   clearPurge(): Promise<void>;
+  /** A process-owned admission barrier, with no disk I/O. */
+  closeForLogout?(marker: PurgeMarker): void;
+  /** Explicit recovery only: native-owned exact scope, never a caller guess. */
+  readPurgeRecovery?(): Promise<PurgeMarker | null>;
+  /** Explicit same-owner retry only; true means the exact interrupted intent is durable again. */
+  rearmInterruptedClear?(marker: PurgeMarker): Promise<boolean>;
   /** Idempotent. Full purge also removes credentials; partial purge never does. */
   purgeData(marker: PurgeMarker): Promise<void>;
   verifyPurged(marker: PurgeMarker): Promise<boolean>;
@@ -24,11 +30,13 @@ export interface RepositoryAccess {
   readonly repository: GitHubRepository;
   readonly sessionGeneration: number;
   readonly tokenGeneration: number;
+  readonly expiresAt?: number;
   readonly signal: AbortSignal;
   /** Call immediately before every read/write, publication and display, not just before awaits. */
   assert(): void;
 }
 export type SessionStatus = 'uninitialized' | 'disconnected' | 'locked' | 'checking' | 'authorized' | 'empty';
+export type LogoutStatus = 'pending' | 'incomplete' | 'complete';
 const LEASE = 300_000;
 const asError = (error: unknown) => error instanceof GitHubError ? error : new GitHubError('storage');
 const isPermissionFailure = (error: GitHubError) => error.code === 'http' && (error.status === 403 || error.status === 404);
@@ -60,6 +68,7 @@ export class GitHubSession {
   private storageQueue: Promise<unknown> = Promise.resolve();
   private startupTask?: Promise<void>;
   private transition = false;
+  private logoutState?: LogoutStatus;
   private wallHigh = -Infinity;
   private wallSample = {wall: -Infinity, now: -Infinity};
   constructor(readonly transport: GitHubTransport, private readonly store: SessionStorage) {}
@@ -73,17 +82,51 @@ export class GitHubSession {
     return this.list().length ? 'authorized' : 'empty';
   }
   get leaseExpiresAt(): number | undefined { return this.currentLease()?.until; }
+  get logoutStatus(): LogoutStatus | undefined { return this.logoutState; }
+  get canLogout(): boolean { return this.initialized && !!this.live && !this.transition && this.logoutState !== 'incomplete'; }
   list(): readonly GitHubRepository[] { return [...(this.currentLease()?.repositories.values() ?? [])].filter(r => !this.hidden.has(r.id)); }
 
   startup(): Promise<void> {
-    if (this.initialized) return Promise.resolve();
-    return this.startupTask ??= this.restore().finally(() => { this.startupTask = undefined; });
+    return this.startRestore(false);
   }
-  private async restore() {
+
+  private startRestore(explicitRetry: boolean): Promise<void> {
+    if (this.initialized) return Promise.resolve();
+    return this.startupTask ??= this.restore(explicitRetry).finally(() => { this.startupTask = undefined; });
+  }
+  private async restore(explicitRetry: boolean) {
     try {
       await this.serial(async () => {
-        const pending = await this.store.readPurge();
-        if (pending) await this.finishPurge(pending);
+        if (this.logoutState === 'incomplete' && !explicitRetry) throw new GitHubError('storage');
+        if (this.pendingMarker && this.store.rearmInterruptedClear) {
+          // This native owner already knows restoration hit a purge failure. Lifecycle
+          // notifications cannot retry it or reinterpret a missing journal as success.
+          if (!explicitRetry) throw new GitHubError('storage');
+          const logout = this.pendingMarker.repositoryId === undefined;
+          await this.resumePurge(true);
+          if (logout) this.logoutState = 'complete';
+        } else {
+          let pending: PurgeMarker | null = null;
+          try { pending = await this.store.readPurge(); }
+          catch (error) {
+            if (error instanceof GitHubError && error.code === 'locked') throw error;
+            if (this.store.readPurgeRecovery) this.logoutState = 'incomplete';
+            if (!explicitRetry || !this.store.readPurgeRecovery) throw error;
+            const recovery = await this.store.readPurgeRecovery();
+            if (!recovery || !validMarker(recovery)) throw error;
+            this.pendingMarker = recovery;
+            this.failureMarkerNeedsWrite = true;
+            await this.resumePurge(true);
+            this.logoutState = recovery.repositoryId === undefined ? 'complete' : undefined;
+          }
+          if (pending) {
+            if (pending.repositoryId === undefined) this.logoutState = 'pending';
+            await this.finishPurge(pending);
+            this.logoutState = pending.repositoryId === undefined ? 'complete' : undefined;
+          }
+          // A successful exploratory read after a failure is not proof of a completed purge.
+          if (this.logoutState === 'incomplete') throw new GitHubError('storage');
+        }
         const stored = await this.store.readSession();
         if (stored && !validRecord(stored)) throw new GitHubError('storage');
         if (stored?.phase === 'purging') await this.purge(stored.marker, stored);
@@ -91,13 +134,18 @@ export class GitHubSession {
         this.blocked = this.live?.record.phase === 'refreshing';
         this.initialized = true;
       });
-    } catch { this.blocked = true; throw new GitHubError('storage'); }
+    } catch {
+      this.blocked = true;
+      if (this.logoutState === 'pending') this.logoutState = 'incomplete';
+      throw new GitHubError('storage');
+    }
     if (this.live && !this.blocked && this.foreground) await this.recheck();
   }
 
   async connect(auth: DeviceAuthorization) {
     if (!validClientId(auth.clientId) || !validPair(auth.pair)) throw new GitHubError('invalid');
     if (!this.initialized || this.pendingMarker || this.transition || !this.foreground) return requireAccess();
+    this.logoutState = undefined;
     this.transition = true;
     this.advanceSession();
     const epoch = this.sessionEpoch;
@@ -141,33 +189,48 @@ export class GitHubSession {
   }
 
   async logout() {
-    if (!this.initialized || this.transition) return requireAccess();
+    if (!this.canLogout) return requireAccess();
+    const record = this.live?.record;
+    if (!record) return requireAccess();
+    const marker = {accountId: record.accountId};
     this.transition = true;
-    this.advanceSession();
     this.blocked = true;
+    this.logoutState = 'pending';
     try {
+      this.failureMarkerNeedsWrite = true;
+      try { this.store.closeForLogout?.(marker); }
+      finally { this.advanceSession(); }
       await this.serial(async () => {
-        if (this.pendingMarker) await this.resumePurge();
-        const record = this.live?.record;
-        if (record) await this.purge({accountId: record.accountId}, record);
+        await this.purge(marker, record, true);
         this.live = undefined;
         this.blocked = false;
       });
-    } catch { throw new GitHubError('storage'); }
+      this.logoutState = 'complete';
+    } catch {
+      this.pendingMarker = marker;
+      this.logoutState = 'incomplete';
+      throw new GitHubError('storage');
+    }
     finally { this.transition = false; }
   }
 
   /** Retry a storage failure without allowing an account change or reopening the old lease. */
   async retryPurge() {
-    if (!this.initialized) return this.startup();
+    if (!this.initialized) return this.startRestore(true);
     if (!this.pendingMarker || this.transition) return requireAccess();
     const marker = this.pendingMarker;
+    const logout = this.logoutState === 'incomplete';
     this.transition = true;
+    if (logout) this.logoutState = 'pending';
     try {
-      await this.serial(() => this.resumePurge());
+      await this.serial(() => this.resumePurge(true));
       if (marker.repositoryId === undefined) this.live = undefined;
       this.blocked = this.live?.record.phase === 'refreshing';
-    } catch { throw new GitHubError('storage'); }
+      if (logout) this.logoutState = 'complete';
+    } catch {
+      if (logout) this.logoutState = 'incomplete';
+      throw new GitHubError('storage');
+    }
     finally { this.transition = false; }
     if (this.live && !this.blocked && this.foreground) await this.recheck();
   }
@@ -184,14 +247,16 @@ export class GitHubSession {
     const lease = this.currentLease();
     const repository = lease?.repositories.get(repositoryId);
     const record = this.live?.record;
-    if (!repository || !record || this.hidden.has(repositoryId)) throw new GitHubError(lease ? 'denied' : 'locked');
+    if (!lease || !repository || !record || this.hidden.has(repositoryId)) throw new GitHubError(lease ? 'denied' : 'locked');
     const sessionGeneration = this.sessionEpoch;
     const signal = this.accessLife.signal;
     const assert = () => {
       const active = this.currentLease()?.repositories.get(repositoryId);
       if (!active || signal.aborted || this.hidden.has(repositoryId) || this.sessionEpoch !== sessionGeneration || this.live?.record.generation !== record.generation || !sameRepository(repository, active)) return requireAccess();
     };
-    return Object.freeze({accountId: record.accountId, repository, sessionGeneration, tokenGeneration: record.generation, signal, assert});
+    const session = this;
+    return Object.freeze({accountId: record.accountId, repository, sessionGeneration, tokenGeneration: record.generation,
+      get expiresAt() { assert(); return session.currentLease()?.until; }, signal, assert});
   }
 
   /** Fixed REST route scoped to the current numeric ID. Never passes tokens to callers. */
@@ -301,6 +366,8 @@ export class GitHubSession {
     if (this.transport.clock.now() >= deadline || this.wall() >= wallUntil) return requireAccess();
     const removed = record.repositoryIds.filter(id => !inventory.repositories.has(id));
     for (const id of removed) this.hidden.set(id, new AbortController());
+    // A revoked cache worker must be interrupted before waiting for the storage queue it occupies.
+    if (removed.length) this.closeLease();
     const updated: SessionRecord = {...record, repositoryIds: [...inventory.repositories.keys()]};
     if (removed.length || updated.repositoryIds.length !== record.repositoryIds.length || updated.repositoryIds.some(id => !record.repositoryIds.includes(id))) {
       try {
@@ -368,11 +435,14 @@ export class GitHubSession {
     }
   }
 
-  private async purge(marker: PurgeMarker, record: SessionRecord) {
+  private async purge(marker: PurgeMarker, record: SessionRecord, logout = false) {
     this.pendingMarker = marker;
     this.failureMarkerNeedsWrite = true;
     try { await this.store.writePurge(marker); this.failureMarkerNeedsWrite = false; }
     catch {
+      // Explicit logout never replaces a credential before journal acknowledgement.
+      // Keep the existing repository-exclusion fallback separate.
+      if (logout || this.logoutState === 'pending') throw new GitHubError('storage');
       // If the journal path fails, replace the credential record with a durable lock/tombstone.
       // A partial purge fallback destroys credentials, so recover through a full account purge.
       const fallback = {accountId: marker.accountId};
@@ -385,9 +455,26 @@ export class GitHubSession {
     }
     await this.finishPurge(marker);
   }
-  private async resumePurge() {
+  private async resumePurge(explicitRetry = false) {
     const marker = this.pendingMarker!;
+    if (explicitRetry && await this.store.rearmInterruptedClear?.(marker) === true) {
+      await this.finishPurge(marker);
+      return;
+    }
+    // Clear can unlink the journal and then fail its durability acknowledgement.
+    // Re-arm a missing intent before redoing deletion and verification. A failed
+    // journal read is not absence and must leave the session closed.
     if (this.failureMarkerNeedsWrite) await this.store.writePurge(marker);
+    else {
+      let durable: PurgeMarker | null = null;
+      try { durable = await this.store.readPurge(); }
+      catch (error) {
+        const recovery = explicitRetry ? await this.store.readPurgeRecovery?.() : undefined;
+        if (!recovery || recovery.accountId !== marker.accountId || recovery.repositoryId !== marker.repositoryId) throw error;
+      }
+      if (durable == null) await this.store.writePurge(marker);
+      else if (durable.accountId !== marker.accountId || durable.repositoryId !== marker.repositoryId) throw new GitHubError('storage');
+    }
     await this.finishPurge(marker);
   }
   private async finishPurge(marker: PurgeMarker) {

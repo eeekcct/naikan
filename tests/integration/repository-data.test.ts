@@ -45,7 +45,7 @@ function fixture(options: {
         const repository = repos.find(repo => repo.id === id);
         if (!repository || status !== 'authorized') throw new GitHubError('locked');
         const signal = lease.signal;
-        return { repository, accountId: generation, sessionGeneration: generation, tokenGeneration: 1, signal,
+        return { repository, accountId: generation, sessionGeneration: generation, tokenGeneration: 1, expiresAt: 4321, signal,
           assert() { if (signal.aborted || status !== 'authorized') throw new GitHubError('locked'); } };
       },
       async recheck() { await options.recheck?.(); },
@@ -210,18 +210,22 @@ test('reading progress uses the authorized scope even when repositories share co
   const opening: SavedPosition = { ...identity, order: 1 };
   const scopes: string[] = [];
   const writes: unknown[] = [];
+  const sizeWrites: unknown[] = [];
   let stored = opening;
   let durable = false;
   const backing: ReadingPersistence = {
     loadSize: () => undefined,
-    saveSize: () => true,
+    saveSize(account, size, permit?: RepositoryAccess) {
+      sizeWrites.push([account, size, permit?.repository.id, permit?.tokenGeneration, permit?.expiresAt]);
+      return true;
+    },
     loadPositions({ accountId, repositoryId }) {
       scopes.push(`${accountId}/${repositoryId}`);
       return accountId === 1 && repositoryId === 12 ? [stored] : [];
     },
-    savePosition(scope, pos) {
+    savePosition(scope, pos, permit?: RepositoryAccess) {
       if (!durable) throw new Error('synthetic write failure');
-      writes.push([scope, pos]);
+      writes.push([scope, pos, permit?.repository.id, permit?.tokenGeneration, permit?.expiresAt]);
       return true;
     },
   };
@@ -240,7 +244,9 @@ test('reading progress uses the authorized scope even when repositories share co
   expect(store.savePosition({ ...target, book: first.id })).toBe(false);
   expect(store.savePosition({ ...target, anchor: 'not-a-block' })).toBe(false);
   expect(store.savePosition(target)).toBe(true);
-  expect(writes).toEqual([[{ accountId: 1, repositoryId: 12 }, identity]]);
+  store.saveSize(26);
+  expect(writes).toEqual([[{ accountId: 1, repositoryId: 12 }, identity, 12, 1, 4321]]);
+  expect(sizeWrites).toEqual([[1, 26, 11, 1, 4321]]);
 
   stored = { ...opening, anchor: 'removed-heading' };
   expect(read()).toMatchObject({ status: 'ready', target, notice: 'anchor-missing' });

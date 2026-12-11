@@ -1,6 +1,5 @@
-import {validClientId, validPair} from '../core/githubDevice';
-import {GitHubError, validId} from '../core/githubTransport';
 import type {PurgeMarker, SessionRecord, SessionStorage} from '../core/session';
+import {checkRecordSize as checkSize, safeMarker, safeRecord, sameMarker, storageFailure as fail} from './sessionStorageCodec';
 
 /** Each set/remove must acknowledge a durable operation on one item or throw. */
 export interface SecureStoreRecords {
@@ -28,44 +27,6 @@ export interface PrivateDataPurger {
 
 const SESSION_KEY = 'naikan.session.v1';
 const PURGE_KEY = 'naikan.purge.v1';
-// Keep individual SecureStore records small; never split a session across keys.
-const MAX_RECORD_BYTES = 2048;
-const fail = (): never => { throw new GitHubError('storage'); };
-const object = (value: unknown): Record<string, unknown> => {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return fail();
-  return value as Record<string, unknown>;
-};
-
-function safeMarker(value: unknown): PurgeMarker {
-  const {accountId, repositoryId} = object(value);
-  if (!validId(accountId) || (repositoryId !== undefined && !validId(repositoryId))) return fail();
-  return repositoryId === undefined ? {accountId} : {accountId, repositoryId};
-}
-
-function safeRecord(value: unknown): SessionRecord {
-  const {phase, clientId, accountId, generation, repositoryIds, pair, marker} = object(value);
-  if (!validClientId(clientId) || !validId(accountId) || !validId(generation) || !Array.isArray(repositoryIds)) return fail();
-  const ids = Array.from(repositoryIds, (id: unknown) => validId(id) ? id : fail());
-  if (new Set(ids).size !== ids.length) return fail();
-  const identity = {clientId, accountId, generation, repositoryIds: ids};
-  if (phase === 'refreshing') return {...identity, phase};
-  if (phase === 'ready' && validPair(pair)) {
-    const {accessToken, refreshToken, issuedAt, accessExpiresAt, refreshExpiresAt} = pair;
-    return {...identity, phase, pair: {accessToken, refreshToken, issuedAt, accessExpiresAt, refreshExpiresAt}};
-  }
-  if (phase === 'purging') {
-    const pending = safeMarker(marker);
-    if (pending.accountId === accountId) return {...identity, phase, marker: pending};
-  }
-  return fail();
-}
-
-function checkSize(value: string) {
-  // Every field in the supported record grammar is ASCII.
-  if (value.length > MAX_RECORD_BYTES || /[^\x20-\x7e]/.test(value)) fail();
-}
-
-const sameMarker = (a: PurgeMarker | null, b: PurgeMarker) => a?.accountId === b.accountId && a.repositoryId === b.repositoryId;
 
 /** Create exactly one owner per app process (no concurrent independent writers). */
 export function createSecureSessionStorage(records: SecureStoreRecords, install: InstallBoundary, data: PrivateDataPurger): SessionStorage {

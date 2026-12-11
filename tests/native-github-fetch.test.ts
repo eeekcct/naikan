@@ -5,7 +5,7 @@ import {nativeGitHubFetch} from '../src/platform/githubFetch';
 
 const url = 'https://api.github.com/user';
 const request: GitHubRequest = {
-  method: 'GET', redirect: 'manual', signal: new AbortController().signal,
+  method: 'GET', redirect: 'manual', signal: new AbortController().signal, maxBytes: 1024,
   headers: {Authorization: `Bearer ${'ghu_' + 'fixture'}`},
 };
 
@@ -101,4 +101,16 @@ test('aborting after headers cancels native body delivery', async () => {
   expect(nativeSignal?.aborted).toBe(true);
   await expect(reader.read()).rejects.toThrow('cancelled');
   reader.releaseLock();
+});
+
+test('releasing a reader before EOF stops the abandoned exchange immediately', async () => {
+  let nativeSignal: AbortSignal | undefined;
+  const controller = new AbortController();
+  const fetch = createGitHubFetch({kind: 'verified', fetch: async (url, init) => {
+    nativeSignal = init.signal;
+    return {status: 200, url, redirected: false, headers: new Headers(), body: new ReadableStream<Uint8Array>()};
+  }});
+  const response = await fetch(url, {...request, signal: controller.signal});
+  response.body!.getReader().releaseLock();
+  expect(nativeSignal?.aborted).toBe(true);
 });

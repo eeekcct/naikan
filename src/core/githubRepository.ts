@@ -8,10 +8,11 @@ export type TreeResult = { readonly kind: 'ready'; readonly recursive: boolean; 
 export interface CachedRepresentation { readonly etag: string; readonly bytes: Uint8Array }
 /** Keep data account/repository scoped, privately budgeted, and recheck the permit inside the storage transaction. */
 export interface RepositoryContentCache {
-  read(key: string, access: RepositoryAccess): Promise<CachedRepresentation | null>;
-  write(key: string, representation: CachedRepresentation, access: RepositoryAccess): Promise<void>;
+  read(key: string, access: RepositoryAccess, request?: CacheRequest): Promise<CachedRepresentation | null>;
+  write(key: string, representation: CachedRepresentation, access: RepositoryAccess, request?: CacheRequest): Promise<void>;
 }
 export type ContentRequest = Pick<GitHubGetOptions, 'prefetch' | 'signal' | 'deadline'>;
+export type CacheRequest = Pick<ContentRequest, 'signal' | 'deadline'> & { readonly size: number };
 interface InternalSnapshot { permit: RepositoryAccess; entries: Map<string, TreeEntry>; directories: Map<string, readonly TreeEntry[]> }
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MiB = 1_048_576;
@@ -110,12 +111,14 @@ export class GitHubRepositorySource {
     await this.identify(permit, options);
     const key = `${permit.accountId}/${permit.repository.id}/${snapshot.commitSha}/${entry.sha}/${GITHUB_RAW}`;
     permit.assert();
-    const stored = await this.cache?.read(key, permit);
+    const cacheRequest = { size, signal: options.signal, deadline: options.deadline };
+    const stored = await this.cache?.read(key, permit, cacheRequest);
     permit.assert();
     const cached = stored && safeEtag(stored.etag) && stored.bytes.byteLength === size ? stored : undefined;
     const payload = await this.session.repositoryGet(permit.repository.id, `${repositoryPath(permit.repository)}/git/blobs/${entry.sha}`, {...options, maxBytes: size, accept: GITHUB_RAW, ...(cached ? {etag: cached.etag} : {})});
     await this.identify(permit, options);
     permit.assert();
+    if (options.signal?.aborted) throw new GitHubError('cancelled');
     if (payload.status === 304) {
       if (!cached) return malformed();
       return cached.bytes.slice();
@@ -124,9 +127,10 @@ export class GitHubRepositorySource {
     if (this.cache && safeEtag(payload.etag)) {
       const cache = this.cache;
       const record = {etag: payload.etag, bytes: payload.bytes.slice()};
-      await this.session.commitRepositoryData(permit, () => cache.write(key, record, permit));
+      await this.session.commitRepositoryData(permit, () => cache.write(key, record, permit, cacheRequest));
     }
     permit.assert();
+    if (options.signal?.aborted) throw new GitHubError('cancelled');
     return payload.bytes;
   }
 

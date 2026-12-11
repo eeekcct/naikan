@@ -1,3 +1,5 @@
+import type { RepositoryAccess } from '../core/session';
+
 export type ReadingScope = Readonly<{ accountId: number; repositoryId: number }>;
 
 /** Version 1 uses the repository's validated config IDs, not paths or presentation IDs. */
@@ -14,9 +16,9 @@ export type SavedPosition = ReadingPosition & Readonly<{ order: number }>;
  */
 export interface ReadingPersistence {
   loadPositions(scope: ReadingScope): readonly SavedPosition[];
-  savePosition(scope: ReadingScope, position: ReadingPosition): true;
+  savePosition(scope: ReadingScope, position: ReadingPosition, permit: RepositoryAccess): true;
   loadSize(accountId: number): number | undefined;
-  saveSize(accountId: number, size: number): true;
+  saveSize(accountId: number, size: number, permit: RepositoryAccess): true;
 }
 
 export const positionLimit = 100;

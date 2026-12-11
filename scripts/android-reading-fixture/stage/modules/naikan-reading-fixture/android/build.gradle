@@ -1,0 +1,11 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'org.naikan.readingfixture'
+version = '0.0.1'
+
+android {
+  namespace 'org.naikan.readingfixture.storage'
+}

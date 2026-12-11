@@ -1,15 +1,15 @@
 import { ConnectionController, type ConnectionAdapter, type ConnectionAppState } from '../connection/controller';
 import { DeviceFlow } from '../core/githubDevice';
-import { GitHubRepositorySource } from '../core/githubRepository';
+import { GitHubRepositorySource, type RepositoryContentCache } from '../core/githubRepository';
 import { GitHubError, GitHubTransport, type GitHubClock, type GitHubFetch } from '../core/githubTransport';
-import { GitHubSession, type RepositoryAccess, type SessionStorage } from '../core/session';
+import { GitHubSession, type LogoutStatus, type RepositoryAccess, type SessionStorage } from '../core/session';
 import type { ReadingPersistence } from '../integration/reading-persistence';
 import { createRepositoryData } from '../integration/repository-data';
 import type { DataProvider, ReadingStore } from '../ui/port';
 import { readProgress } from '../ui/reading';
 
 export type NativeState = 'disabled' | 'checking' | 'disconnected' | 'authorized' | 'empty' | 'locked' | 'failed';
-type ApplicationSnapshot = Readonly<{ state: NativeState; data: DataProvider; store: ReadingStore }>;
+type ApplicationSnapshot = Readonly<{ state: NativeState; data: DataProvider; store: ReadingStore; logoutStatus?: LogoutStatus; canLogout?: boolean }>;
 export interface NativeApplication {
   readonly data: DataProvider;
   readonly store: ReadingStore;
@@ -28,6 +28,8 @@ export interface NativeApplicationPorts {
   readonly sessionStorage: SessionStorage;
   /** Private storage, covered by the session store's verified purge for full and scoped removal. */
   readonly readingStore: ReadingPersistence;
+  /** Owned by the same verified purge boundary as the session and reading store. */
+  readonly contentCache?: RepositoryContentCache;
   readonly lifecycle: ConnectionAppState;
   readonly openBrowser: ConnectionAdapter['openBrowser'];
 }
@@ -41,6 +43,7 @@ const closedStore: ReadingStore = { load: defaults, savePosition: () => false, s
 const disabledData: DataProvider = { access: 'disabled', index: 'ready', repositories: [], categories: [], books: [], search: () => [],
   browse: locked, document: locked, chapter: locked, retry: idle };
 const disabledSnapshot: ApplicationSnapshot = { state: 'disabled', data: disabledData, store: closedStore };
+const lockedSnapshot: ApplicationSnapshot = { state: 'locked', data: { ...disabledData, access: 'locked' }, store: closedStore };
 const disabled: NativeApplication = {
   data: disabledData, store: closedStore,
   getSnapshot: () => disabledSnapshot, subscribe: cleanupIdle, attach: cleanupIdle, retry: skip, logout: skip,
@@ -49,7 +52,7 @@ const disabled: NativeApplication = {
 /** No platform fallbacks: the release entry point remains closed until all ports are supplied. */
 export function createNativeApplication(ports?: NativeApplicationPorts): NativeApplication {
   if (!ports) return disabled;
-  const { fetch, clock, sessionStorage, readingStore, lifecycle, openBrowser } = ports;
+  const { fetch, clock, sessionStorage, readingStore, contentCache, lifecycle, openBrowser } = ports;
   const transport = new GitHubTransport(fetch, clock);
   const session = new GitHubSession(transport, sessionStorage);
   const listeners = new Set<() => void>();
@@ -61,13 +64,14 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
   let failed = false;
   let revision = 0;
   let commandRevision = 0;
+  let viewGeneration = 0;
   let restoreTask: Promise<void> | undefined;
   let leaseEnd: number | undefined;
   let stopTimer: (() => void) | undefined;
   let storePermit: RepositoryAccess | undefined;
 
   function state(): NativeState {
-    if (!attached || !active) return 'locked';
+    if (!attached || !active || !lifecycle.isActive()) return 'locked';
     if (operation || lifecycleCheck) return 'checking';
     if (failed) return 'failed';
     const current = session.status;
@@ -104,8 +108,9 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
       storePermit = grant;
       store = projection.readingStore(readingStore, () => storePermit === grant && state() === 'authorized' && isLive(grant));
     }
-    // Preserve live access guards while changing the provider identity for consumers.
-    snapshot = { state: current, data: Object.create(data), store };
+    const generation = viewGeneration;
+    snapshot = { state: current, data: provider(() => generation === viewGeneration), store,
+      logoutStatus: session.logoutStatus, canLogout: attached && active && !operation && !lifecycleCheck && session.canLogout };
     const nextEnd = ready() ? session.leaseExpiresAt : undefined;
     if (leaseEnd !== nextEnd) {
       stopTimer?.();
@@ -137,34 +142,45 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
         finally { publish(); }
       },
     },
-    source: new GitHubRepositorySource(session),
+    source: new GitHubRepositorySource(session, contentCache),
     invalidate: publish,
   });
 
-  async function transition(work: () => Promise<void>) {
-    if (!attached || !active || lifecycleCheck || operation) return;
+  async function transition(work: () => Promise<void>, closesViews = false) {
+    if (!attached || !active || !lifecycle.isActive() || lifecycleCheck || operation) return;
     commandRevision++;
     operation = true;
     failed = false;
-    publish();
-    try { await work(); }
+    try {
+      if (closesViews) {
+        viewGeneration++;
+        const pending = work(); // Abort and latch before notifying subscribers of acceptance.
+        publish();
+        await pending;
+      } else {
+        publish();
+        await work();
+      }
+    }
     catch (error) { failed = true; throw error; }
     finally { operation = false; reconcile(); }
   }
 
-  async function lifecycleChanged(next: boolean, restore = false) {
+  async function lifecycleChanged(next: boolean) {
     const epoch = ++revision;
+    if (!next) viewGeneration++;
     active = next;
     lifecycleCheck = next;
     // setForeground invalidates the old lease and aborts in-flight work synchronously.
     const foreground = session.setForeground(next);
-    if (restore) {
+    if (next && !restoreTask) {
       const task = session.startup().finally(() => { if (restoreTask === task) restoreTask = undefined; });
       restoreTask = task;
     }
     reconcile();
     try {
       await Promise.all([foreground, restoreTask]);
+      if (epoch === revision && session.status === 'disconnected') failed = false;
     } catch { if (epoch === revision) failed = true; }
     finally {
       if (epoch === revision) {
@@ -188,11 +204,12 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
 
   async function retry() {
     try {
+      const recoveringLogout = session.logoutStatus === 'incomplete';
       await transition(async () => {
         // Recover any pending purge/failed restore before verifying the inventory.
         try { await session.retryPurge(); }
         catch (error) {
-          if (!(error instanceof GitHubError) || error.code !== 'locked') throw error;
+          if (recoveringLogout || !(error instanceof GitHubError) || error.code !== 'locked') throw error;
           await session.recheck();
         }
       });
@@ -200,18 +217,22 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
   }
 
 
-  const data: DataProvider = {
-    get access() { return access(); },
-    get index() { return ready() ? projection.index : 'ready'; },
-    get repositories() { return ready() ? projection.repositories : []; },
-    get categories() { return ready() ? projection.categories : []; },
-    get books() { return ready() ? projection.books : []; },
-    search: (...args) => ready() ? projection.search(...args) : [],
-    browse: (...args) => ready() ? projection.browse(...args) : locked(),
-    document: id => ready() ? projection.document(id) : locked(),
-    chapter: (...args) => ready() ? projection.chapter(...args) : locked(),
-    retry() { if (ready()) projection.retry(); else void retry(); },
-  };
+  function provider(current: () => boolean): DataProvider {
+    const allowed = () => current() && ready();
+    return {
+      get access() { return current() ? access() : 'locked'; },
+      get index() { return allowed() ? projection.index : 'ready'; },
+      get repositories() { return allowed() ? projection.repositories : []; },
+      get categories() { return allowed() ? projection.categories : []; },
+      get books() { return allowed() ? projection.books : []; },
+      search: (...args) => allowed() ? projection.search(...args) : [],
+      browse: (...args) => allowed() ? projection.browse(...args) : locked(),
+      document: id => allowed() ? projection.document(id) : locked(),
+      chapter: (...args) => allowed() ? projection.chapter(...args) : locked(),
+      retry() { if (allowed()) projection.retry(); else if (current()) void retry(); },
+    };
+  }
+  const data = provider(() => true);
   let snapshot: ApplicationSnapshot = { state: 'locked', data, store: closedStore };
   return {
     controller, data,
@@ -219,9 +240,10 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
     attach() {
       if (attached) throw new Error('Native application already attached');
       attached = true;
-      void lifecycleChanged(lifecycle.isActive(), true);
       let mounted = true;
       const unsubscribe = lifecycle.subscribe(next => { if (mounted && active !== next) void lifecycleChanged(next); });
+      const initial = lifecycle.isActive();
+      if (initial !== active || !initial) void lifecycleChanged(initial);
       return () => {
         if (!mounted) return;
         mounted = false;
@@ -230,11 +252,12 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
         void lifecycleChanged(false);
       };
     },
-    getSnapshot: () => snapshot,
+    getSnapshot: () => active && !lifecycle.isActive() ? lockedSnapshot : snapshot,
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     retry,
     async logout() {
-      try { await transition(() => session.logout()); }
+      if (!session.canLogout) return;
+      try { await transition(() => session.logout(), true); }
       catch { /* Keep access closed while the session retains its purge marker. */ }
     },
   };

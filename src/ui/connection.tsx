@@ -1,4 +1,3 @@
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useUi, type Scenario } from './provider';
@@ -16,11 +15,13 @@ const scenarios: readonly { key: Scenario; title: string; detail: string }[] = [
 
 export function ConnectionScreen() {
   const { data, demo } = useUi();
+  const [showFlow, setShowFlow] = useState(false);
+  if (showFlow && demo) return <PreflowScreen close={() => setShowFlow(false)} />;
   return <Screen title="接続設定">
     <Intro label="アクセス" title="GitHub への接続" detail="閲覧できるのは、アプリと利用者の両方に許可されたリポジトリだけです。" />
     {demo ? <>
       <Notice title="未接続 · デモ" detail="実際の GitHub アカウントやリポジトリには接続しません。この画面で流れと表示状態だけを確認できます。" icon="lock" />
-      <Action label="接続の流れを確認" variant="primary" icon="next" onPress={() => router.push('/preflow')} />
+      <Action label="接続の流れを確認" variant="primary" icon="next" onPress={() => setShowFlow(true)} />
       <Section title="表示状態を試す" note="サンプル表示の切り替えです。アカウントや権限は変更されません。">
         <Group>{scenarios.map((item, i) => <Row key={item.key} title={item.title} detail={item.detail} selected={demo.scenario === item.key} first={!i} onPress={() => demo.setScenario(item.key)} />)}</Group>
       </Section>
@@ -42,19 +43,19 @@ const outcomes = [
   { title: '認可済み・閲覧対象なし', detail: 'アプリで選択され、利用者にも閲覧権限のあるリポジトリがありません。' },
   { title: '接続に失敗しました', detail: '認可や閲覧対象は確定していません。資料は表示しません。' },
 ];
-export function PreflowScreen() {
-  const { demo } = useUi();
+function PreflowScreen({ close }: { close: () => void }) {
   const [index, setIndex] = useState(0);
   const [outcome, setOutcome] = useState<number | null>(null);
   const c = useColors();
-  if (!demo) return <Screen title="接続手順" fallback="/connection"><Notice title="デモ専用の画面です" /></Screen>;
+
   const step = steps[index];
-  return <Screen title="接続手順" fallback="/connection">
+  return <Screen>
+    <Action label="戻る" variant="pill" onPress={close} />
     <Intro label={`デモ  /  ${index + 1} / ${steps.length}`} title={step.title} detail={step.text} />
     <Notice title="実際には接続しません" detail="GitHub には接続せず、入力や外部ページへの移動も行いません。" />
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
       {index < steps.length - 1 && <Action label="次の手順" variant="primary" icon="next" onPress={() => { setIndex(index + 1); setOutcome(null); }} />}
-      <Action label={index === steps.length - 1 ? '接続設定に戻る' : '中止'} variant="pill" onPress={() => router.dismissTo('/connection')} />
+      <Action label={index === steps.length - 1 ? '接続設定に戻る' : '中止'} variant="pill" onPress={close} />
     </View>
     <Section title="認可中・認可後の表示例" note="どの例を開いても認可は実行されません。">
       <Group>{outcomes.map((item, i) => <Row key={item.title} title={item.title} first={!i} selected={outcome === i} detail={outcome === i ? item.detail : undefined} onPress={() => setOutcome(outcome === i ? null : i)} />)}</Group>

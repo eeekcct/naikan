@@ -1,0 +1,12 @@
+{
+  "name": "store-owner-fixture",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./entry.tsx",
+  "dependencies": {
+    "expo": "~58.1.1",
+    "react": "19.3.0",
+    "react-native": "0.88.1"
+  },
+  "expo": { "autolinking": { "nativeModulesDir": "./modules" } }
+}

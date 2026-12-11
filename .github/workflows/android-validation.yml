@@ -1,0 +1,129 @@
+name: Android native validation APK
+
+on:
+  push:
+    branches: [ci/android-native-validation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      VALIDATION_PACKAGE: com.example.androidvalidation
+      ANDROID_BUILD_TOOLS: '37.0.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          overwrite-settings: false
+          token: ''
+      - name: Install locked dependencies
+        run: bun --no-env-file install --frozen-lockfile
+      - name: Prebuild with a separate validation identity
+        run: |
+          test ! -e android
+          test ! -e app.config.js
+          test ! -e app.config.ts
+          cat > app.config.js <<'EOF'
+          module.exports = ({ config }) => {
+            // The Android app also embeds Expo's public config; omit the iOS identity.
+            const { ios, ...androidConfig } = config;
+            return {
+              ...androidConfig,
+              name: 'Android Native Validation',
+              slug: 'android-native-validation',
+              scheme: 'example-android-validation',
+              android: { ...config.android, package: process.env.VALIDATION_PACKAGE },
+            };
+          };
+          EOF
+          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+      - name: Provision Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+      - name: Assemble standalone APK with an ephemeral debug key
+        working-directory: android
+        run: |
+          # Do not depend on which signingConfig the generated Gradle project selects.
+          signing_dir=$(mktemp -d "$RUNNER_TEMP/naikan-signing.XXXXXX")
+          trap 'rm -rf -- "$signing_dir"' EXIT
+          signing_key="$signing_dir/validation.jks"
+          keytool -genkeypair -noprompt -keystore "$signing_key" -storetype JKS \
+            -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
+          keytool -exportcert -keystore "$signing_key" -storepass android -alias androiddebugkey \
+            -file "$signing_dir/expected.der"
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
+
+          raw_apk=app/build/outputs/apk/release/app-release.apk
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          if ! test -s "$raw_apk"; then echo 'Missing standalone APK' >&2; exit 1; fi
+          "$tools/apksigner" sign --ks "$signing_key" --ks-key-alias androiddebugkey \
+            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
+            --out "$signing_dir/app-release.apk" "$raw_apk"
+          apk="$signing_dir/app-release.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          # Compare the verified X.509 certificate, not localized apksigner stdout.
+          cat > "$signing_dir/VerifyValidationSigner.java" <<'JAVA'
+          import com.android.apksig.ApkVerifier;
+          import java.io.File;
+          import java.nio.file.Files;
+          import java.nio.file.Path;
+          import java.util.Arrays;
+
+          class VerifyValidationSigner {
+            public static void main(String[] args) throws Exception {
+              var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
+              var signers = result.getSignerCertificates();
+              if (!result.isVerified() || signers.size() != 1 ||
+                  !Arrays.equals(signers.get(0).getEncoded(), Files.readAllBytes(Path.of(args[1])))) {
+                throw new IllegalStateException("APK signature invalid or signer differs from validation key");
+              }
+            }
+          }
+          JAVA
+          java --class-path "$tools/lib/apksigner.jar" "$signing_dir/VerifyValidationSigner.java" \
+            "$apk" "$signing_dir/expected.der"
+          badging=$("$tools/aapt" dump badging "$apk")
+          package_id=$(awk -F "'" '/^package: name=/ {print $2}' <<< "$badging")
+          if ! test "$package_id" = "$VALIDATION_PACKAGE"; then echo "Unexpected APK package: $package_id" >&2; exit 1; fi
+          # Inspect the APK entries directly; newer aapt can label native ABIs differently.
+          abis=$(unzip -Z1 "$apk" | awk -F/ '$1=="lib" && NF>2 && $NF ~ /\.so$/ {print $2}' | sort -u)
+          if ! test "$abis" = arm64-v8a; then printf 'Unexpected native ABIs: %s\n' "$abis" >&2; exit 1; fi
+          bundle_bytes=$(unzip -p "$apk" assets/index.android.bundle | wc -c)
+          if ! test "$bundle_bytes" -gt 0; then echo 'Missing bundled JavaScript' >&2; exit 1; fi
+          sha256sum "$apk"
+          install -D -m 0644 "$apk" "$RUNNER_TEMP/naikan-verified/app-release.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-native-validation-apk
+          path: ${{ runner.temp }}/naikan-verified/app-release.apk
+          if-no-files-found: error
+          retention-days: 1

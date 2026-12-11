@@ -1,0 +1,9 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.naikan.networkfixture" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33" />
+  <uses-permission android:name="android.permission.INTERNET" />
+  <application android:label="Naikan Network Fixture" android:testOnly="true"
+      android:allowBackup="false" android:usesCleartextTraffic="false" />
+  <instrumentation android:name="expo.modules.naikannetwork.NetworkFixtureInstrumentation"
+      android:targetPackage="org.naikan.networkfixture" />
+</manifest>

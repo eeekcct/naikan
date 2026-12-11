@@ -1,0 +1,1 @@
+export { Unmatched as NotFoundRoute } from 'expo-router';
