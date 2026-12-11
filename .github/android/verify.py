@@ -12,8 +12,8 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/feat/first-release'
-HEAD = 'cdf6ef11a1e4452450f123bfd862b8aac44a00fadf0dbff05e49aaf17649e334'
-TREE = 'b7064b6f0458234c8009c2346944810db04687b9988b765cbbed126fd64c489b'
+HEAD = 'ec7b880c195c8f0aaac2862ac49bdf3c7b6783f8d4b6b3b9853bad75a73c5206'
+TREE = '16310a26832ba345912a93fe8d9c86c4edebf26b84eec7968275bd0df79c0d6b'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
 PACKAGE = 'io.github.eeekcct.naikan.smoke'
 SCHEME = 'naikansmoke'
@@ -53,7 +53,6 @@ def check_event(event, env, actual):
 
 
 CANDIDATE_PATHS = {
-    '.github/android/test-packaging.cjs',
     '.github/android/verify.py',
     '.github/workflows/android-validation.yml',
 }

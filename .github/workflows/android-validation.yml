@@ -14,7 +14,7 @@ concurrency:
 jobs:
   apk:
     # Admit only a reviewed first attempt from the pinned Draft; commit and tree are admitted before candidate code runs.
-    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.sha == vars.NAIKAN_ANDROID_REVIEWED_HEAD && github.event.before == 'cdf6ef11a1e4452450f123bfd862b8aac44a00fadf0dbff05e49aaf17649e334' }}
+    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.sha == vars.NAIKAN_ANDROID_REVIEWED_HEAD && github.event.before == 'ec7b880c195c8f0aaac2862ac49bdf3c7b6783f8d4b6b3b9853bad75a73c5206' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
