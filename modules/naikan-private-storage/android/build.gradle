@@ -13,3 +13,8 @@ android {
     targetCompatibility JavaVersion.VERSION_17
   }
 }
+
+dependencies {
+  // ReactContext and LifecycleState are used directly by the native lifecycle adapter.
+  implementation 'com.facebook.react:react-android'
+}
