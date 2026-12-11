@@ -41,43 +41,54 @@ private class RefusedErrorBody(val status: Int, val retryHeaders: Map<String, St
 private val retryHeaders = listOf("retry-after", "x-ratelimit-remaining", "x-ratelimit-reset")
 private val retryValue = Regex("0|[1-9][0-9]{0,11}") // GitHub's decimal fields; safe in JS even after multiplying by 1000.
 
-internal fun boundaryClient(builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient = builder
-  .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
-  .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).proxy(Proxy.NO_PROXY)
-  .cookieJar(CookieJar.NO_COOKIES).cache(null)
-  // HTTP/2 permits the peer to enqueue data independently of a pull (OkHttp receive window).
-  .protocols(listOf(Protocol.HTTP_1_1))
-  // Never let surplus bytes after an understated length become a later exchange.
-  .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
-  .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
-  // Set this before OkHttp's BridgeInterceptor so it never installs a gzip decoder.
-  .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("Accept-Encoding", "identity").build()) }
-  .addNetworkInterceptor { chain ->
-    val request = chain.request()
-    // OkHttp can propose some HTTP follow-ups even without redirects/connection retries.
-    if (request.tag(ExchangeAttempt::class.java)?.sent?.compareAndSet(false, true) != true) throw IOException("offline")
-    val reply = chain.proceed(request)
-    val codings = reply.headers("Content-Encoding")
-    val identity = codings.isEmpty() || (codings.size == 1 && codings.single().equals("identity", ignoreCase = true))
-    // OkHttp 4.9.2 has no chunk metadata length limit. Reject transfer-coded
-    // responses entirely; a limit on bytes returned by read() cannot bound that parser.
-    if (!identity || reply.headers("Transfer-Encoding").isNotEmpty()) {
-      // Throw before returning the response. OkHttp 4.9.2 detaches the exchange on this
-      // path; explicitly closing the body here would try to drain unread wire bytes.
-      val call = chain.call()
-      if (call.isCanceled()) throw IOException("offline")
-      call.cancel()
-      if (reply.code in 400..599) {
-        val safe = if (reply.code == 403 || reply.code == 429) retryHeaders.mapNotNull { name ->
-          reply.headers(name).singleOrNull()?.takeIf(retryValue::matches)?.let { name to it }
-        }.toMap() else emptyMap()
-        throw RefusedErrorBody(reply.code, safe)
-      }
-      // Retain the security decision, not the destination or the refused body.
-      throw BoundaryFailure(if (reply.code in 300..399 && reply.code != 304) "REDIRECT" else "RESPONSE")
+internal fun boundaryClient(builder: OkHttpClient.Builder = OkHttpClient.Builder()): OkHttpClient {
+  // Use the exact original provider and trust manager; the wrapper bounds its decrypted reads.
+  val tls = builder.build()
+  return builder.sslSocketFactory(BoundedHttp1SocketFactory(tls.sslSocketFactory), checkNotNull(tls.x509TrustManager))
+    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+    .authenticator(Authenticator.NONE).proxyAuthenticator(Authenticator.NONE).proxy(Proxy.NO_PROXY)
+    .cookieJar(CookieJar.NO_COOKIES).cache(null)
+    // HTTP/2 permits the peer to enqueue data independently of a pull (OkHttp receive window).
+    .protocols(listOf(Protocol.HTTP_1_1))
+    // Never let surplus bytes after an understated length become a later exchange.
+    .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+    .callTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    // Set this before OkHttp's BridgeInterceptor so it never installs a gzip decoder.
+    .addInterceptor { chain ->
+      chain.proceed(chain.request().newBuilder().header("Accept-Encoding", "identity").header("Connection", "close").build())
     }
-    reply
-  }.build()
+    .addNetworkInterceptor { chain ->
+      val request = chain.request()
+      // OkHttp can propose some HTTP follow-ups even without redirects/connection retries.
+      if (request.tag(ExchangeAttempt::class.java)?.sent?.compareAndSet(false, true) != true) throw IOException("offline")
+      val wire = chain.connection()?.socket() as? BoundedHttp1Socket ?: throw IOException("offline")
+      val reply = chain.proceed(request)
+      val codings = reply.headers("Content-Encoding")
+      val identity = codings.isEmpty() || (codings.size == 1 && codings.single().equals("identity", ignoreCase = true))
+      val transfer = reply.headers("Transfer-Encoding")
+      val coding = transfer.singleOrNull()
+      val chunked = coding != null && coding.all { it in 'a'..'z' || it in 'A'..'Z' } &&
+        coding.equals("chunked", ignoreCase = true) && reply.protocol == Protocol.HTTP_1_1 && reply.code == 200 &&
+        reply.headers("Content-Length").isEmpty() && reply.headers("Trailer").isEmpty()
+      if (!identity || (transfer.isNotEmpty() && !chunked)) {
+        // Throw before returning the response. OkHttp 4.9.2 detaches the exchange on this
+        // path; explicitly closing the body here would try to drain unread wire bytes.
+        val call = chain.call()
+        if (call.isCanceled()) throw IOException("offline")
+        call.cancel()
+        if (reply.code in 400..599) {
+          val safe = if (reply.code == 403 || reply.code == 429) retryHeaders.mapNotNull { name ->
+            reply.headers(name).singleOrNull()?.takeIf(retryValue::matches)?.let { name to it }
+          }.toMap() else emptyMap()
+          throw RefusedErrorBody(reply.code, safe)
+        }
+        // Retain the security decision, not the destination or the refused body.
+        throw BoundaryFailure(if (reply.code in 300..399 && reply.code != 304) "REDIRECT" else "RESPONSE")
+      }
+      wire.admitBody(chunked)
+      reply
+    }.build()
+}
 
 internal fun githubRequest(raw: String, method: String, headers: Map<String, String>, cap: Int, form: String?): Request {
   fun invalid(): Nothing = throw BoundaryFailure("INVALID")

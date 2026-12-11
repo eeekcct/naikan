@@ -37,7 +37,7 @@ compile() {
     -no-stdlib -no-reflect -jvm-target 1.8 "$@"
 }
 
-sources=("$main/BoundedNetwork.kt" "$main/BridgeExchanges.kt")
+sources=("$main/BoundedNetwork.kt" "$main/BoundedHttp1Socket.kt" "$main/BridgeExchanges.kt")
 compile -classpath "$rpath" -d "$work/host.jar" "${sources[@]}" "$tests/"*.kt
 "$java" -cp "$work/host.jar:$rpath" org.junit.runner.JUnitCore \
   expo.modules.naikannetwork.BoundedNetworkTest \

@@ -57,6 +57,9 @@ class NetworkLoopbackFixtureTest {
     BridgeCall(exchange::response, exchange::read, exchange::cancel)
   }
 
+  private fun chunkedWire(wire: Buffer): MockResponse = MockResponse().setBody(wire)
+    .removeHeader("Content-Length").setHeader("Transfer-Encoding", "chunked")
+
   private fun receive(mailbox: BridgeExchanges, id: Int): Map<String, Any?> {
     val start = System.nanoTime()
     while (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS)) {
@@ -89,6 +92,107 @@ class NetworkLoopbackFixtureTest {
       override fun read(sink: Buffer, byteCount: Long): Long = aroundRead { super.read(sink, byteCount) }
     }
     reply.newBuilder().body(source.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+  }
+
+  @Test fun chunkedJsonArrivesThroughTheProductionMailbox() = fixture { server, client, mailbox ->
+    val json = """{"device_code":"fixture","user_code":"TEST-ONLY","verification_uri":"https://github.com/login/device","expires_in":900,"interval":5}"""
+    server.enqueue(MockResponse().setChunkedBody(json, 7))
+    val endpoint = "https://github.com/login/device/code"
+    val providerShape = githubRequest(endpoint, "POST", mapOf("accept" to "application/json",
+      "content-type" to "application/x-www-form-urlencoded"), json.length, "client_id=fixture")
+    val request = providerShape.newBuilder().url(server.url(providerShape.url.encodedPath).newBuilder().host("fixture.test").build()).build()
+    val exchange = BoundedExchange(client.newCall(request), json.length)
+    val id = mailbox.open { BridgeCall(exchange::response, exchange::read, exchange::cancel) }
+    response(mailbox, id)
+    val expected = json.map { "0123456789abcdef"[it.code shr 4].toString() + "0123456789abcdef"[it.code and 15] }.joinToString("")
+    val received = StringBuilder()
+    while (true) {
+      val result = pull(mailbox, id)
+      if (result["value"] == null) {
+        assertEquals(mapOf("value" to null), result)
+        break
+      }
+      received.append(result["value"] as String)
+    }
+    assertTrue("exact synthetic JSON expected", received.toString() == expected)
+    val recorded = checkNotNull(server.takeRequest(1, TimeUnit.SECONDS))
+    assertEquals("POST", recorded.method)
+    assertEquals(providerShape.url.encodedPath, recorded.path)
+    assertEquals("identity", recorded.getHeader("Accept-Encoding"))
+    assertNull(recorded.getHeader("Authorization"))
+    assertEquals(1, server.requestCount)
+  }
+
+  @Test fun exactChunkLineBudgetAllowsABoundedExtension() = fixture { server, client, mailbox ->
+    server.enqueue(chunkedWire(Buffer().writeUtf8("1;x=").writeUtf8("a".repeat(1018)).writeUtf8("\r\na\r\n0\r\n\r\n")))
+    val id = open(server, client, mailbox, 1)
+    response(mailbox, id)
+    assertEquals(mapOf("value" to "61"), pull(mailbox, id))
+    assertEquals(mapOf("value" to null), pull(mailbox, id))
+  }
+
+  @Test fun oneBytePastChunkLineBudgetIsRefusedWithoutDelivery() {
+    val released = CountDownLatch(1)
+    val listener = object : EventListener() {
+      override fun connectionReleased(call: Call, connection: Connection) { released.countDown() }
+    }
+    fixture(listener = listener) { server, client, mailbox ->
+      server.enqueue(chunkedWire(Buffer().writeUtf8("1;x=").writeUtf8("a".repeat(1019)).writeUtf8("\r\na\r\n0\r\n\r\n")))
+      val id = open(server, client, mailbox, 1)
+      response(mailbox, id)
+      assertEquals(mapOf("code" to "ERR_NAIKAN_RESPONSE"), pull(mailbox, id))
+      assertTrue("refusal releases TLS connection", released.await(2, TimeUnit.SECONDS))
+      assertEquals(1, server.requestCount)
+    }
+  }
+
+  @Test fun cumulativeChunkMetadataBudgetPreventsCompletion() = fixture { server, client, mailbox ->
+    val wire = Buffer()
+    val line = "1;x=" + "a".repeat(1018) + "\r\na\r\n"
+    repeat(256) { wire.writeUtf8(line) }
+    wire.writeUtf8("0\r\n\r\n")
+    server.enqueue(chunkedWire(wire))
+    val id = open(server, client, mailbox, 256)
+    response(mailbox, id)
+    var delivered = 0
+    while (true) {
+      val next = pull(mailbox, id)
+      if (next["value"] == null) {
+        assertEquals(mapOf("code" to "ERR_NAIKAN_RESPONSE"), next)
+        break
+      }
+      assertEquals("61", next["value"])
+      assertTrue(++delivered < 256)
+    }
+    assertTrue(delivered > 0)
+  }
+
+  @Test fun aTrailerOrTruncatedChunkDoesNotPublishEndOfBody() = fixture { server, client, mailbox ->
+    for (wire in listOf("1\r\na\r\n0\r\nETag: fixture\r\n\r\n", "1\r\na\r\n")) {
+      server.enqueue(chunkedWire(Buffer().writeUtf8(wire)).setSocketPolicy(SocketPolicy.DISCONNECT_AT_END))
+      val id = open(server, client, mailbox, 1)
+      response(mailbox, id)
+      assertEquals(mapOf("value" to "61"), pull(mailbox, id))
+      assertEquals(mapOf("code" to "ERR_NAIKAN_RESPONSE"), pull(mailbox, id))
+    }
+  }
+
+  @Test fun chunkedBodyBudgetRejectsTheSentinelByteWithoutDelivery() = fixture { server, client, mailbox ->
+    server.enqueue(MockResponse().setChunkedBody("abcd", 1))
+    val id = open(server, client, mailbox, 3)
+    response(mailbox, id)
+    for (prefix in listOf("61", "62", "63")) assertEquals(mapOf("value" to prefix), pull(mailbox, id))
+    assertEquals(mapOf("code" to "ERR_NAIKAN_LIMIT"), pull(mailbox, id))
+  }
+
+  @Test fun responseHeaderBudgetStopsBeforeAChunkIsExposed() = fixture { server, client, mailbox ->
+    server.enqueue(MockResponse().setChunkedBody("a", 1).apply {
+      repeat(17) { addHeader("X-Fixture", "a".repeat(16_384)) }
+    })
+    val id = open(server, client, mailbox, 1)
+    mailbox.start(id, read = false)
+    assertEquals(mapOf("code" to "ERR_NAIKAN_RESPONSE"), receive(mailbox, id))
+    assertEquals(1, server.requestCount)
   }
 
   @Test fun closeDelimitedCapRejectsTheNextByteWithoutDelivery() = fixture { server, client, mailbox ->
@@ -151,7 +255,7 @@ class NetworkLoopbackFixtureTest {
       }
     }
     fixture(interceptor, listener) { server, client, mailbox ->
-      server.enqueue(MockResponse().setBody("ab").setBodyDelay(4, TimeUnit.SECONDS))
+      server.enqueue(MockResponse().setChunkedBody("ab", 1).setBodyDelay(4, TimeUnit.SECONDS))
       val id = open(server, client, mailbox, 2)
       response(mailbox, id)
       assertNotNull(server.takeRequest(1, TimeUnit.SECONDS))
@@ -163,17 +267,30 @@ class NetworkLoopbackFixtureTest {
       assertTrue("abort must unblock the reader", exitingPull.await(2, TimeUnit.SECONDS))
       assertTrue("the underlying read must fail, not complete normally", interrupted.get())
       assertTrue("abort must release the connection", released.await(2, TimeUnit.SECONDS))
+      server.enqueue(MockResponse().setChunkedBody("ok", 2))
+      val recovery = open(server, client, mailbox, 2)
+      response(mailbox, recovery)
+      assertEquals(mapOf("value" to "6f6b"), pull(mailbox, recovery))
+      assertEquals(mapOf("value" to null), pull(mailbox, recovery))
     }
   }
 
-  @Test fun nearLimitTransferDeliversAllBlocksBeforeDeadline() = fixture { server, client, mailbox ->
+  @Test fun nearLimitChunkedTransferDeliversAllBlocksBeforeDeadline() = fixture { server, client, mailbox ->
     val cap = 10 * 1024 * 1024
     val payload = cap - 17
-    val pattern = ByteArray(8192) { (it and 0xff).toByte() }
+    val blockSize = 8192
+    fun octet(index: Int): Int {
+      val offset = index % blockSize
+      return (if (offset < 4) (index / blockSize) ushr (offset * 8) else offset) and 255
+    }
     val body = Buffer()
-    repeat(payload / pattern.size) { body.write(pattern) }
-    body.write(pattern, 0, payload % pattern.size)
-    server.enqueue(MockResponse().setBody(body))
+    val pattern = ByteArray(blockSize)
+    for (start in 0 until payload step blockSize) {
+      val length = minOf(blockSize, payload - start)
+      for (offset in 0 until length) pattern[offset] = octet(start + offset).toByte()
+      body.write(pattern, 0, length)
+    }
+    server.enqueue(MockResponse().setChunkedBody(body, blockSize))
     val start = System.nanoTime()
     val id = open(server, client, mailbox, cap)
     response(mailbox, id)
@@ -183,7 +300,7 @@ class NetworkLoopbackFixtureTest {
       val wire = pull(mailbox, id).getValue("value") as String? ?: break
       assertTrue(wire.length in 2..16_384 && wire.length % 2 == 0)
       for (i in wire.indices step 2) {
-        val value = admitted++ and 0xff
+        val value = octet(admitted++)
         check(wire[i] == HEX[value shr 4] && wire[i + 1] == HEX[value and 15]) { "Unexpected synthetic byte" }
       }
       pulls++
@@ -192,6 +309,7 @@ class NetworkLoopbackFixtureTest {
     assertEquals(payload, admitted)
     val request = checkNotNull(server.takeRequest(1, TimeUnit.SECONDS))
     assertEquals("identity", request.getHeader("Accept-Encoding"))
+    assertEquals("close", request.getHeader("Connection"))
     assertNull(request.getHeader("Authorization"))
     assertEquals(1, server.requestCount)
     measurement = "NAIKAN_NETWORK_LOOPBACK bytes=$admitted pulls=$pulls elapsed_ms=$elapsedMs"

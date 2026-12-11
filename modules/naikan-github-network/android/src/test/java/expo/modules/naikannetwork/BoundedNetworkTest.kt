@@ -176,11 +176,12 @@ class BoundedNetworkTest {
     }
   }
 
-  @Test fun `refuses chunked framing before reads or internal follow-up`() {
+  @Test fun `refuses ambiguous transfer framing before reads or internal follow-up`() {
     val events = BodyEvents()
     withPeers(listener = events) { source, _, client ->
       for ((index, status) in listOf(200, 302, 403, 503).withIndex()) {
         source.enqueue(MockResponse().setResponseCode(status).setChunkedBody("fixture", 2).apply {
+          if (status == 200) addHeader("Content-Length", "7")
           if (status == 503) setHeader("Retry-After", "0")
           if (status == 302) setHeader("Location", url(source, "source.test", "/followed"))
         })
@@ -200,6 +201,38 @@ class BoundedNetworkTest {
       }
       assertEquals(4, source.requestCount)
     }
+  }
+
+  @Test fun `only one uncompressed transfer coding can be admitted`() {
+    val events = BodyEvents()
+    withPeers(listener = events) { source, _, client ->
+      val variants = listOf(
+        listOf("Transfer-Encoding" to "chunked"),
+        listOf("Content-Encoding" to "gzip"),
+        listOf("Trailer" to "ETag"),
+      )
+      for ((index, fields) in variants.withIndex()) {
+        source.enqueue(MockResponse().setChunkedBody("fixture", 2).apply {
+          fields.forEach { (key, value) -> addHeader(key, value) }
+        })
+        val exchange = BoundedExchange(call(client, url(source, "source.test")), 32)
+        assertEquals("RESPONSE", assertThrows(BoundaryFailure::class.java) { exchange.response() }.reason)
+        assertEquals(0, events.starts.get())
+        assertEquals(index + 1, events.releases.get())
+      }
+      assertEquals(variants.size, source.requestCount)
+    }
+  }
+
+  @Test fun `certificate trust and hostname checks precede any HTTP request`() = withPeers { source, _, client ->
+    val untrusted = boundaryClient(OkHttpClient.Builder()
+      .dns(object : Dns { override fun lookup(hostname: String) = listOf(InetAddress.getByName("127.0.0.1")) }))
+    assertThrows(javax.net.ssl.SSLHandshakeException::class.java) { call(untrusted, url(source, "source.test")).execute() }
+    assertThrows(javax.net.ssl.SSLPeerUnverifiedException::class.java) { call(client, url(source, "unexpected.test")).execute() }
+    assertEquals(0, source.requestCount)
+    source.enqueue(MockResponse().setBody("ok"))
+    call(client, url(source, "source.test")).execute().use { assertEquals(200, it.code) }
+    assertEquals(1, source.requestCount)
   }
 
   @Test fun `close-delimited overflow and 403 diagnostic use different native limits`() = withPeers { source, _, client ->

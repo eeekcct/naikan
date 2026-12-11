@@ -1,6 +1,9 @@
 package expo.modules.naikannetwork
 
+import java.net.Socket
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
 import okhttp3.Call
 import okhttp3.Connection
 import okhttp3.Interceptor
@@ -25,10 +28,19 @@ class RedirectClassificationTest {
       val unsent = client.newCall(request)
       val headersOnly = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
         .code(status).message("fixture").header("Content-Encoding", coding).build()
+      val tcp = Socket()
+      val tls = SSLSocketFactory.getDefault().createSocket() as SSLSocket
+      val socket = BoundedHttp1Socket(tcp, tls, request.url.host)
+      val stub = object : Connection {
+        override fun socket() = socket
+        override fun protocol() = Protocol.HTTP_1_1
+        override fun handshake() = null
+        override fun route(): okhttp3.Route = error("unused")
+      }
       val chain = object : Interceptor.Chain {
         override fun request() = request
         override fun proceed(request: Request) = headersOnly
-        override fun connection(): Connection? = null
+        override fun connection() = stub
         override fun call(): Call = unsent
         override fun connectTimeoutMillis() = 0
         override fun readTimeoutMillis() = 0
@@ -37,7 +49,7 @@ class RedirectClassificationTest {
         override fun withReadTimeout(timeout: Int, unit: TimeUnit) = error("unused")
         override fun withWriteTimeout(timeout: Int, unit: TimeUnit) = error("unused")
       }
-      val failure = assertThrows(BoundaryFailure::class.java) { admit.intercept(chain) }
+      val failure = socket.use { assertThrows(BoundaryFailure::class.java) { admit.intercept(chain) } }
       assertEquals(expected, failure.reason)
       assertEquals(expected, bridgeFailure(failure))
       assertTrue(unsent.isCanceled())
