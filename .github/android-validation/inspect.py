@@ -12,7 +12,7 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/ci/android-native-validation'
-BEFORE = 'ff1bd0476aa3d153444ba73c2946589e3aa294bd2e23ee90f7c5c7cc3019f7e6'
+BEFORE = '9c17508c39b59a597f3f9a54c81b43b47607384a229ceb4c65c003743dbb908f'
 HEAD = '059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4'
 TREE = 'd0d20841d6af48c744ac1f9e818a28fabc53444a1650000ebebc3620dc61d7a5'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
@@ -239,6 +239,17 @@ def run_capture(argv):
         raise ValueError(f'packaging tool exit={exc.returncode}') from None
 
 
+def capture_dexdump(tool, dex):
+    # dexdump -d may emit DEX modified UTF-8 literals, including surrogate
+    # pairs, as bytes. Preserve them without deleting bytes or changing the
+    # ASCII class/block markers required by the registration verifier.
+    try:
+        data = subprocess.check_output([str(tool), '-d', str(dex)], stderr=subprocess.PIPE)
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f'dexdump exit={exc.returncode}') from None
+    return data.decode('utf-8', errors='surrogateescape')
+
+
 def check_recomposed_map(composed, recorded):
     need(json.loads(composed) == json.loads(recorded), 'Metro/Hermes map composition mismatch')
 
@@ -335,7 +346,7 @@ def check_package(root, apk, sdk, tools, temp):
                 dex = temp/n
                 dex.write_bytes(z.read(n))
                 try:
-                    dump = run_capture([str(tools/'dexdump'),'-d',str(dex)])
+                    dump = capture_dexdump(tools/'dexdump', dex)
                     descriptors.update(re.findall(r"^\s*Class descriptor\s*:\s*'([^']+)'", dump,re.M))
                     if re.search(r"^\s*Class descriptor\s*:\s*'Lexpo/modules/ExpoModulesPackageList;'", dump, re.M):
                         provider_dumps.append(dump)
