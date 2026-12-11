@@ -1,4 +1,8 @@
-# Android reading restart fixture
+# Android reading restart fixture (historical)
+
+The ordinary Bun suite retains the synthetic cold-process reader/failed-write tests; these are not Android acceptance.
+
+The original standalone APK lane below is retired from the Draft. Its scripts and workflow are preserved in the preceding Draft revision (`059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4`) for evidence only; do not dispatch or install it as the current candidate.
 
 This is an offline, synthetic check supporting **READ-01**. It stages a separate app (`org.naikan.readingfixture`) with the existing bookshelf, book and reader routes, synthetic book data, and the `ReadingStore` / `ReadingPersistence` contracts. The only fixture-native code reads and replaces a bounded record in the fixture app’s `noBackupFilesDir`. A save returns success only after the replacement file is synced and published. The test is for **process restart**, not power loss, storage privacy certification, live GitHub, or signed release acceptance. The ordinary app is unchanged.
 

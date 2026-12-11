@@ -1,4 +1,8 @@
-# Android network loopback fixture
+# Android network loopback fixture (historical)
+
+Host-only regression: `bash scripts/android-network-fixture/test-host.sh` builds and tests the pinned JVM transport with loopback and synthetic data; it does not build an APK.
+
+The original standalone APK lane below is retired from the Draft. Its scripts and workflow are preserved in the preceding Draft revision (`059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4`) for evidence only; do not dispatch or install it as the current candidate.
 
 This probe compiles Naikan’s production `BoundedNetwork.kt` and `BridgeExchanges.kt` into one **test-only APK**. Its instrumentation targets its own package (`org.naikan.networkfixture`); there is no companion app APK, launcher, Expo/Metro bundle, credential store, or GitHub connection. It needs an authorized ADB session, not an app login or a configured PIN, pattern, or password. TLS peers bind to `127.0.0.1`, trust a freshly generated test certificate, and use no external DNS or account data.
 

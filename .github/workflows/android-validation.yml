@@ -1,32 +1,47 @@
-name: Android native validation APK
+name: Android candidate APK
 
 on:
   push:
-    branches: [ci/android-native-validation]
+    branches: [feat/first-release]
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-native-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-candidate-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   apk:
+    # Admit only a reviewed first attempt from the pinned Draft; commit and tree are admitted before candidate code runs.
+    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.sha == vars.NAIKAN_ANDROID_REVIEWED_HEAD && github.event.before == '059a77269640eb02feefb0b1412780f55a2f05aeddf73402e3475690579d1cc4' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
-      VALIDATION_PACKAGE: com.example.androidvalidation
       ANDROID_BUILD_TOOLS: '37.0.0'
+      NAIKAN_ANDROID_REVIEWED_HEAD: ${{ vars.NAIKAN_ANDROID_REVIEWED_HEAD }}
+      NAIKAN_ANDROID_REVIEWED_TREE: ${{ vars.NAIKAN_ANDROID_REVIEWED_TREE }}
+      NAIKAN_ANDROID_REVIEWED_PERMISSIONS: ${{ vars.NAIKAN_ANDROID_REVIEWED_PERMISSIONS }}
     defaults:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - name: Check out and admit the reviewed Draft candidate
+        run: |
+          test "$(uname -m)" = x86_64
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{64}$ && "$GITHUB_SHA" = "$GITHUB_WORKFLOW_SHA" ]]
+          test "$GITHUB_SHA" = "$NAIKAN_ANDROID_REVIEWED_HEAD"
+          [[ "$NAIKAN_ANDROID_REVIEWED_TREE" =~ ^[0-9a-f]{64}$ ]]
+          test ! -e .git
+          git init --object-format=sha256 .
+          git fetch --no-tags --depth=2 https://github.com/eeekcct/naikan.git "$GITHUB_SHA"
+          test "$(git rev-parse FETCH_HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$NAIKAN_ANDROID_REVIEWED_TREE"
+          git checkout --detach FETCH_HEAD
+          python3 .github/android/verify.py event
+          python3 .github/android/verify.py source "$PWD"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26.12.1'
@@ -43,87 +58,89 @@ jobs:
           java-version: '17'
           overwrite-settings: false
           token: ''
-      - name: Install locked dependencies
-        run: bun --no-env-file install --frozen-lockfile
-      - name: Prebuild with a separate validation identity
+      - name: Install locked dependencies and generate the ordinary Android project
         run: |
           test ! -e android
           test ! -e app.config.js
           test ! -e app.config.ts
-          cat > app.config.js <<'EOF'
-          module.exports = ({ config }) => {
-            // The Android app also embeds Expo's public config; omit the iOS identity.
-            const { ios, ...androidConfig } = config;
-            return {
-              ...androidConfig,
-              name: 'Android Native Validation',
-              slug: 'android-native-validation',
-              scheme: 'example-android-validation',
-              android: { ...config.android, package: process.env.VALIDATION_PACKAGE },
-            };
-          };
-          EOF
-          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+          test ! -e app.config.cjs
+          unset ENTRY_FILE
+          if ! bun --no-env-file install --frozen-lockfile >"$RUNNER_TEMP/naikan-bun.log" 2>&1; then
+            echo 'Frozen dependency install failed (raw diagnostics not published)' >&2; exit 1
+          fi
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" source "$PWD"
+          cp .github/android/test-packaging.cjs app.config.js
+          if ! bun --no-env-file x --no-install expo prebuild --platform android --no-install >"$RUNNER_TEMP/naikan-prebuild.log" 2>&1; then
+            echo 'Expo Android prebuild failed (raw diagnostics not published)' >&2; exit 1
+          fi
+          git diff --quiet HEAD -- . ':(exclude)package.json'
+          cmp --silent app.config.js .github/android/test-packaging.cjs
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" prebuild-delta "$PWD"
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" wrapper android
       - name: Provision Android SDK packages
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
-      - name: Assemble standalone APK with an ephemeral debug key
+      - name: Assemble once and verify bundled release before validation signing
         working-directory: android
         run: |
-          # Do not depend on which signingConfig the generated Gradle project selects.
-          signing_dir=$(mktemp -d "$RUNNER_TEMP/naikan-signing.XXXXXX")
-          trap 'rm -rf -- "$signing_dir"' EXIT
-          signing_key="$signing_dir/validation.jks"
-          keytool -genkeypair -noprompt -keystore "$signing_key" -storetype JKS \
+          unset ENTRY_FILE
+          log="$RUNNER_TEMP/naikan-gradle.log"
+          if ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon \
+            --max-workers=2 --no-build-cache --no-configuration-cache --console=plain >"$log" 2>&1; then
+            python3 "$GITHUB_WORKSPACE/.github/android/verify.py" gradle-log "$log"
+          else
+            result=$?
+            # Emit only a recognized task identifier, never compiler lines or absolute paths.
+            awk '/^> Task :[[:alnum:]_:-]+ FAILED$/ {print "First failed Gradle task: " $3; exit}' "$log"
+            printf 'assembleRelease failed (exit %s); raw log not published\n' "$result" >&2
+            exit "$result"
+          fi
+          raw=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          test -s "$raw"
+          test "$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" unsigned "$raw"
+          if ! java --class-path "$tools/lib/apksigner.jar" \
+            "$GITHUB_WORKSPACE/.github/android/VerifyValidationSigner.java" "$raw" \
+            >"$RUNNER_TEMP/naikan-unsigned.log" 2>&1; then
+            echo 'Could not positively verify unsigned APK' >&2; exit 1
+          fi
+          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-package.XXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" package "$PWD/.." "$raw" \
+            "$ANDROID_HOME" "$tools" "$tmp"
+      - name: Sign only for validation and verify final packaging
+        working-directory: android
+        run: |
+          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-signing.XXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          raw=app/build/outputs/apk/release/app-release-unsigned.apk
+          keytool -genkeypair -noprompt -keystore "$tmp/validation.jks" -storetype JKS \
             -storepass android -keypass android -alias androiddebugkey \
             -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
-          keytool -exportcert -keystore "$signing_key" -storepass android -alias androiddebugkey \
-            -file "$signing_dir/expected.der"
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --max-workers=2
-
-          raw_apk=app/build/outputs/apk/release/app-release.apk
-          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
-          if ! test -s "$raw_apk"; then echo 'Missing standalone APK' >&2; exit 1; fi
-          "$tools/apksigner" sign --ks "$signing_key" --ks-key-alias androiddebugkey \
+          keytool -exportcert -keystore "$tmp/validation.jks" -storepass android -alias androiddebugkey \
+            -file "$tmp/expected.der"
+          "$tools/apksigner" sign --ks "$tmp/validation.jks" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
-            --out "$signing_dir/app-release.apk" "$raw_apk"
-          apk="$signing_dir/app-release.apk"
-          "$tools/apksigner" verify --verbose "$apk"
-          # Compare the verified X.509 certificate, not localized apksigner stdout.
-          cat > "$signing_dir/VerifyValidationSigner.java" <<'JAVA'
-          import com.android.apksig.ApkVerifier;
-          import java.io.File;
-          import java.nio.file.Files;
-          import java.nio.file.Path;
-          import java.util.Arrays;
-
-          class VerifyValidationSigner {
-            public static void main(String[] args) throws Exception {
-              var result = new ApkVerifier.Builder(new File(args[0])).build().verify();
-              var signers = result.getSignerCertificates();
-              if (!result.isVerified() || signers.size() != 1 ||
-                  !Arrays.equals(signers.get(0).getEncoded(), Files.readAllBytes(Path.of(args[1])))) {
-                throw new IllegalStateException("APK signature invalid or signer differs from validation key");
-              }
-            }
-          }
-          JAVA
-          java --class-path "$tools/lib/apksigner.jar" "$signing_dir/VerifyValidationSigner.java" \
-            "$apk" "$signing_dir/expected.der"
-          badging=$("$tools/aapt" dump badging "$apk")
-          package_id=$(awk -F "'" '/^package: name=/ {print $2}' <<< "$badging")
-          if ! test "$package_id" = "$VALIDATION_PACKAGE"; then echo "Unexpected APK package: $package_id" >&2; exit 1; fi
-          # Inspect the APK entries directly; newer aapt can label native ABIs differently.
-          abis=$(unzip -Z1 "$apk" | awk -F/ '$1=="lib" && NF>2 && $NF ~ /\.so$/ {print $2}' | sort -u)
-          if ! test "$abis" = arm64-v8a; then printf 'Unexpected native ABIs: %s\n' "$abis" >&2; exit 1; fi
-          bundle_bytes=$(unzip -p "$apk" assets/index.android.bundle | wc -c)
-          if ! test "$bundle_bytes" -gt 0; then echo 'Missing bundled JavaScript' >&2; exit 1; fi
-          sha256sum "$apk"
-          install -D -m 0644 "$apk" "$RUNNER_TEMP/naikan-verified/app-release.apk"
+            --out "$tmp/app-release.apk" "$raw"
+          apk="$tmp/app-release.apk"
+          "$tools/apksigner" verify --min-sdk-version 33 --max-sdk-version 33 --verbose "$apk"
+          java --class-path "$tools/lib/apksigner.jar" \
+            "$GITHUB_WORKSPACE/.github/android/VerifyValidationSigner.java" "$apk" "$tmp/expected.der"
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" package "$PWD/.." "$apk" \
+            "$ANDROID_HOME" "$tools" "$tmp"
+          printf 'package=io.github.eeekcct.naikan\n'
+          printf 'APK SHA-256: '; sha256sum < "$apk"
+          printf 'Signer DER SHA-256: '; sha256sum < "$tmp/expected.der"
+          test ! -e "$RUNNER_TEMP/naikan-verified"
+          install -D -m 0600 "$apk" "$RUNNER_TEMP/naikan-verified/naikan.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: apk-artifact
         with:
-          name: android-native-validation-apk
-          path: ${{ runner.temp }}/naikan-verified/app-release.apk
+          name: naikan-android-candidate-${{ github.run_id }}
+          path: ${{ runner.temp }}/naikan-verified/naikan.apk
           if-no-files-found: error
           retention-days: 1
+          overwrite: false
