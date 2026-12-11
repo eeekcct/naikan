@@ -13,8 +13,8 @@ concurrency:
 
 jobs:
   apk:
-    # Admit only the first attempt of the approved transition from the old CI tip.
-    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.event.before == '1370a9705a6a925554715499c4dcf8bf6ab5c47f28ab9fc810038c461dc6515a' }}
+    # Admit only the first attempt of the approved transition from the failed CI tip.
+    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.event.before == 'ab5358e3dca90c6bc9709cfec129622ccb9c94ffe5987e55c092643554d4cb19' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

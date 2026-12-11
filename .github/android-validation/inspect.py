@@ -12,7 +12,7 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/ci/android-native-validation'
-BEFORE = '1370a9705a6a925554715499c4dcf8bf6ab5c47f28ab9fc810038c461dc6515a'
+BEFORE = 'ab5358e3dca90c6bc9709cfec129622ccb9c94ffe5987e55c092643554d4cb19'
 HEAD = '8b50bf5ab9b051cb2cbc5cd8c7b20fd99d108607b97093b20aafa4880bb7d6bf'
 TREE = '3d1974ebaec2ec76cf9c35d1e2e7203819990cf0451fc573ca43a89c2db21cb5'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
@@ -75,8 +75,11 @@ def check_wrapper(android):
 def check_package_delta(original, actual):
     allowed = json.loads(json.dumps(original))
     scripts = allowed.get('scripts', {})
-    if scripts.get('android') in ('expo start --android', 'react-native run-android'):
-        scripts['android'] = 'expo run:android'
+    # Expo 58's updatePkgScripts updates both recognized stock scripts even
+    # for --platform android. Do not allow any other package manifest edits.
+    for platform in ('android', 'ios'):
+        if scripts.get(platform) in (f'expo start --{platform}', f'react-native run-{platform}'):
+            scripts[platform] = f'expo run:{platform}'
     need(actual in (original, allowed), 'unexpected prebuild package.json change')
 
 
