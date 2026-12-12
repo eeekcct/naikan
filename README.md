@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `9440597d3390184f3c7bec377559becb1c1ef8b3`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `99d6410fc4f0d8109be83e5fa30afe43bd7fa993`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -16,12 +16,12 @@ The web preview is an offline synthetic sample. On native platforms a candidate 
 - Home, search, collection/page navigation, redirects, text/Markdown, bookshelf with edition/chapter selection, table, simple bars, metrics and UTC rollups.
 - Basic timeline and parent-relation display; unsupported views fall back to lists or metadata.
 - Declared attachments are metadata only. The reader validates the subset of the contract it consumes, not full schema conformance.
-- No durable reading progress, private authentication, persistent cache, image renderer or store release in this milestone. See [release plan](docs/brain-first-release.md).
+- Chapter resume and explicit paragraph bookmarks are implemented; private authentication, persistent content cache, image rendering and distribution remain release gates. See [release plan](docs/brain-first-release.md).
 
 Do not commit real personal data or credentials. Source and distribution approvals are separate.
 
 ## Navigation design
-The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, saved reading positions and full home section editing remain future work.
+The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, automatic scroll tracking and full home section editing remain future work.
 
 ## Indexed snapshots
 The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per shard, 16 MiB aggregate, 10,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the public adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh reuses unchanged index bytes in a bounded in-memory repository/Brain cache; blob reads are coalesced within a session. Two offline synthetic brains demonstrate automatic tab changes. No durable cross-session data cache or private access is enabled. API counts are fixture measurements, not live-device measurements.
@@ -29,7 +29,7 @@ The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per 
 Review hardening: indexed reads require exact bytes; full metadata cache is limited to 64 entries / 8 MiB of declared bytes, JSON nesting to 64, and directory metadata to 20,000 entries per directory / 50,000 total. Closed public connections reject subsequent reads. These are development limits, not measured production performance.
 
 ## Reader UI
-The UI uses a restrained system-aware palette, compact icon-and-text rows, responsive typographic book-cover fallbacks, readable chapter controls and signed column charts with an explicit zero axis. The richer synthetic showcase is separate from the small test fixture; browser smoke tests capture light/dark and landscape previews. Actual book-cover media, durable reading positions and native acceptance remain future release gates.
+The UI uses a restrained system-aware palette, compact icon-and-text rows, responsive typographic book-cover fallbacks, readable chapter controls and signed column charts with an explicit zero axis. The richer synthetic showcase is separate from the small test fixture; browser smoke tests capture light/dark and landscape previews. Actual book-cover media and native acceptance remain future release gates.
 
 ## Taxonomy support
 Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Unknown required features, invalid category references and incomplete indexes fail closed. The app is read-only; it does not distill or reclassify knowledge.
@@ -38,3 +38,6 @@ Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category
 The reader stores the last opened chapter and optional explicit top-level paragraph bookmark for single-primary-text chapters per repository/Brain/work. Resume never silently substitutes another edition or changed chapter; changed revisions require an explicit restart. Earlier text remains available. Native uses existing SecureStore, Web uses localStorage for synthetic samples. No content bodies or credentials are stored by this feature. Automatic scroll-position tracking, native acceptance and private access remain future work.
 
 Review: storage success is distinguished from the current in-session position, and unreadable saved locators can be explicitly cleared. A saved chapter records selection, not proof of reading completion. Android uninstall may remove saved locators; they are not a backup or canonical knowledge.
+
+## Android preview and first release
+See [v0.1.0 acceptance checklist](docs/release-checklist.md) and [Android preview instructions](docs/android-preview.md). The manual Android preview workflow produces a standalone, test-signed arm64 APK under an isolated package ID; it is not the production release. No signing secrets or personal data are used. Native build and device acceptance must be verified separately.

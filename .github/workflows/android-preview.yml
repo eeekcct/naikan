@@ -1,0 +1,123 @@
+name: Android preview APK
+
+# Expensive native builds are intentionally opt-in. Do not build on push/PR.
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Reviewed full main commit SHA (must match the selected revision)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-preview-main
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    if: ${{ github.repository == 'eeekcct/naikan' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.sha == inputs.commit }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      NAIKAN_ANDROID_PREVIEW: '1'
+      ANDROID_BUILD_TOOLS: '37.0.0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Verify reviewed source
+        env:
+          EXPECTED: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test ! -e android
+          test ! -e ios
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          overwrite-settings: false
+          token: ''
+      - name: Install dependencies and validate
+        run: |
+          bun --no-env-file install --frozen-lockfile
+          bun --no-env-file x --no-install tsc --noEmit
+          bun --no-env-file run lint
+          bun --no-env-file test
+          node --test scripts/android-preview.test.cjs
+          bun --no-env-file x --no-install expo config --type public --json > "$RUNNER_TEMP/preview-config.json"
+          node scripts/verify-preview-config.cjs "$RUNNER_TEMP/preview-config.json" preview
+      - name: Provision SDK and generate Android project
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+          git diff --exit-code -- bun.lock
+      - name: Assemble standalone arm64 APK
+        working-directory: android
+        run: |
+          set -euo pipefail
+          unset ENTRY_FILE
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+            --no-daemon --max-workers=2 --console=plain
+      - name: Inspect and sign isolated preview
+        run: |
+          set -euo pipefail
+          umask 077
+          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
+          dir=android/app/build/outputs/apk/release
+          mapfile -t apks < <(find "$dir" -maxdepth 1 -type f -name '*.apk')
+          test "${#apks[@]}" = 1
+          raw="${apks[0]}"
+          test -s "$raw"
+          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-preview.XXXXXX")
+          trap 'rm -rf "$tmp"' EXIT
+          # Do not use a release/distribution key. This certificate is
+          # generated per run, so preview updates may require uninstalling.
+          keytool -genkeypair -keystore "$tmp/preview.p12" -storetype PKCS12 \
+            -storepass preview-only -keypass preview-only -alias preview \
+            -keyalg RSA -keysize 2048 -validity 365 \
+            -dname 'CN=Naikan Preview Only' >/dev/null 2>&1
+          "$tools/zipalign" -f -P 16 4 "$raw" "$tmp/aligned.apk"
+          "$tools/apksigner" sign --ks "$tmp/preview.p12" --ks-key-alias preview \
+            --ks-pass pass:preview-only --key-pass pass:preview-only \
+            --out "$tmp/naikan-preview.apk" "$tmp/aligned.apk"
+          "$tools/apksigner" verify --verbose --print-certs "$tmp/naikan-preview.apk" > "$tmp/signature.txt"
+          "$tools/zipalign" -c -P 16 4 "$tmp/naikan-preview.apk"
+          "$tools/aapt" dump badging "$tmp/naikan-preview.apk" > "$tmp/badging.txt"
+          python3 scripts/verify-preview-apk.py "$tmp/naikan-preview.apk" "$tmp/badging.txt"
+          out="$RUNNER_TEMP/naikan-preview"
+          mkdir -p "$out"
+          install -m 0444 "$tmp/naikan-preview.apk" "$out/naikan-preview.apk"
+          install -m 0444 "$tmp/signature.txt" "$out/signature.txt"
+          install -m 0444 "$tmp/badging.txt" "$out/badging.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
+          (cd "$out" && sha256sum naikan-preview.apk > SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: naikan-preview-arm64-${{ github.run_id }}
+          path: ${{ runner.temp }}/naikan-preview/
+          if-no-files-found: error
+          retention-days: 7

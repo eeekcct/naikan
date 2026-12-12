@@ -40,3 +40,6 @@ Persist a compact versioned locator scoped to stable repository/Brain/work ident
 Paragraph bookmarks are limited to chapters with a single supported primary text file; multi-file chapters support chapter-level resume. Browser verification reloads the application before restoring the saved paragraph.
 
 Review: reject ambiguous edition/chapter identifiers for resume; preserve the last successfully stored locator on failed writes, and offer explicit deletion of malformed local records. Chapter selection is not evidence that content was read. Platform-local storage is not a backup. SDK 58 SecureStore limits and persistence: https://docs.expo.dev/versions/v58.0.0/sdk/securestore/.
+
+## Current release gates
+The living [v0.1.0 acceptance checklist](release-checklist.md) supersedes the historical milestone ordering and tracks remaining acceptance separately from code implementation. See [Android preview instructions](android-preview.md). No production signing key or distribution authorization is implied.
