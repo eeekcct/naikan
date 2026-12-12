@@ -27,7 +27,7 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>f!==TAXONOMY_FEATURE);if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  const members=ids(m.objects);if(members.length>(m.index===undefined?32:10000))throw Error('Object budget exceeded; generate a bounded portable index');
- const b={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))} as Brain;
+ const b={taxonomy:undefined as unknown as Taxonomy,source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))} as Brain;
  if(m.index!==undefined)b.index=await readIndex(source,m,members);
  for(const id of members){
   if(b.tombstones.has(id))throw Error('Live/tombstone overlap');
