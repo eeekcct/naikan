@@ -10,7 +10,7 @@ bun x tsc --noEmit
 bun run lint
 bun test
 ```
-The web preview is an offline synthetic sample. On native platforms a candidate adapter accepts an explicitly entered public GitHub owner/repository, reads the default-branch snapshot without tokens, and supports ordinary text files when no root manifest exists. Public network transport has not been verified on real devices; private repositories and credentials are deliberately unsupported. The sample is independent of the network.
+The web preview is an offline synthetic sample. On native platforms a candidate adapter accepts an explicitly entered public GitHub owner/repository, reads the default-branch snapshot without tokens, and supports ordinary text files when no root manifest exists. Public network transport has not been verified on real devices; private repository authentication is a configurable native preview candidate. The sample is independent of the network.
 
 ## Candidate coverage
 - Home, search, collection/page navigation, redirects, text/Markdown, bookshelf with edition/chapter selection, table, simple bars, metrics and UTC rollups.
@@ -48,7 +48,7 @@ More registers up to eight public GitHub repositories after a successful open, w
 Review: check the expected GitHub repository ID immediately after repository metadata, before requesting commits or trees. Removal cancels the active open and reloads the remaining selected connection. Credentials are not registry fields.
 
 ## Private connection candidate
-The native-only adapter accepts only a GitHub App user access token in memory and shares the bounded GET-only snapshot reader. It is not exposed by the UI or session provider; the Web sample cannot connect. Private sources disable cross-session index reuse. No token or private content is persisted. See [private connection design and acceptance](docs/private-connection.md). GitHub App Device Flow and refresh exchange are implemented and tested with mock responses. No PAT input, client secret or private key is used. Client ID configuration, authorization UI, secure credential rotation/storage, installation repository selection and native acceptance remain release gates.
+The native-only adapter accepts only a GitHub App user access token in memory and shares the bounded GET-only snapshot reader. It is exposed only in a configured native preview; Web cannot connect. Private sources disable cross-session index reuse. The snapshot adapter persists no token or content; account credentials use a separate SecureStore record. See [private connection design and acceptance](docs/private-connection.md). GitHub App Device Flow and refresh exchange are implemented and tested with mock responses. No PAT input, client secret or private key is used. Client ID registration/configuration and native acceptance remain release gates; authorization UI and credential storage/rotation have been integrated.
 
 ### Device Flow integration preview
 Set the public GitHub App Client ID in the repository Actions variable `NAIKAN_GITHUB_CLIENT_ID` for Android preview builds (or `EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID` locally). Native More shows Device Flow sign-in, fixed GitHub verification link, authorized private repository list, token pair persistence/rotation and local sign-out. Private snapshots, tab choices and reading positions are session-only; the public registry is unchanged. Real private access requires device acceptance; use a synthetic repository and disposable account for first testing. No GitHub App is registered by this code.

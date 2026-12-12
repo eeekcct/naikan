@@ -1,6 +1,6 @@
 # Private GitHub source — GitHub App Device Flow
 
-Adopt GitHub App Device Flow, not PAT input. The isolated native adapter accepts only GitHub App user access tokens (ghu_). No client secret, app private key, backend, or real credentials are required for mock tests. No authentication screen is enabled yet.
+Adopt GitHub App Device Flow, not PAT input. The isolated native adapter accepts only GitHub App user access tokens (ghu_). No client secret, app private key, backend, or real credentials are required for mock tests. Authentication is enabled only in native builds configured with the public Client ID; the initial acceptance build is for test data.
 
 ## Register the GitHub App
 In GitHub settings create an App with Device Flow enabled, webhook disabled, Contents read-only and Metadata read-only, no additional permissions, expiring user access tokens enabled. Install only on explicitly approved repositories. The public Client ID is configuration, not a secret. The App has not been registered by this PR. The app's permissions and the user's access jointly determine access. Selecting a repository in Naikan is not a replacement for restricted installation permissions.
@@ -11,9 +11,9 @@ POST to github.com/login/device/code with client_id and offline_access. Display 
 Repository reads remain GET-only, use fixed API host and repository identity, bounded streaming and pinned commit/tree. Private indexes never enter shared cache. Abort and authorization failure close reads. Native redirect refusal and HTTP cache behavior remain unverified.
 
 ## Remaining integration
-- Configure the public Client ID after registration; no arbitrary client ID or token input in production UI. Show the app identity and authorization code only for a user-initiated login, open only the fixed GitHub verification page, allow cancellation.
-- Discover authorized installations/repositories via GitHub App user token endpoints, then select a repository. Check access again before opening a private snapshot.
-- Store the rotated pair atomically in SecureStore; serialize refreshes and logout, reject expired or revoked credentials, handle failed persistence by reauthorization. Do not enable durable private cache until its protection and deletion policy is verified.
+- Configure the public Client ID after registration. UI now shows the authorization code only after user-initiated login, opens the fixed GitHub verification page and permits cancellation.
+- Implemented discovery of authorized installations/repositories and recheck before opening. Actual GitHub responses remain unverified.
+- Implemented a single SecureStore token-pair record and serialized writes. Device testing of rotation, failure and erasure is still required. Do not enable durable private cache until its protection and deletion policy is verified.
 - Test actual SDK 58 native transport on Android using synthetic repositories and disposable credentials, including redirect/cookie/cache behavior, cancellation, app background/resume, rate limits, revocation and secure storage. No real private Brain until acceptance.
 
 References:

@@ -29,7 +29,7 @@ export async function authorizedRepositories(fetch:GitHubFetch,token:string,sign
  const ids:number[]=[];
  for(let page=1;page<=5;page++){
   const data=await get('/user/installations?per_page=100&page='+page),rows=list(data.installations);
-  for(const row of rows){if(typeof row.id!=='number'||!Number.isSafeInteger(row.id)||row.id<1||ids.includes(row.id))throw Error('Invalid GitHub installation list');const permissions=dict(row.permissions);if(permissions.contents==='read'&&permissions.metadata==='read'&&Object.values(permissions).every(v=>v==='read'))ids.push(row.id);}
+  for(const row of rows){if(typeof row.id!=='number'||!Number.isSafeInteger(row.id)||row.id<1||ids.includes(row.id))throw Error('Invalid GitHub installation list');const permissions=dict(row.permissions);if(permissions.contents==='read'&&permissions.metadata==='read'&&Object.keys(permissions).every(k=>k==='contents'||k==='metadata'))ids.push(row.id);}
   if(rows.length<100)break;if(page===5)throw Error('Installation list limit exceeded');
  }
  if(ids.length>20)throw Error('Installation list limit exceeded');

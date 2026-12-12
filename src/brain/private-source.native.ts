@@ -1,5 +1,5 @@
-// Candidate only: no screen or session currently calls this adapter.
-// Enable only after native redirect, credential and revocation acceptance.
+// Native preview: enable only with configured GitHub App Client ID.
+// Use synthetic private repositories until device acceptance.
 import {fetch} from 'expo/fetch';
 import {githubSource} from './github-source';
 import type {Source} from './model';
