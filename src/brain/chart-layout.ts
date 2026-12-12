@@ -5,7 +5,7 @@ export function chartLayout(items:ChartItem[]){
  if(!values.length)return null;
  const lo=Math.min(0,...values),hi=Math.max(0,...values);
  // Scale before computing spans to avoid overflow on large finite values.
- const scale=Math.max(Math.abs(lo),Math.abs(hi),Number.MIN_VALUE);
+ const scale=Math.max(Math.abs(lo),Math.abs(hi))||1;
  const min=lo/scale,max=hi/scale;
  const span=max-min||1;
  const rough=span/4,pow=10**Math.floor(Math.log10(rough)),q=rough/pow,step=(q<=1?1:q<=2?2:q<=2.5?2.5:q<=5?5:10)*pow;
@@ -16,3 +16,6 @@ export function chartLayout(items:ChartItem[]){
  return {zero:pos(0),ticks:ticks.map(v=>({position:normalized(v),label:formatNumber(v*scale)})),position:pos};
 }
 export function formatNumber(n:number){if(!Number.isFinite(n))return '—';if(n===0)return '0';if(Math.abs(n)>=1e6||Math.abs(n)<0.001)return n.toExponential(2);return new Intl.NumberFormat('en',{maximumSignificantDigits:4}).format(n);}
+
+// Values are not axis ticks; preserve the full representable number instead of rounding to four significant digits.
+export function exactNumber(n:number){return Number.isFinite(n)?String(n):'—';}
