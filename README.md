@@ -25,3 +25,5 @@ The root screen starts with search, without a product-name header. The monochrom
 
 ## Indexed snapshots
 The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per shard, 16 MiB aggregate, 10,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the public adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh reuses unchanged index bytes in a bounded in-memory repository/Brain cache; blob reads are coalesced within a session. Two offline synthetic brains demonstrate automatic tab changes. No durable cross-session data cache or private access is enabled. API counts are fixture measurements, not live-device measurements.
+
+Review hardening: indexed reads require exact bytes; full metadata cache is limited to 64 entries / 8 MiB of declared bytes, JSON nesting to 64, and directory metadata to 20,000 entries per directory / 50,000 total. Closed public connections reject subsequent reads. These are development limits, not measured production performance.

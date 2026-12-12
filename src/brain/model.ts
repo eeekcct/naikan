@@ -5,7 +5,7 @@ export type Source={key:string;identity?:string;label:string;paths:readonly stri
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
-export type Brain={source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;invalid?:boolean;onInvalid?:()=>void};
+export type Brain={source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
 export type View=Dict&{kind:string};
 export type EntryPoint={id:string;label:string;target:string;view?:string;projection?:string};
 export function dict(v:unknown):Dict{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Expected object');return v as Dict;}
@@ -16,7 +16,7 @@ const strings=(v:unknown)=>v===undefined?[]:arr(v).map(str);
 export const isId=(v:unknown):v is string=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(v)&&!v.endsWith('\n');
 function ids(v:unknown):string[]{const a=arr(v);if(!a.every(isId)||new Set(a).size!==a.length)throw Error('Invalid IDs');return a;}
 export function safePath(p:string):boolean{return p.length<=512&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&!/[\\:\u0000-\u001f\u007f]/.test(s));}
-export function parse(s:string):Dict{if(s.length>524288||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:unknown[]=[d];let n=0;while(todo.length){const x=todo.pop();if(++n>100000)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push(y);}return d;}
+export function parse(s:string):Dict{if(s.length>524288||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:{value:unknown;depth:number}[]=[{value:d,depth:0}];let n=0;while(todo.length){const {value:x,depth}=todo.pop()!;if(++n>100000||depth>64)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push({value:y,depth:depth+1});}return d;}
 export function utf8(s:string):Uint8Array{const bytes:number[]=[];for(const c of s){let n=c.codePointAt(0)!;if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<128)bytes.push(n);else if(n<2048)bytes.push(192|(n>>6),128|(n&63));else if(n<65536)bytes.push(224|(n>>12),128|((n>>6)&63),128|(n&63));else bytes.push(240|(n>>18),128|((n>>12)&63),128|((n>>6)&63),128|(n&63));}return new Uint8Array(bytes);}
 export const canonical=(b:Brain,id:string)=>b.objects.get(b.redirects.get(id)??id);
 export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='active');
@@ -26,7 +26,7 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  if(m.required_features!==undefined&&arr(m.required_features).length)throw Error('Unsupported required feature');
  const members=ids(m.objects);if(members.length>(m.index===undefined?32:10000))throw Error('Object budget exceeded; generate a bounded portable index');
- const b:Brain={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
+ const b:Brain={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
  if(m.index!==undefined)b.index=await readIndex(source,m,members);
  for(const id of members){
   if(b.tombstones.has(id))throw Error('Live/tombstone overlap');
@@ -45,13 +45,33 @@ function parseObject(id:string,raw:Dict):Obj{  const type=str(raw.type),status=s
   const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>{if(!isId(r.target))throw Error('Invalid relation');return {type:str(r.type),target:r.target};});
   return {id,type,title:str(raw.title),revision:Number(raw.revision),status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw};
 }
-export function fullObject(b:Brain,o:Obj):Promise<Obj>{if(b.invalid)return Promise.reject(Error('Snapshot index invalid; refresh required'));if(!b.index)return Promise.resolve(o);let pending=b.full.get(o.id);if(!pending){pending=(async()=>{const e=b.index!.get(o.id)!;const bytes=await exactBytes(b.source,'objects/'+o.id+'/object.json');try{verifyBytes(bytes,e);const raw=parse(decode(bytes));verifyMetadata(raw,e);return parseObject(o.id,raw);}catch(err){b.invalid=true;b.full.clear();b.onInvalid?.();throw err;}})();b.full.set(o.id,pending);pending.catch(()=>b.full.delete(o.id));}return pending;}
-export function search(b:Brain,q:string){const words=q.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);return active(b).filter(o=>{const hay=[o.title,o.id,o.type,o.summary??'',...o.tags,...o.aliases].join(' ').normalize('NFKC').toLowerCase();return words.every(w=>hay.includes(w));});}
+// Keep at most 64 verified full metadata entries / 8 MiB of declared bytes.
+export function fullObject(b:Brain,o:Obj):Promise<Obj>{
+ if(b.invalid)return Promise.reject(Error('Snapshot index invalid; refresh required'));
+ if(b.objects.get(o.id)?.revision!==o.revision)return Promise.reject(Error('Object is outside this snapshot'));
+ if(!b.index)return Promise.resolve(o);
+ const existing=b.full.get(o.id);if(existing)return existing;
+ const entry=b.index.get(o.id);if(!entry)return Promise.reject(Error('Missing index entry'));
+ while(b.full.size>=64||b.fullBytes+entry.size>8*1024*1024){
+  const first=b.full.keys().next().value;if(first===undefined)break;
+  b.full.delete(first);b.fullBytes-=b.index.get(first)!.size;
+ }
+ const pending=(async()=>{
+  const bytes=await exactBytes(b.source,'objects/'+o.id+'/object.json');
+  if(b.invalid)throw Error('Snapshot index invalid; refresh required');
+  try{verifyBytes(bytes,entry);const raw=parse(decode(bytes));verifyMetadata(raw,entry);return parseObject(o.id,raw);}
+  catch(err){b.invalid=true;b.full.clear();b.fullBytes=0;b.onInvalid?.();throw err;}
+ })();
+ b.full.set(o.id,pending);b.fullBytes+=entry.size;
+ pending.catch(()=>{if(b.full.get(o.id)===pending){b.full.delete(o.id);b.fullBytes-=entry.size;}});
+ return pending;
+}
+export function search(b:Brain,q:string){if(b.invalid)throw Error('Snapshot index invalid');const words=q.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);return active(b).filter(o=>{const hay=[o.title,o.id,o.type,o.summary??'',...o.tags,...o.aliases].join(' ').normalize('NFKC').toLowerCase();return words.every(w=>hay.includes(w));});}
 export function cmp(a:string,b:string){const x=Array.from(a,s=>s.codePointAt(0)!),y=Array.from(b,s=>s.codePointAt(0)!);for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
-export function collection(b:Brain,o:Obj,overrideSort?:unknown){const q=dict(o.data.query??{}),wanted=q.ids===undefined?null:new Set(ids(q.ids).map(id=>{const a=canonical(b,id);if(!a)throw Error('Missing collection reference');return a.id;}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
+export function collection(b:Brain,o:Obj,overrideSort?:unknown){if(b.invalid)throw Error('Snapshot index invalid');const q=dict(o.data.query??{}),wanted=q.ids===undefined?null:new Set(ids(q.ids).map(id=>{const a=canonical(b,id);if(!a)throw Error('Missing collection reference');return a.id;}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
  const result=[...b.objects.values()].filter(a=>a.id!==o.id&&statuses.includes(a.status)&&(!wanted||wanted.has(a.id))&&(!types||types.includes(a.type))&&tags.every(t=>a.tags.includes(t))&&(q.tags_any===undefined||strings(q.tags_any).some(t=>a.tags.includes(t)))&&!strings(q.tags_none).some(t=>a.tags.includes(t)));
  if(overrideSort!==undefined||q.sort!==undefined){const s=dict(overrideSort??q.sort),field=str(s.field),dir=s.direction==='desc'?-1:1;const value=(a:Obj)=>field==='title'?a.title:['created_at','updated_at'].includes(field)?a.raw[field]:dict(a.raw.temporal??{})[field];
  result.sort((a,c)=>{const x=value(a),y=value(c);if(typeof x!=='string'||typeof y!=='string')return typeof x==='string'?-1:typeof y==='string'?1:cmp(a.id,c.id);const v=field==='title'?cmp(x,y):Date.parse(x)-Date.parse(y);return (Number.isFinite(v)?v*dir:0)||cmp(a.id,c.id);});}else result.sort((a,c)=>cmp(a.id,c.id));return result;}
 export const views=(o:Obj):View[]=>list(o.data.views).map(v=>({...v,kind:str(v.kind)}));
-export async function content(b:Brain,o:Obj,c:Content){if(!o.content.includes(c)||!safePath(c.path))throw Error('Invalid content path');const canonical=await fullObject(b,o);if(!canonical.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Unverified content declaration');return b.source.read('objects/'+o.id+'/'+c.path);}
+export async function content(b:Brain,o:Obj,c:Content){if(!o.content.includes(c)||!safePath(c.path))throw Error('Invalid content path');const canonical=await fullObject(b,o);if(b.invalid)throw Error('Snapshot index invalid');if(!canonical.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Unverified content declaration');const text=await b.source.read('objects/'+o.id+'/'+c.path);if(b.invalid)throw Error('Snapshot index invalid');return text;}
 export function current(b:Brain,o:Obj){const done=new Set<string>(),path=new Set<string>(),todo:{o:Obj;exit:boolean}[]=[{o,exit:false}];while(todo.length){const next=todo.pop()!,a=next.o;if(next.exit){path.delete(a.id);done.add(a.id);continue;}if(done.has(a.id))continue;if(path.has(a.id))return false;path.add(a.id);todo.push({o:a,exit:true});if(a.raw.derivation!==undefined)for(const s of list(dict(a.raw.derivation).sources)){if(!isId(s.object))return false;const n=b.objects.get(s.object);if(!n||n.revision!==s.revision)return false;todo.push({o:n,exit:false});}}return true;}
