@@ -22,7 +22,7 @@ export async function authorizedRepositories(fetch:GitHubFetch,token:string,sign
    const r=await fetch(url,{method:'GET',headers:{Authorization:authorization,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Cache-Control':'no-store'},credentials:'omit',redirect:'error',signal:c.signal});
    if(!r.ok||r.redirected||r.url!==url||!r.body)throw Error('GitHub request denied');
    const reader=r.body.getReader(),parts:Uint8Array[]=[];let n=0;
-   try{while(true){const {done,value}=await reader.read();if(done)break;if(value){n+=value.length;if(n>2*1024*1024)throw Error('Response too large');parts.push(value);}}}finally{c.abort();try{await reader.cancel();}catch{/* closed */}}
+   try{while(true){const {done,value}=await reader.read();if(done)break;if(value){n+=value.length;if(n>2*1024*1024)throw Error('Response too large');parts.push(value);}}if(c.signal.aborted)throw Error('Request canceled or timed out');}finally{c.abort();try{await reader.cancel();}catch{/* closed */}}
    if(signal.aborted)throw Error('Canceled');const bytes=new Uint8Array(n);let at=0;for(const p of parts){bytes.set(p,at);at+=p.length;}const text=decodeUtf8(bytes);if(text===undefined)throw Error('Invalid response');return dict(JSON.parse(text));
   }catch{throw Error('Could not verify authorized GitHub repositories');}finally{clearTimeout(timer);signal.removeEventListener('abort',abort);c.abort();}
  }

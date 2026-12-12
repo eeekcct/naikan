@@ -52,7 +52,7 @@ export async function pollDeviceFlow(fetch:DeviceFetch,clientId:string,code:Devi
   const d=await post(fetch,TOKEN_URL,{client_id:id,device_code:code.deviceCode,grant_type:'urn:ietf:params:oauth:grant-type:device_code'},signal);
   if(clock.now()>=code.expiresAt)break;
   if(d.error==='authorization_pending')continue;
-  if(d.error==='slow_down'){interval+=5000;continue;}
+  if(d.error==='slow_down'){interval=Math.max(interval+5000,typeof d.interval==='number'?seconds(d.interval,900)*1000:0);continue;}
   if(d.error==='access_denied')throw Error('GitHub authorization denied');
   if(d.error==='expired_token')break;
   if(d.error!==undefined)throw Error('GitHub authorization failed; start again');

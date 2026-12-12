@@ -38,3 +38,5 @@ test('refresh rotates both tokens without a client secret',async()=>{
  await expect(refreshDeviceCredentials(m.fetch,id,{...previous,refreshExpiresAt:1000},signal,c.now)).rejects.toThrow('expired');
  await expect(refreshDeviceCredentials(transport([tokens]).fetch,id,previous,signal,c.now)).rejects.toThrow('rotation failed');
 });
+
+test('slow_down honors an increased server interval',async()=>{const m=transport([issued,{error:'slow_down',interval:20},tokens]),c=clock(),signal=new AbortController().signal;const code=await startDeviceFlow(m.fetch,id,signal,c.now);await pollDeviceFlow(m.fetch,id,code,signal,c);expect(c.delays).toEqual([5000,20000]);});
