@@ -14,7 +14,7 @@ concurrency:
 jobs:
   apk:
     # Admit only a reviewed first attempt from the pinned Draft; commit and tree are admitted before candidate code runs.
-    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.sha == vars.NAIKAN_ANDROID_REVIEWED_HEAD && github.event.before == 'ec7b880c195c8f0aaac2862ac49bdf3c7b6783f8d4b6b3b9853bad75a73c5206' }}
+    if: ${{ github.repository == 'eeekcct/naikan' && github.run_attempt == '1' && github.sha == vars.NAIKAN_ANDROID_REVIEWED_HEAD && github.event.before == 'd330d7c4b5862ca6d3111ea021e26243235ef251d58dea2c5260be87fe5b2de8' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -69,19 +69,20 @@ jobs:
             echo 'Frozen dependency install failed (raw diagnostics not published)' >&2; exit 1
           fi
           python3 "$GITHUB_WORKSPACE/.github/android/verify.py" source "$PWD"
-          cp .github/android/test-packaging.cjs app.config.js
+          cp .github/android/release-packaging.cjs app.config.js
           if ! bun --no-env-file x --no-install expo prebuild --platform android --no-install >"$RUNNER_TEMP/naikan-prebuild.log" 2>&1; then
             echo 'Expo Android prebuild failed (raw diagnostics not published)' >&2; exit 1
           fi
           git diff --quiet HEAD -- . ':(exclude)package.json'
-          cmp --silent app.config.js .github/android/test-packaging.cjs
+          cmp --silent app.config.js .github/android/release-packaging.cjs
           python3 "$GITHUB_WORKSPACE/.github/android/verify.py" prebuild-delta "$PWD"
           python3 "$GITHUB_WORKSPACE/.github/android/verify.py" wrapper android
       - name: Provision Android SDK packages
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
-      - name: Assemble once and verify bundled release before validation signing
+      - name: Assemble once and verify the unsigned release
+        id: verify-unsigned-apk
         working-directory: android
         run: |
           unset ENTRY_FILE
@@ -100,57 +101,56 @@ jobs:
           tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
           test -s "$raw"
           test "$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 1
-          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" unsigned "$raw"
+          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-package.XXXXXX")
+          trap 'rm -rf -- "$tmp"' EXIT
+          # Inspect and hash the same private, read-only copy, not the build path.
+          inspected="$tmp/app-release-unsigned.apk"
+          install -m 0400 -- "$raw" "$inspected"
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" unsigned "$inspected"
           if ! java --class-path "$tools/lib/apksigner.jar" \
-            "$GITHUB_WORKSPACE/.github/android/VerifyValidationSigner.java" "$raw" \
+            "$GITHUB_WORKSPACE/.github/android/VerifyValidationSigner.java" "$inspected" \
             >"$RUNNER_TEMP/naikan-unsigned.log" 2>&1; then
             echo 'Could not positively verify unsigned APK' >&2; exit 1
           fi
-          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-package.XXXXXX")
-          trap 'rm -rf -- "$tmp"' EXIT
-          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" package "$PWD/.." "$raw" \
+          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" package "$PWD/.." "$inspected" \
             "$ANDROID_HOME" "$tools" "$tmp"
-      - name: Sign, verify, and seal the smoke APK for its recipient
+          digest=$(sha256sum < "$inspected")
+          printf 'unsigned_sha256=%s\n' "${digest%% *}" >> "$GITHUB_OUTPUT"
+      - name: Seal the verified unsigned Naikan APK for local signing
         working-directory: android
         env:
-          SMOKE_RECIPIENT_PEM: ${{ vars.NAIKAN_ANDROID_SMOKE_RECIPIENT_PEM }}
+          APK_RECIPIENT_PEM: ${{ vars.NAIKAN_ANDROID_SMOKE_RECIPIENT_PEM }}
+          VERIFIED_UNSIGNED_SHA256: ${{ steps.verify-unsigned-apk.outputs.unsigned_sha256 }}
         run: |
+          expected=${VERIFIED_UNSIGNED_SHA256:-}
+          if ! [[ "$expected" =~ ^[0123456789abcdef]{64}$ ]]; then
+            echo 'Missing or invalid verified unsigned APK SHA-256' >&2; exit 1
+          fi
           umask 077
-          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-signing.XXXXXX")
+          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-handoff.XXXXXX")
           trap 'rm -rf -- "$tmp"' EXIT
-          printf '%s\n' "$SMOKE_RECIPIENT_PEM" > "$tmp/recipient.pem"
+          # Check and seal only the private copy so replacing the build path cannot change the CMS input.
+          apk="$tmp/app-release-unsigned.apk"
+          install -m 0400 -- app/build/outputs/apk/release/app-release-unsigned.apk "$apk"
+          digest=$(sha256sum < "$apk")
+          if [[ "${digest%% *}" != "$expected" ]]; then
+            echo 'Verified unsigned APK SHA-256 mismatch' >&2; exit 1
+          fi
+          printf '%s\n' "$APK_RECIPIENT_PEM" > "$tmp/recipient.pem"
           fingerprint=$(openssl x509 -in "$tmp/recipient.pem" -outform DER | sha256sum)
           test "${fingerprint%% *}" = f942dab7f9c4b7ec6e536273216fc3408fa31f10ba26849c5d30f9d5ba27d709
-          tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS"
-          raw=app/build/outputs/apk/release/app-release-unsigned.apk
-          keytool -genkeypair -noprompt -keystore "$tmp/validation.jks" -storetype JKS \
-            -storepass android -keypass android -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 -validity 365 -dname 'CN=Android Native Validation'
-          keytool -exportcert -keystore "$tmp/validation.jks" -storepass android -alias androiddebugkey \
-            -file "$tmp/expected.der"
-          "$tools/apksigner" sign --ks "$tmp/validation.jks" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android --v4-signing-enabled false \
-            --out "$tmp/app-release.apk" "$raw"
-          apk="$tmp/app-release.apk"
-          "$tools/apksigner" verify --min-sdk-version 33 --max-sdk-version 33 --verbose "$apk"
-          java --class-path "$tools/lib/apksigner.jar" \
-            "$GITHUB_WORKSPACE/.github/android/VerifyValidationSigner.java" "$apk" "$tmp/expected.der"
-          python3 "$GITHUB_WORKSPACE/.github/android/verify.py" package "$PWD/.." "$apk" \
-            "$ANDROID_HOME" "$tools" "$tmp"
-          printf 'package=io.github.eeekcct.naikan.smoke\n'
-          printf 'APK SHA-256: '; sha256sum < "$apk"
-          printf 'Signer DER SHA-256: '; sha256sum < "$tmp/expected.der"
           test ! -e "$RUNNER_TEMP/naikan-verified"
-          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$tmp/naikan.apk.cms" \
+          openssl cms -encrypt -binary -aes-256-gcm -in "$apk" -outform DER -out "$tmp/naikan-unsigned.apk.cms" \
             -recip "$tmp/recipient.pem" -keyopt rsa_padding_mode:oaep -keyopt rsa_oaep_md:sha256
-          test -s "$tmp/naikan.apk.cms"
-          printf 'CMS SHA-256: '; sha256sum < "$tmp/naikan.apk.cms"
-          install -D -m 0600 "$tmp/naikan.apk.cms" "$RUNNER_TEMP/naikan-verified/naikan.apk.cms"
+          test -s "$tmp/naikan-unsigned.apk.cms"
+          printf 'Verified unsigned APK SHA-256: %s\n' "$expected"
+          printf 'CMS SHA-256: '; sha256sum < "$tmp/naikan-unsigned.apk.cms"
+          install -D -m 0600 "$tmp/naikan-unsigned.apk.cms" "$RUNNER_TEMP/naikan-verified/naikan-unsigned.apk.cms"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: apk-artifact
         with:
           name: naikan-android-candidate-${{ github.run_id }}
-          path: ${{ runner.temp }}/naikan-verified/naikan.apk.cms
+          path: ${{ runner.temp }}/naikan-verified/naikan-unsigned.apk.cms
           if-no-files-found: error
           retention-days: 1
           overwrite: false

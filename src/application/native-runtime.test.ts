@@ -129,6 +129,33 @@ test('device flow hands off to a durable session before exposing the repository 
   stop();
 });
 
+test('verified logout while the connection screen stays attached allows a fresh connection', async () => {
+  const { app, time, storage } = setup();
+  const detach = app.attach();
+  await settle();
+  const controller = app.controller!;
+  const blur = controller.attach();
+  await controller.start(clientId);
+  time.advance(5000);
+  await until(() => controller.getSnapshot().kind === 'authorized');
+  const writePurge = storage.storage.writePurge;
+  storage.storage.writePurge = async () => { throw new Error('synthetic purge write failure'); };
+  await app.logout();
+  expect(app.getSnapshot().logoutStatus).toBe('incomplete');
+  expect(app.data.repositories).toEqual([]);
+  expect(controller.getSnapshot().canStart).toBe(false);
+  storage.storage.writePurge = writePurge;
+  await app.retry();
+  expect(app.getSnapshot().logoutStatus).toBe('complete');
+  expect(storage.record()).toBeNull();
+  expect(storage.marker()).toBeNull();
+  expect(controller.getSnapshot()).toEqual({kind: 'idle', canStart: true});
+  await controller.start(clientId);
+  expect(controller.getSnapshot().kind).toBe('waiting');
+  blur();
+  detach();
+});
+
 test('restore cannot publish while inactive and foreground failure is not an empty inventory', async () => {
   let admit = true;
   const { app, storage, foreground, calls, reads, listeners } = setup(async url => {

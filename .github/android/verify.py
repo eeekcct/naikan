@@ -12,11 +12,11 @@ import zipfile
 
 REPO = 'eeekcct/naikan'
 REF = 'refs/heads/feat/first-release'
-HEAD = 'ec7b880c195c8f0aaac2862ac49bdf3c7b6783f8d4b6b3b9853bad75a73c5206'
-TREE = '16310a26832ba345912a93fe8d9c86c4edebf26b84eec7968275bd0df79c0d6b'
+HEAD = 'd330d7c4b5862ca6d3111ea021e26243235ef251d58dea2c5260be87fe5b2de8'
+TREE = '04b146a4b228b2d65f88f6044b7cdf3fa89d55e3bd7aa57ce934ea7222c04631'
 LOCK = '44518706095759ef5c68c334fb56de0dd4eb054bcf8d5d4ff00922e06ad353d4'
-PACKAGE = 'io.github.eeekcct.naikan.smoke'
-SCHEME = 'naikansmoke'
+PACKAGE = 'io.github.eeekcct.naikan'
+SCHEME = 'naikan'
 MODULES = ('expo.modules.naikannetwork.NaikanGitHubNetworkModule',
            'expo.modules.naikanstorage.NaikanPrivateStorageModule')
 FIXTURE = re.compile(r'fixture|preflow|launchcheck|expo[.-]dev[.-](?:client|launcher|menu)', re.I)
@@ -53,6 +53,13 @@ def check_event(event, env, actual):
 
 
 CANDIDATE_PATHS = {
+    ".github/android/release-packaging.cjs",
+    ".github/android/test-packaging.cjs",
+    "app.json",
+    "src/application/native-runtime.test.ts",
+    "src/application/native-runtime.ts",
+    "src/connection/controller.ts",
+    "src/connection/screen.tsx",
     '.github/android/verify.py',
     '.github/workflows/android-validation.yml',
 }
@@ -213,7 +220,8 @@ def check_manifest(xml, resource_ids=None, *, expected_permissions=None):
     app = root.find('application')
     if app is None or root.tag != 'manifest' or root.get('package') != PACKAGE:
         raise GateError('manifest identity')
-    need(all(app.get(A+k) == v for k,v in {'allowBackup':'false','usesCleartextTraffic':'false','testOnly':'true'}.items())
+    need(all(app.get(A+k) == v for k,v in {'allowBackup':'false','usesCleartextTraffic':'false'}.items())
+         and app.get(A+'testOnly','false') == 'false'
          and app.get(A+'enabled','true') == 'true' and app.get(A+'debuggable','false') == 'false'
          and app.get(A+'networkSecurityConfig') is None, 'manifest safety flags')
     for attr, name in BACKUP_RULES.items():
@@ -256,12 +264,13 @@ def check_manifest(xml, resource_ids=None, *, expected_permissions=None):
                          all(child.tag in ('action','category','data') for child in f), 'unexpected public intent-filter')
                 if 'android.intent.category.LAUNCHER' in cats:
                     need(main and 'android.intent.action.MAIN' in actions, 'invalid launcher')
-                    launcher.append(name)
+                    launcher.append(el)
                 if 'android.intent.category.BROWSABLE' in cats or 'android.intent.action.VIEW' in actions:
                     items = f.findall('data')
                     need(main and items and all(i.attrib == {A+'scheme':SCHEME} for i in items), 'unexpected public link')
                     schemes.add(SCHEME)
     need(main_filters==2 and len(launcher)==1 and schemes=={SCHEME}, 'missing or duplicated launcher/scheme')
+    return root, launcher[0]
 
 
 def only(paths, gate):
@@ -270,9 +279,9 @@ def only(paths, gate):
     return entries[0]
 
 
-def run_capture(argv):
+def run_capture(argv, *, text=True):
     try:
-        return subprocess.check_output(argv, stderr=subprocess.PIPE, text=True)
+        return subprocess.check_output(argv, stderr=subprocess.PIPE, text=text)
     except subprocess.CalledProcessError as exc:
         raise GateError(f'packaging tool exit={exc.returncode}') from None
 
@@ -299,8 +308,59 @@ def check_app_jni(build, archive, sdk):
          elf_build_id(run_capture([str(readelf),'-n',str(stripped)])), 'app CMake and packaged JNI build IDs differ')
 
 
-def read_packaged_backup_rules(apk, tools, analyzer):
-    table = run_capture([str(tools/'aapt2'), 'dump', 'resources', str(apk)])
+def check_packaged_labels(root, launcher, table, badging):
+    unresolved = 'unresolved or ambiguous APK display label'
+    apps = root.findall('application')
+    need(len(apps) == 1, unresolved)
+    need([el for el in apps[0].findall('activity')
+          if el.get(A+'name') in ('.MainActivity', PACKAGE+'.MainActivity')] == [launcher], unresolved)
+
+    def check(value):
+        need(bool(value), unresolved)
+        if value.startswith(('@', '?')):
+            rid = re.fullmatch(r'@(?:ref/)?(0x[0-9a-f]{8})', value)
+            name = re.fullmatch(r'@(?:'+re.escape(PACKAGE)+r':)?(string/[a-zA-Z0-9_.]+)', value)
+            need(rid or name, unresolved)
+            # aapt2 uses two spaces per package/type/resource/config level.
+            # Require one local string and a single unqualified, plain value;
+            # do not guess on references, locale/config variants or flag rows.
+            packages = re.findall(r'^Package name=([^\n]*)$', table, re.M)
+            need(len(packages) == 1, unresolved)
+            package_id = re.fullmatch(re.escape(PACKAGE)+r' id=([0-9a-f]{2})', packages[0])
+            need(package_id, unresolved)
+            entries = re.findall(r'^ {4}resource (0x[0-9a-f]{8}) (\S+)[^\n]*\n'
+                                 r'((?: {6}[^\n]*\n|\n)*)', table, re.M)
+            matches = [(key, rows) for entry_id, key, rows in entries
+                       if entry_id.startswith('0x'+package_id[1]) and
+                       (entry_id == rid[1] if rid else key == name[1])]
+            need(len(matches) == 1 and matches[0][0].startswith('string/'), unresolved)
+            text = re.fullmatch(r' {6}\(\) (?:\(string\) )?"([^"\r\n]*)"\n'
+                                r'(?: {6}Flag disabled values:\n)?', matches[0][1])
+            need(text, unresolved)
+            value = text[1]
+        need(value == 'Naikan', 'APK display label mismatch')
+
+    check(apps[0].get(A+'label'))
+    # The existing manifest policy rejects launcher aliases and any launcher
+    # filter attributes. Its one admitted activity may override the app label.
+    override = launcher.get(A+'label')
+    if override is not None:
+        check(override)
+    # The XML rendering can look like a reference even for a literal beginning
+    # with '@'. Cross-check AAPT's resolved, typed default labels as well.
+    app_labels = re.findall(r'^application-label[^\n]*$', badging, re.M)
+    launcher_rows = re.findall(r'^launchable-activity:[^\n]*$', badging, re.M)
+    need("application-label:'Naikan'" in app_labels and
+         sum(row.startswith('application-label:') for row in app_labels) == 1 and
+         all(re.fullmatch(r"application-label(?:-[a-zA-Z0-9+_-]+)?:'Naikan'", row)
+             for row in app_labels) and len(launcher_rows) == 1, unresolved)
+    activity_label = 'Naikan' if override is not None else ''
+    need(re.fullmatch(r"launchable-activity: +name='"+re.escape(PACKAGE+'.MainActivity')+
+                      r"' +label='"+activity_label+r"' icon='[^'\r\n]*'", launcher_rows[0]),
+         'APK display label mismatch')
+
+
+def read_packaged_backup_rules(apk, table, analyzer):
     pattern = r'^[ \t]*resource (0x[0-9a-f]{8}) (\S+)[^\n]*\n((?:[ \t]+\([^\n]+\n)+)'
     entries = re.findall(pattern, table, re.M)
     ids, xml = {}, []
@@ -355,8 +415,11 @@ def check_package(root, apk, sdk, tools, temp):
     manifest = only(build.glob('intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml'), 'release merged manifest')
     check_manifest(manifest.read_text())
     analyzer = sdk/'cmdline-tools/latest/bin/apkanalyzer'
-    ids = read_packaged_backup_rules(apk, tools, analyzer)
-    check_manifest(run_capture([str(analyzer),'manifest','print',str(apk)]), ids)
+    table = run_capture([str(tools/'aapt2'), 'dump', 'resources', str(apk)], text=False).decode('utf-8')
+    ids = read_packaged_backup_rules(apk, table, analyzer)
+    manifest_root, launcher = check_manifest(run_capture([str(analyzer),'manifest','print',str(apk)]), ids)
+    badging = run_capture([str(tools/'aapt2'), 'dump', 'badging', str(apk)])
+    check_packaged_labels(manifest_root, launcher, table, badging)
     registration = only((root/'node_modules/expo/android/build/generated/expo').rglob('ExpoModulesPackageList.kt'), 'generated registration')
     body = registration.read_text()
     module_map = re.search(r'val modulesMap:[^\n]+\bmapOf\(\n(.*?)^\s*\)', body, re.S | re.M)
@@ -379,7 +442,7 @@ def check_package(root, apk, sdk, tools, temp):
         check_hbc(bundle)
         check_native_archive(z)
         check_app_jni(build, z, sdk)
-    print('release package verified: manifest, generated registration, arm64 JNI, HBC and product map; DEX class inspection not assessed')
+    print('release package verified: manifest, display labels, generated registration, arm64 JNI, HBC and product map; DEX class inspection not assessed')
 
 
 def check_log(path):

@@ -9,16 +9,10 @@ function withoutReleaseSigning(text) {
 }
 
 // Disposable CI overlay. Leave app.json and the production entry unchanged.
-function testPackaging({ config }) {
-  const result = withAndroidManifest({
-    ...config,
-    name: 'Naikan Smoke',
-    scheme: 'naikansmoke',
-    android: { ...config.android, package: 'io.github.eeekcct.naikan.smoke' },
-  }, (mod) => {
+function releasePackaging({ config }) {
+  const result = withAndroidManifest(config, (mod) => {
     const app = mod.modResults.manifest.application?.[0];
     if (!app?.$) throw new Error('No generated application manifest');
-    app.$['android:testOnly'] = 'true';
     app.$['android:usesCleartextTraffic'] = 'false';
     return mod;
   });
@@ -29,4 +23,4 @@ function testPackaging({ config }) {
   });
 }
 
-module.exports = testPackaging;
+module.exports = releasePackaging;

@@ -53,6 +53,15 @@ export class ConnectionController {
   /** The application calls this when the shared session's start gate changes. */
   syncAvailability = () => this.refresh();
 
+  /** Called only after the session confirms that the scoped local logout completed. */
+  resetAfterLogout = () => {
+    this.attempt++;
+    this.adapter.flow.cancel();
+    this.browser = 'ready';
+    this.result = { kind: 'idle' };
+    this.refresh();
+  };
+
   /** Attach to one visible presentation; cleanup cancels any unfinished device challenge. */
   attach = () => {
     if (this.attachment) throw new Error('ConnectionController already attached');

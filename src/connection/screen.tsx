@@ -52,10 +52,10 @@ export function DeviceFlowPanel({ controller, visible = true, manageAttachment =
     <Intro label="アクセス" title="GitHub への接続" detail="閲覧できるのは、アプリと利用者の両方に許可されたリポジトリだけです。" />
     <Notice title={notice} detail={detail} warning={warning} />
     {waiting && <View style={{ gap: 8 }}>
-      <Copy>ブラウザで {DEVICE_VERIFICATION_URL} を開き、このコードを入力してからアプリに戻ってください。</Copy>
-      <Text selectable={false} accessibilityLabel={`認可コード ${state.userCode.split('').join(' ')}`} style={{ color: colors.ink, fontSize: 28, fontWeight: '700', letterSpacing: 2 }}>{state.userCode}</Text>
+      <Copy>コードを長押ししてコピーできます。ブラウザで GitHub の認可を済ませたら、アプリ切り替えで Naikan に戻ってください。同じ認可を確認します。</Copy>
+      <Text selectable accessibilityLabel={`認可コード ${state.userCode.split('').join(' ')}`} style={{ color: colors.ink, fontSize: 28, fontWeight: '700', letterSpacing: 2 }}>{state.userCode}</Text>
       <Copy tone="soft">有効期限まで {state.remainingSeconds} 秒</Copy>
-      {state.browser === 'failed' && <Notice title="ブラウザを開けませんでした" detail="もう一度開くか、上記のアドレスをブラウザに入力してください。" warning />}
+      {state.browser === 'failed' && <Notice title="ブラウザを開けませんでした" detail={`もう一度開くか、${DEVICE_VERIFICATION_URL} をブラウザに入力してください。`} warning />}
       <Action label="GitHub をブラウザで開く" variant="primary" icon="next" onPress={() => { void controller.openVerification(); }} disabled={state.browser === 'opening'} />
     </View>}
     {(waiting || state.kind === 'starting' || state.kind === 'paused') && <Action label="接続を中止" variant="pill" icon="close" onPress={controller.cancel} />}

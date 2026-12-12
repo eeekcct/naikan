@@ -99,6 +99,7 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
 
   function publish() {
     const before = snapshot.state;
+    const completedLogout = snapshot.logoutStatus !== 'complete' && session.logoutStatus === 'complete';
     const current = state();
     const grant = accountGrant();
     let store = closedStore;
@@ -121,7 +122,8 @@ export function createNativeApplication(ports?: NativeApplicationPorts): NativeA
         reconcile();
       });
     }
-    if ((before === 'disconnected') !== (snapshot.state === 'disconnected')) controller.syncAvailability();
+    if (completedLogout) controller.resetAfterLogout();
+    else if ((before === 'disconnected') !== (snapshot.state === 'disconnected')) controller.syncAvailability();
     for (const listener of listeners) listener();
   }
 

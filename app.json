@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "naikan",
+    "name": "Naikan",
     "slug": "naikan",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -12,6 +12,7 @@
     },
     "android": {
       "package": "io.github.eeekcct.naikan",
+      "versionCode": 1,
       "allowBackup": false,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
