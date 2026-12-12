@@ -9,7 +9,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>();const ref=useRef<AbortController|null>(null);
  async function load(make:(signal:AbortSignal)=>Promise<Source>){
   ref.current?.abort();const c=new AbortController();ref.current=c;setBusy(true);setError(undefined);setLibrary(undefined);
-  try{const source=await make(c.signal),brain=await openBrain(source);if(!c.signal.aborted)setLibrary({source,brain});}
+  try{const source=await make(c.signal),brain=await openBrain(source);if(!c.signal.aborted){if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Refresh the library.');c.abort();}};setLibrary({source,brain});}}
   catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'Unable to open library');}
   finally{if(!c.signal.aborted)setBusy(false);}
  }
