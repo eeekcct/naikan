@@ -1,56 +1,29 @@
-# Welcome to your Expo app 👋
+# Naikan
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `9440597d3390184f3c7bec377559becb1c1ef8b3`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
-## Get started
-
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+## Run
+```sh
+bun install --frozen-lockfile
+bun run web
+bun x tsc --noEmit
+bun run lint
+bun test
 ```
+The web preview is an offline synthetic sample. On native platforms a candidate adapter accepts an explicitly entered public GitHub owner/repository, reads the default-branch snapshot without tokens, and supports ordinary text files when no root manifest exists. Public network transport has not been verified on real devices; private repositories and credentials are deliberately unsupported. The sample is independent of the network.
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+## Candidate coverage
+- Home, search, collection/page navigation, redirects, text/Markdown, bookshelf with edition/chapter selection, table, simple bars, metrics and UTC rollups.
+- Basic timeline and parent-relation display; unsupported views fall back to lists or metadata.
+- Declared attachments are metadata only. The reader validates the subset of the contract it consumes, not full schema conformance.
+- No durable reading progress, private authentication, persistent cache, image renderer or store release in this milestone. See [release plan](docs/brain-first-release.md).
 
-### Other setup steps
+Do not commit real personal data or credentials. Source and distribution approvals are separate.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Navigation design
+The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, saved reading positions and full home section editing remain future work.
 
-## Learn more
+## Indexed snapshots
+The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per shard, 16 MiB aggregate, 10,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the public adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh reuses unchanged index bytes in a bounded in-memory repository/Brain cache; blob reads are coalesced within a session. Two offline synthetic brains demonstrate automatic tab changes. No durable cross-session data cache or private access is enabled. API counts are fixture measurements, not live-device measurements.
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+Review hardening: indexed reads require exact bytes; full metadata cache is limited to 64 entries / 8 MiB of declared bytes, JSON nesting to 64, and directory metadata to 20,000 entries per directory / 50,000 total. Closed public connections reject subsequent reads. These are development limits, not measured production performance.

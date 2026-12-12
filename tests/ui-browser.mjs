@@ -1,0 +1,98 @@
+// Run against a locally served Expo web export: node tests/ui-browser.mjs http://127.0.0.1:8175
+import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, rm, writeFile, mkdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const url = process.argv[2];
+if (!url || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(url)) throw Error('Provide a loopback Expo web URL');
+const evidence = process.env.UI_EVIDENCE;
+const profile = await mkdtemp(join(tmpdir(), 'naikan-chromium-'));
+const chromium = spawn(process.env.CHROMIUM ?? 'chromium', ['--headless', '--no-sandbox', '--disable-dev-shm-usage', '--no-proxy-server', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+try {
+const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const port = await new Promise((resolve, reject) => {
+  chromium.once('error', reject);
+  chromium.once('exit', (code) => reject(Error(`Chromium exited: ${code}`)));
+  chromium.stderr.on('data', chunk => { const match = String(chunk).match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)/); if (match) resolve(match[1]); });
+});
+const [tab] = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+const socket = new WebSocket(tab.webSocketDebuggerUrl);
+await once(socket, 'open');
+let id = 0;
+const pending = new Map();
+const errors = [];
+const external = [];
+socket.onmessage = ({ data }) => {
+  const message = JSON.parse(data);
+  if (message.id) {
+    const { resolve, reject } = pending.get(message.id);
+    pending.delete(message.id);
+    if (message.error) reject(Error(message.error.message)); else resolve(message.result);
+  }
+  if (message.method === 'Runtime.exceptionThrown') errors.push(message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text);
+  if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') errors.push(message.params.args.map(arg => arg.value ?? arg.description).join(' '));
+  if (message.method === 'Fetch.requestPaused') {
+    const { request, requestId } = message.params;
+    const local = request.url.startsWith(`${url}/`);
+    if (!local) external.push(new URL(request.url).origin);
+    void cdp(local ? 'Fetch.continueRequest' : 'Fetch.failRequest', local ? { requestId } : { requestId, errorReason: 'BlockedByClient' }).catch(error => { if (error.message !== 'Invalid InterceptionId.') errors.push(error.message); });
+  }
+};
+const cdp = (method, params = {}) => new Promise((resolve, reject) => { pending.set(++id, { resolve, reject }); socket.send(JSON.stringify({ id, method, params })); });
+const js = async expression => {
+  const result = await cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+  return result.result.value;
+};
+const wait = async (predicate, message = predicate) => {
+  for (let n = 0; n < 100; n++) { if (await js(predicate)) return; await pause(120); }
+  throw Error(`Waited for ${message}: ${await js('document.body.innerText.slice(0, 1200)')}`);
+};
+const text = phrase => wait(`document.body?.innerText.includes(${JSON.stringify(phrase)})`, phrase);
+const click = async name => {
+  const selector = `Array.from(document.querySelectorAll('a,button,[role=button],[role=tab]')).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`;
+  await wait(`!!(${selector})`, name);
+  const { x, y } = await js(`(() => {const e=${selector}; e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
+  await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
+};
+const screenshot = async name => {
+  if (!evidence) return;
+  await mkdir(evidence, { recursive: true });
+  const { data } = await cdp('Page.captureScreenshot', { format: 'png' });
+  await writeFile(join(evidence, `${name}.png`), Buffer.from(data, 'base64'));
+};
+const nav = path => cdp('Page.navigate', { url: url + path });
+const type = async value => {
+  await js(`(() => { const e=document.querySelector('input');e.focus();e.select();})()`);
+  await cdp('Input.insertText', { text: value });
+};
+try {
+  await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable');
+  await cdp('Fetch.enable', { patterns: [{ urlPattern: 'http://*' }, { urlPattern: 'https://*' }, { urlPattern: 'ws://*' }, { urlPattern: 'wss://*' }] });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
+  await nav('/'); await text('Sample library'); await text('Recent updates'); await pause(500);
+  assert.equal(await js('!!document.querySelector("[role=tablist]")'),true);
+  await screenshot('01-home');
+  await type('garden'); await text('Search results'); await text('Knowledge garden');
+  await click('Books'); await text('A sky of paper'); await screenshot('02-books');
+  await click('Activity'); await text('2026-01'); await text('2026-02'); await screenshot('03-activity');
+  await click('More'); await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
+  await click('Metrics'); await text('13 km'); await screenshot('05-metrics');
+  assert.deepEqual(external,[]);
+  assert.deepEqual(errors,[]);
+  console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric; no external requests or console errors.');
+} finally { socket.close(); }
+} finally {
+  if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {
+    const exited = once(chromium, 'exit');
+    chromium.kill();
+    await exited;
+  }
+  await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+}

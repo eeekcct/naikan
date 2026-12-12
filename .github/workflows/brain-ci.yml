@@ -1,0 +1,53 @@
+name: Brain reader CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_OFFLINE: '1'
+      EXPO_NO_DOTENV: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.ref || github.ref }}
+      - name: Verify checked out revision
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: test "$(git rev-parse HEAD)" = "$EXPECTED"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - run: bun --no-env-file install --frozen-lockfile
+      - run: bun --no-env-file x --no-install tsc --noEmit
+      - run: bun --no-env-file run lint
+      - run: bun --no-env-file test
+      - run: bun --no-env-file x --no-install expo export --platform web
+      - name: Browser smoke and synthetic screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM=$(command -v google-chrome || command -v chromium)
+          export UI_EVIDENCE="$RUNNER_TEMP/naikan-screens"
+          python3 -m http.server 8175 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/naikan-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8175/ >/dev/null && break; sleep 1; done
+          node tests/ui-browser.mjs http://127.0.0.1:8175
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ui-screens
+          path: ${{ runner.temp }}/naikan-screens/*.png
+          if-no-files-found: error
+          retention-days: 7
