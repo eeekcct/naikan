@@ -19,7 +19,7 @@ function ids(v:unknown):string[]{const a=arr(v);if(!a.every(isId)||new Set(a).si
 export function safePath(p:string):boolean{return p.length<=512&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&!/[\\:\u0000-\u001f\u007f]/.test(s));}
 export function parse(s:string):Dict{if(s.length>524288||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:{value:unknown;depth:number}[]=[{value:d,depth:0}];let n=0;while(todo.length){const {value:x,depth}=todo.pop()!;if(++n>100000||depth>64)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push({value:y,depth:depth+1});}return d;}
 export function utf8(s:string):Uint8Array{const bytes:number[]=[];for(const c of s){let n=c.codePointAt(0)!;if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<128)bytes.push(n);else if(n<2048)bytes.push(192|(n>>6),128|(n&63));else if(n<65536)bytes.push(224|(n>>12),128|((n>>6)&63),128|(n&63));else bytes.push(240|(n>>18),128|((n>>12)&63),128|((n>>6)&63),128|(n&63));}return new Uint8Array(bytes);}
-export const canonical=(b:Brain,id:string)=>b.objects.get(b.redirects.get(id)??id);
+export const canonical=(b:Pick<Brain,'objects'|'redirects'>,id:string)=>b.objects.get(b.redirects.get(id)??id);
 export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='active');
 const types=new Set(['record','concept','claim','experience','decision','preference','project','work','dataset','asset','collection','page']);
 export async function openBrain(source:Source):Promise<Brain|null>{
@@ -27,16 +27,16 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>f!==TAXONOMY_FEATURE);if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  const members=ids(m.objects);if(members.length>(m.index===undefined?32:10000))throw Error('Object budget exceeded; generate a bounded portable index');
- const b={taxonomy:undefined as unknown as Taxonomy,source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))} as Brain;
- if(m.index!==undefined)b.index=await readIndex(source,m,members);
+ const base:Omit<Brain,'taxonomy'>={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
+ if(m.index!==undefined)base.index=await readIndex(source,m,members);
  for(const id of members){
-  if(b.tombstones.has(id))throw Error('Live/tombstone overlap');
-  const raw=b.index?.get(id)?.metadata??parse(await source.read('objects/'+id+'/object.json'));if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
-  if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');b.redirects.set(id,raw.target);continue;}
-  b.objects.set(id,parseObject(id,raw));
+  if(base.tombstones.has(id))throw Error('Live/tombstone overlap');
+  const raw=base.index?.get(id)?.metadata??parse(await source.read('objects/'+id+'/object.json'));if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
+  if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');base.redirects.set(id,raw.target);continue;}
+  base.objects.set(id,parseObject(id,raw));
  }
- for(const to of b.redirects.values())if(!b.objects.has(to))throw Error('Redirect chain or missing target');
- b.taxonomy=new Taxonomy(b,features.includes(TAXONOMY_FEATURE));
+ for(const to of base.redirects.values())if(!base.objects.has(to))throw Error('Redirect chain or missing target');
+ const b:Brain={...base,taxonomy:new Taxonomy(base,features.includes(TAXONOMY_FEATURE))};
  b.home=[...new Set((m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home)).map(id=>{const o=canonical(b,id);if(!o||!['page','collection'].includes(o.type))throw Error('Invalid home reference');return o.id;}))];
  if(m.entry_points!==undefined){const seen=new Set<string>();b.entryPoints=list(m.entry_points).map(e=>{if(!isId(e.id)||seen.has(e.id)||!isId(e.target)||typeof e.label!=='string'||!e.label.trim()||(e.view!==undefined&&!isId(e.view))||(e.projection!==undefined&&!isId(e.projection))||(e.view!==undefined&&e.projection!==undefined))throw Error('Invalid entry point');seen.add(e.id);const o=canonical(b,e.target);if(!o)throw Error('Missing entry target');if(e.view!==undefined&&(o.type!=='collection'||!views(o).some(v=>v.id===e.view)))throw Error('Missing entry view');if(e.projection!==undefined&&(o.type!=='collection'||!list(o.data.projections).some(v=>v.id===e.projection)))throw Error('Missing entry projection');return {id:e.id,label:e.label,target:e.target,...(typeof e.view==='string'?{view:e.view}:{}),...(typeof e.projection==='string'?{projection:e.projection}:{})};});}
  return b;

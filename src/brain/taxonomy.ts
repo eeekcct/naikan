@@ -17,7 +17,7 @@ export class Taxonomy{
  readonly children=new Map<string,Set<string>>();
  readonly assignments=new Map<string,Set<string>>();
  private direct=new Map<string,Set<string>>();
- constructor(private b:Brain,enabled:boolean){
+ constructor(private b:Pick<Brain,'objects'|'redirects'>,readonly enabled:boolean){
   for(const o of b.objects.values())if(categoryMarker(o.raw)){if(!enabled)throw Error('Taxonomy feature declaration missing');this.categories.set(o.id,o);this.children.set(o.id,new Set());this.direct.set(o.id,new Set());}
   for(const o of b.objects.values()){
    const raw=o.raw,cat=this.categories.has(o.id);

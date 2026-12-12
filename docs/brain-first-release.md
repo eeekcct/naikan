@@ -31,3 +31,5 @@ Review: explicit tab selection is checked by stable test ID and hit testing, inc
 
 ### Taxonomy and compatibility
 Classification is snapshot-local, not a directory tree. Keep existing layouts and use More > Browse categories, category detail with direct/descendant selection, linked categories and optional grouped projections. Legacy sources do not require the taxonomy feature. Indexed source metadata must contain exact classifications/category markers; invalid references or unsupported required capabilities reject semantic reading. Opaque content remains metadata-only, not empty content. Device limits and native acceptance remain unchanged.
+
+Review: verify that a shard contains only the standardized metadata projection, even when its digest is correct. Category groups render four at a time with coverage labels; tab targets can be filtered beyond the first 100. Category aliases remain stable navigation targets. Legacy compact fixtures remain supported. The reference reader is not a full JSON Schema validator or production authorization engine.
