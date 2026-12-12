@@ -11,7 +11,7 @@ Baseline: main 096492a; Brain Protocol 99d6410 (0.1.0-draft). This is a proposed
 | R5 Storage/sync | Atomic authorized snapshot switch, verified unchanged shard/blob reuse, bounded cache and explicit stale/partial status, offline previously acquired content, clear cache; private cache encryption and revocation design before persistence | Memory-only cache; durable pending |
 | R6 Reader contract | Core ID/search/list, entry points, taxonomy, projections, markdown, bookshelf, chapter resume, table/chart/rollup, timeline/tree, safe unsupported/invalid/partial states; compare protocol fixtures | Core implemented; timeline/tree and acceptance incomplete |
 | R7 Media | Declared cover/image and gallery, lazy verified fetch, safe types and bounded decoding, fallback when absent or unsupported; route/map desired when real datasets need it | Pending |
-| R8 UI | Japanese/English, light/dark, rotation, accessibility, touch/scroll, app icon and splash; readable errors | Partial |
+| R8 UI | Japanese/English, light/dark, rotation, accessibility, touch/scroll, app icon and splash; readable errors | Japanese/English candidate; device locale, visual/accessibility checks pending |
 | R9 Release | Security review, physical-device acceptance, stable production signing/update path, versioned APK/checksum/release notes, explicitly approved distribution | Pending |
 
 ## Implementation order

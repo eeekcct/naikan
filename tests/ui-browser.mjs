@@ -102,6 +102,9 @@ try {
   assert.equal(await js('document.documentElement.scrollWidth <= innerWidth+2'),true);
   const bar=await js('(()=>{const r=document.querySelector("[data-testid=brain-tab-bar]").getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}})()');
   assert.ok(bar.top>=0&&bar.bottom<=390+2&&bar.height>=44,'landscape tabs remain on screen');
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await clickTab('more'); await click('日本語'); await text('言語');
+  await clickTab('home'); await text('最近の更新'); await text('Sample library'); await nav('/'); await text('最近の更新'); await screenshot('17-japanese-home'); await clickTab('more'); await click('English'); await clickTab('home'); await text('Recent updates');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric; no external requests or console errors.');

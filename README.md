@@ -52,3 +52,6 @@ The native-only adapter accepts only a GitHub App user access token in memory an
 
 ### Device Flow integration preview
 Set the public GitHub App Client ID in the repository Actions variable `NAIKAN_GITHUB_CLIENT_ID` for Android preview builds (or `EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID` locally). Native More shows Device Flow sign-in, fixed GitHub verification link, authorized private repository list, token pair persistence/rotation and local sign-out. Private snapshots, tab choices and reading positions are session-only; the public registry is unchanged. Real private access requires device acceptance; use a synthetic repository and disposable account for first testing. No GitHub App is registered by this code.
+
+## Language
+Japanese and English app UI with System (runtime locale), Japanese or English preference in More; persisted using native SecureStore or Web localStorage. Canonical Brain titles, text, entry labels and user-defined tab names are unchanged. Unknown diagnostics retain their original English message. Native system-locale detection and layout require device acceptance.
