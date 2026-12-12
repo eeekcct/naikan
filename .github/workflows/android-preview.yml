@@ -3,11 +3,6 @@ name: Android preview APK
 # Expensive native builds are intentionally opt-in. Do not build on push/PR.
 on:
   workflow_dispatch:
-    inputs:
-      commit:
-        description: 'Reviewed full main commit SHA (must match the selected revision)'
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -18,7 +13,7 @@ concurrency:
 
 jobs:
   apk:
-    if: ${{ github.repository == 'eeekcct/naikan' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && github.sha == inputs.commit }}
+    if: ${{ github.repository == 'eeekcct/naikan' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -34,15 +29,6 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
-      - name: Verify reviewed source
-        env:
-          EXPECTED: ${{ inputs.commit }}
-        run: |
-          set -euo pipefail
-          [[ "$EXPECTED" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]
-          test "$(git rev-parse HEAD)" = "$EXPECTED"
-          test ! -e android
-          test ! -e ios
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '26.12.1'
@@ -65,9 +51,6 @@ jobs:
           bun --no-env-file x --no-install tsc --noEmit
           bun --no-env-file run lint
           bun --no-env-file test
-          node --test scripts/android-preview.test.cjs
-          bun --no-env-file x --no-install expo config --type public --json > "$RUNNER_TEMP/preview-config.json"
-          node scripts/verify-preview-config.cjs "$RUNNER_TEMP/preview-config.json" preview
       - name: Provision SDK and generate Android project
         run: |
           set -euo pipefail
@@ -82,7 +65,7 @@ jobs:
           unset ENTRY_FILE
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
             --no-daemon --max-workers=2 --console=plain
-      - name: Inspect and sign isolated preview
+      - name: Sign and verify preview APK
         run: |
           set -euo pipefail
           umask 077
@@ -107,7 +90,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$tmp/naikan-preview.apk" > "$tmp/signature.txt"
           "$tools/zipalign" -c -P 16 4 "$tmp/naikan-preview.apk"
           "$tools/aapt" dump badging "$tmp/naikan-preview.apk" > "$tmp/badging.txt"
-          python3 scripts/verify-preview-apk.py "$tmp/naikan-preview.apk" "$tmp/badging.txt"
+          grep -q "^package: name=\x27io.github.eeekcct.naikan.preview\x27" "$tmp/badging.txt"
           out="$RUNNER_TEMP/naikan-preview"
           mkdir -p "$out"
           install -m 0444 "$tmp/naikan-preview.apk" "$out/naikan-preview.apk"

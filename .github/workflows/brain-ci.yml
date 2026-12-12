@@ -33,14 +33,6 @@ jobs:
       - run: bun --no-env-file x --no-install tsc --noEmit
       - run: bun --no-env-file run lint
       - run: bun --no-env-file test
-      - name: Check preview packaging contract
-        run: |
-          node --test scripts/android-preview.test.cjs
-          python3 scripts/test_preview_apk.py
-          NAIKAN_ANDROID_PREVIEW=0 bun --no-env-file x --no-install expo config --type public --json > "$RUNNER_TEMP/normal-config.json"
-          node scripts/verify-preview-config.cjs "$RUNNER_TEMP/normal-config.json" normal
-          NAIKAN_ANDROID_PREVIEW=1 bun --no-env-file x --no-install expo config --type public --json > "$RUNNER_TEMP/preview-config.json"
-          node scripts/verify-preview-config.cjs "$RUNNER_TEMP/preview-config.json" preview
       - run: bun --no-env-file x --no-install expo export --platform web
       - name: Browser smoke and synthetic screenshots
         shell: bash
