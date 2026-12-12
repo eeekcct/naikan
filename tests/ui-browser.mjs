@@ -53,13 +53,22 @@ const wait = async (predicate, message = predicate) => {
   throw Error(`Waited for ${message}: ${await js('document.body.innerText.slice(0, 1200)')}`);
 };
 const text = phrase => wait(`document.body?.innerText.includes(${JSON.stringify(phrase)})`, phrase);
-const click = async name => {
-  const selector = `([...document.querySelectorAll('[data-testid^="brain-tab-"][role=tab]'),...document.querySelectorAll('[role=tab]'),...document.querySelectorAll('a,button,[role=button]')]).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`;
+const press = async (selector,name) => {
   await wait(`!!(${selector})`, name);
-  const { x, y } = await js(`(() => {const e=${selector}; e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+  const { x, y, hit, selected } = await js(`(() => {const e=${selector}; e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,at=document.elementFromPoint(x,y);return {x,y,hit:!!at&&(at===e||e.contains(at)),selected:e.outerHTML.slice(0,350)}})()`);
+  assert.equal(hit,true,`Control ${name} must be hit-testable: ${selected}`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 };
+const click = name => press(`Array.from(document.querySelectorAll('a,button,[role=button]')).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`,name);
+const tabSelector = id => `[...document.querySelectorAll('[data-testid]')].find(e=>e.getAttribute('data-testid')===${JSON.stringify('brain-tab-'+id)})`;
+const clickTab = async id => {
+  const selector=tabSelector(id);
+  await press(selector,'tab '+id);
+  await wait(`(${selector})?.getAttribute('aria-selected')==='true'`,'selected tab '+id);
+  assert.equal(await js('location.pathname'),'/');
+};
+
 const screenshot = async name => {
   if (!evidence) return;
   await mkdir(evidence, { recursive: true });
@@ -80,17 +89,19 @@ try {
   assert.equal(await js('!!document.querySelector("[role=tablist]")'),true);
   await screenshot('01-home');
   await type('garden'); await text('Search results'); await text('Knowledge garden');
-  await click('Books'); await text('A sky of paper'); await text('The quiet sea'); await screenshot('02-books');
+  await clickTab('entry:reading'); await text('A sky of paper'); await text('The quiet sea'); await screenshot('02-books');
   await click('A sky of paper'); await text('Start reading'); await screenshot('06-work');
   await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader'); await click('Increase text size'); await text('The sky was quiet'); await click('Contents'); await text('Start reading');
-  await nav('/'); await text('Recent updates'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await click('Knowledge'); await text('Storage architecture'); await wait('!!document.querySelector("[data-testid=brain-tab-bar]") && !![...document.querySelectorAll("[data-testid^=brain-tab-]")].find(e=>e.getAttribute("aria-label")==="Knowledge" && e.getAttribute("aria-selected")==="true")','Knowledge tab selected'); await screenshot('08-knowledge');
-  await click('Activity'); await text('2026-01'); await text('2026-06'); await screenshot('03-activity'); await click('2026-01: 24 km'); await text('24 km');
-  await click('More'); await text('Navigation'); await screenshot('09-more'); await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
-  await click('Metrics'); await text('309 km'); await screenshot('05-metrics');
+  await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back from work'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await clickTab('entry:knowledge'); await text('Storage architecture'); await screenshot('08-knowledge');
+  await clickTab('entry:activity'); await text('2026-01'); await text('2026-06'); await screenshot('03-activity'); await click('2026-01: 24 km'); await wait('document.querySelector("[data-testid=metric-value]")?.getAttribute("aria-label")==="24 km"','selected measurement value');
+  await clickTab('more'); await text('Navigation'); await screenshot('09-more'); await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
+  await clickTab('entry:metrics'); await text('309 km'); await screenshot('05-metrics');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-  await click('More'); await click('Open sample library'); await text('Recent updates'); await screenshot('10-dark');
-  await click('Books'); await text('A sky of paper'); await cdp('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile:true}); await pause(300); await screenshot('11-landscape');
+  await clickTab('more'); await click('Open sample library'); await text('Recent updates'); await screenshot('10-dark');
+  await clickTab('entry:reading'); await text('A sky of paper'); await cdp('Emulation.setDeviceMetricsOverride',{width:844,height:390,deviceScaleFactor:1,mobile:true}); await pause(300); await screenshot('11-landscape');
   assert.equal(await js('document.documentElement.scrollWidth <= innerWidth+2'),true);
+  const bar=await js('(()=>{const r=document.querySelector("[data-testid=brain-tab-bar]").getBoundingClientRect();return {top:r.top,bottom:r.bottom,height:r.height}})()');
+  assert.ok(bar.top>=0&&bar.bottom<=390+2&&bar.height>=44,'landscape tabs remain on screen');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric; no external requests or console errors.');

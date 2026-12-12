@@ -5,3 +5,5 @@ test('all zero and empty are distinct',()=>{expect(chartLayout([{label:'a',value
 test('large finite magnitudes never overflow geometry',()=>{const c=chartLayout([{label:'a',value:-1.7e308},{label:'b',value:1.7e308}])!;expect(c.position(-1.7e308)).toBeGreaterThan(c.position(1.7e308));expect(c.ticks.every(t=>Number.isFinite(t.position))).toBe(true);expect(formatNumber(0)).toBe('0');});
 
 test('exact display does not round measurements',()=>{expect(exactNumber(12345.6789)).toBe('12345.6789');expect(new Set(chartLayout([{label:'a',value:0}])!.ticks.map(t=>t.label)).size).toBeGreaterThan(1);});
+
+test('axis uses readable increments and finite extreme ticks',()=>{const a=chartLayout([{label:'a',value:82}])!;expect(a.ticks.map(t=>t.label)).toEqual(['100','75','50','25','0']);const b=chartLayout([{label:'a',value:Number.MAX_VALUE},{label:'b',value:-Number.MAX_VALUE}])!;expect(b.ticks.every(t=>t.label!=='—'&&t.position>=0&&t.position<=1)).toBe(true);});
