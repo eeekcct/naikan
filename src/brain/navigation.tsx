@@ -5,7 +5,7 @@ import {Glyph,SectionTitle,QuietRow} from './design';
 import {router} from 'expo-router';
 import {useLibrary} from './session';
 import {publicAvailable} from './public-source';
-import {active,canonical,search,views,type Brain} from './model';
+import {active,search,views,type Brain} from './model';
 import {Action,Copy,Heading,Objects,ObjectDetail,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
 import {decodeTabs,defaultTabs,resolveTab,scope,ICONS,tabId,type Tab} from './tabs';
 import {readTabs,writeTabs} from './tab-storage';

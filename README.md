@@ -33,3 +33,8 @@ The UI uses a restrained system-aware palette, compact icon-and-text rows, respo
 
 ## Taxonomy support
 Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Unknown required features, invalid category references and incomplete indexes fail closed. The app is read-only; it does not distill or reclassify knowledge.
+
+## Reading progress
+The reader stores the last opened chapter and optional explicit top-level paragraph bookmark for single-primary-text chapters per repository/Brain/work. Resume never silently substitutes another edition or changed chapter; changed revisions require an explicit restart. Earlier text remains available. Native uses existing SecureStore, Web uses localStorage for synthetic samples. No content bodies or credentials are stored by this feature. Automatic scroll-position tracking, native acceptance and private access remain future work.
+
+Review: storage success is distinguished from the current in-session position, and unreadable saved locators can be explicitly cleared. A saved chapter records selection, not proof of reading completion. Android uninstall may remove saved locators; they are not a backup or canonical knowledge.
