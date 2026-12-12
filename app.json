@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "naikan",
+    "name": "Naikan",
     "slug": "naikan",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -11,6 +11,14 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "io.github.eeekcct.naikan",
+      "versionCode": 1,
+      "allowBackup": false,
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -24,7 +32,7 @@
       "favicon": "./assets/images/favicon.png"
     },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "sitemap": false }],
       [
         "expo-splash-screen",
         {
@@ -32,7 +40,8 @@
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

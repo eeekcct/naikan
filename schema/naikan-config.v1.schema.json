@@ -1,0 +1,265 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Naikan v1 repository configuration",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1
+    },
+    "home": {
+      "type": "object",
+      "properties": {
+        "sections": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "sections"
+      ],
+      "additionalProperties": false
+    },
+    "navigation": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "home",
+              "explore",
+              "bookshelf",
+              "search"
+            ]
+          },
+          "maxItems": 100,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "order"
+      ],
+      "additionalProperties": false
+    },
+    "categories": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/category"
+      },
+      "maxItems": 100
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/view"
+      },
+      "maxItems": 100
+    },
+    "search": {
+      "type": "object",
+      "properties": {
+        "include": {
+          "$ref": "#/$defs/patterns"
+        },
+        "exclude": {
+          "$ref": "#/$defs/patterns"
+        },
+        "headings": {
+          "$ref": "#/$defs/patterns"
+        },
+        "metadata": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/metadata"
+          },
+          "maxItems": 100
+        }
+      },
+      "additionalProperties": false
+    },
+    "bookshelf": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/work"
+      },
+      "maxItems": 100
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]{1,64}(?![\\s\\S])"
+    },
+    "label": {
+      "type": "string",
+      "maxLength": 120
+    },
+    "path": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\:\\x00-\\x1f\\x7f-\\x9f?\\[\\]{}()|*]+(?:/(?!\\.{1,2}(?:/|(?![\\s\\S])))[^/\\\\:\\x00-\\x1f\\x7f-\\x9f?\\[\\]{}()|*]+)*(?![\\s\\S])"
+    },
+    "pattern": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^(?!\\.{1,2}(?:/|(?![\\s\\S])))(?:\\*\\*(?=/|(?![\\s\\S]))|(?:[^/\\\\:\\x00-\\x1f\\x7f-\\x9f?\\[\\]{}()|*]|\\*(?!\\*))+)(?:/(?!\\.{1,2}(?:/|(?![\\s\\S])))(?:\\*\\*(?=/|(?![\\s\\S]))|(?:[^/\\\\:\\x00-\\x1f\\x7f-\\x9f?\\[\\]{}()|*]|\\*(?!\\*))+))*(?![\\s\\S])"
+    },
+    "patterns": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/pattern"
+      },
+      "maxItems": 100
+    },
+    "category": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(?!bookshelf(?![\\s\\S]))[a-z0-9-]{1,64}(?![\\s\\S])"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "include": {
+          "$ref": "#/$defs/patterns"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "include"
+      ],
+      "additionalProperties": false
+    },
+    "view": {
+      "type": "object",
+      "properties": {
+        "include": {
+          "$ref": "#/$defs/patterns"
+        },
+        "kind": {
+          "enum": [
+            "markdown",
+            "text",
+            "image",
+            "table"
+          ]
+        }
+      },
+      "required": [
+        "include",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "title": {
+          "$ref": "#/$defs/label"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/label"
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "chapter": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "path"
+      ],
+      "additionalProperties": false
+    },
+    "edition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "chapters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chapter"
+          },
+          "maxItems": 100,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "chapters"
+      ],
+      "additionalProperties": false
+    },
+    "work": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/label"
+        },
+        "shelf": {
+          "enum": [
+            "fiction",
+            "technical"
+          ]
+        },
+        "editions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/edition"
+          },
+          "maxItems": 100,
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "shelf",
+        "editions"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

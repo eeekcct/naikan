@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.naikan.storagefixture"
+    android:versionCode="2" android:versionName="2">
+  <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33" />
+  <application android:label="Naikan storage fixture" android:allowBackup="false" />
+  <instrumentation android:name="expo.modules.naikanstorage.StorageFixtureInstrumentation"
+      android:targetPackage="dev.naikan.storagefixture" />
+</manifest>

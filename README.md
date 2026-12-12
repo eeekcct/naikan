@@ -1,56 +1,37 @@
-# Welcome to your Expo app 👋
+# Naikan
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Naikan is a mobile-first viewer for a knowledge repository. A repository can describe how to browse documents, images, tables, and books through a versioned configuration. See the [first-release proposal](docs/first-release.md).
 
-## Get started
+**Current status:** The Web preview uses fictional fixtures and does not connect to GitHub. On iOS and Android, private GitHub access is intentionally disabled pending a verified native transport and storage path. This is not a release build.
 
-1. Install dependencies
+## Run the preview on Windows
 
-   ```bash
-   npm install
-   ```
+With Bun and Node.js installed, open PowerShell in the cloned repository:
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```powershell
+bun install --frozen-lockfile
+bun run web --localhost
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+Open the localhost address from Expo. The Web preview does not need Android SDK, Xcode, a GitHub App, or any credentials. Try the bookshelf, choose an edition, open the reader and change the text size. Reload the page to check that fixture reading progress is restored.
 
-### Other setup steps
+## Verify locally
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+```sh
+bun x tsc --noEmit
+bun run lint
+bun test
+bun x expo export --platform web --source-maps
+node scripts/check-web-isolation.mjs dist
+bun x expo serve --port 8175
+```
 
-## Learn more
+With the export running, run `node tests/ui-browser.mjs http://127.0.0.1:8175` in a separate terminal. The smoke test needs a local Chromium binary (`CHROMIUM` overrides the default) and Node.js with built-in WebSocket support. The browser export and source maps exclude native authentication and storage modules. Use synthetic fixtures only when generating screenshots or diagnostics.
 
-To learn more about developing your project with Expo, look at the following resources:
+## Private-data release gates
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- Verify redirect refusal, bounded decoded responses and cancellation on native devices. The current runtime refuses to open a private connection rather than using an unverified backend.
+- Verify durable credential and purge storage, device lock, backups and app-switcher privacy on both platforms.
+- Supply the bounded persistent cache and a durable, purge-verified backing store for authorized reading progress. Synthetic runtime tests cover stable position mapping across leases and recreated runtimes; device restart and live authorization revocation remain unverified.
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+See [the application integration notes](src/application/README.md) and [native adapter gates](src/platform/README.md) for the remaining work. No custom backend is required by the proposed architecture.

@@ -1,0 +1,1 @@
+{"expo":{"name":"Store owner fixture","slug":"naikan-store-owner-fixture","version":"0.0.0","platforms":["android"],"android":{"package":"dev.naikan.storeownerfixture","allowBackup":false,"blockedPermissions":["android.permission.INTERNET","android.permission.ACCESS_NETWORK_STATE"]},"updates":{"enabled":false}}}
