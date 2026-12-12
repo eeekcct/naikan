@@ -20,3 +20,6 @@ References:
 - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
 - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens
 - https://docs.expo.dev/versions/v58.0.0/
+
+## Integrated preview
+The Android workflow reads the public Actions variable `NAIKAN_GITHUB_CLIENT_ID`. The native UI is disabled when absent. Token pairs are stored together in one SecureStore value, scoped to the configured Client ID; refresh and logout writes are serialized. Authorized repositories are enumerated via user installation endpoints, limited to private repositories of installations with read-only permissions. The selected repository is rechecked before reading. Private reading/tab preferences are session-only. Logout clears local credentials and closes the private snapshot; revoke the app authorization in GitHub settings to revoke server-side access. A failed local erase is reported. Private content remains memory-only; neither offline private caching nor private source restoration is complete. The preview is not approved for real personal data until physical-device transport and storage testing.

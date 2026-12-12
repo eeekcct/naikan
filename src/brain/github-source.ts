@@ -3,16 +3,16 @@ import { dict,list,str,safePath,type Source } from './model';
 import {repositoryName,checkRepositoryIdentity} from './source-registry';
 export type GitHubRequest={method:'GET';headers:Record<string,string>;credentials:'omit';redirect:'error';signal:AbortSignal};
 export type GitHubFetch=(url:string,options:GitHubRequest)=>Promise<Pick<Response,'ok'|'status'|'redirected'|'url'|'headers'|'body'>>;
-export type GitHubAccess={kind:'public'}|{kind:'private';token:string};
+export type GitHubAccess={kind:'public'}|{kind:'private';token:string;expiresAt?:number;onClose?:()=>void};
 import {appAccessToken} from './device-flow-core';
 const SHA=/^[a-f0-9]{40}$/;
 export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSignal,access:GitHubAccess,expectedIdentity?:string):Promise<Source>{
  const authenticated=access.kind==='private';let token=access.kind==='private'?appAccessToken(access.token):undefined;
  if(signal.aborted)throw Error('Snapshot connection closed');
  const normalized=repositoryName(name),[owner,repository]=normalized.split('/');
- const session=new AbortController();const close=()=>{token=undefined;session.abort();};signal.addEventListener('abort',close,{once:true});
+ const session=new AbortController();const expiresAt=access.kind==='private'?access.expiresAt:undefined,onClose=access.kind==='private'?access.onClose:undefined;let expiry:ReturnType<typeof setTimeout>|undefined;const close=()=>{if(session.signal.aborted)return;token=undefined;if(expiry!==undefined)clearTimeout(expiry);session.abort();onClose?.();};signal.addEventListener('abort',close,{once:true});if(expiresAt!==undefined)expiry=setTimeout(close,Math.max(0,expiresAt-Date.now()));
  const base='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repository);let requests=0;
- function assertOpen(){if(signal.aborted||session.signal.aborted)throw Error('Snapshot connection closed');}
+ function assertOpen(){if(expiresAt!==undefined&&Date.now()>=expiresAt)close();if(signal.aborted||session.signal.aborted)throw Error('Snapshot connection closed');}
  async function getBytes(suffix:string,cap:number,raw=false):Promise<Uint8Array>{
   assertOpen();if(++requests>(authenticated?256:48))throw Error('Request budget reached; reconnect later');
   const controller=new AbortController(),abort=()=>controller.abort();session.signal.addEventListener('abort',abort,{once:true});const timer=setTimeout(abort,15000);if(session.signal.aborted)abort();
@@ -45,6 +45,6 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
  let allPaths:Promise<readonly string[]>|undefined;
  function listPaths(){assertOpen();if(!allPaths){allPaths=(async()=>{const t=dict(await get('/git/trees/'+treeSha+'?recursive=1',2*1024*1024));if(t.truncated!==false)throw Error('Repository tree incomplete');const result:string[]=[];for(const e of list(t.tree)){if(e.type==='blob'&&['100644','100755'].includes(String(e.mode))&&typeof e.path==='string'&&safePath(e.path))result.push(e.path);if(result.length>5000)throw Error('File browser limit exceeded');}return result;})();allPaths.catch(()=>{allPaths=undefined;});}return allPaths.then(paths=>{assertOpen();return paths;});}
  const root=await tree(treeSha);
- return {key:normalized+'@'+sha,identity:'repo-'+meta.id,reuseIndex:!authenticated,label:normalized,paths:[...root.keys()],has:async path=>!!await locate(path),listPaths,readBytes,async read(path){const s=decodeUtf8(await readBytes(path));if(s===undefined)throw Error('Invalid UTF-8');return s;}};
+ return {key:normalized+'@'+sha,identity:'repo-'+meta.id,reuseIndex:!authenticated,...(authenticated?{private:true}:{}),label:normalized,paths:[...root.keys()],has:async path=>!!await locate(path),listPaths,readBytes,async read(path){const s=decodeUtf8(await readBytes(path));if(s===undefined)throw Error('Invalid UTF-8');return s;}};
  }catch(e){close();signal.removeEventListener('abort',close);throw e;}
 }
