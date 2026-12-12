@@ -19,6 +19,6 @@ export function hierarchy(b:Brain,items:Obj[],cap=2000,maxDepth=24){
  }
  for(const id of roots){if(rows.length>=cap){limited=true;break;}walk(id);}
  // Rootless cyclic components remain visible, but are not called roots.
- let detached=0;for(const id of order(selected.keys())){if(seen.has(id))continue;if(rows.length>=cap){limited=true;break;}detached++;walk(id);}
+ let detached=0;for(const id of order(selected.keys())){if(limited)break;if(seen.has(id))continue;if(rows.length>=cap){limited=true;break;}detached++;walk(id);}
  return {rows,roots:roots.length,unique:seen.size,total:selected.size,cycles,detached,limited};
 }
