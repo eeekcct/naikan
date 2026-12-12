@@ -1,0 +1,4 @@
+import {test,expect} from 'bun:test';
+import {parseLanguage,resolveLanguage,translate,messages} from '../src/brain/locale-core';
+test('language selection follows Japanese locale or explicit choice',()=>{expect(resolveLanguage('system','ja-JP')).toBe('ja');expect(resolveLanguage('system','en-US')).toBe('en');expect(resolveLanguage('system','fr-FR')).toBe('en');expect(resolveLanguage('en','ja-JP')).toBe('en');expect(resolveLanguage('ja','en-US')).toBe('ja');expect(parseLanguage('bad')).toBe('system');});
+test('English fallback and translation dictionary own keys',()=>{expect(translate('ja','Search knowledge')).toBe('知識を検索');expect(translate('en','Search knowledge')).toBe('Search knowledge');expect(translate('ja','A sky of paper')).toBe('A sky of paper');expect(translate('ja','toString')).toBe('toString');expect(Object.values(messages).every(v=>v.length>0)).toBe(true);});
