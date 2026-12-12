@@ -241,7 +241,26 @@ export const messages:Readonly<Record<string,string>>={
   "chart": "グラフ",
   "document": "文書",
   " values": " 件の値",
-  "missing": "欠損"
+  "missing": "欠損",
+  "Image: ": "画像：",
+  "Image": "画像",
+  " non-null rows": " 行が有効",
+  " rows without time": " 行は日時なし",
+  " by ": " / ",
+  "edition": "版",
+  "editions": "版",
+  "chapters": "章",
+  "sum": "合計",
+  "mean": "平均",
+  "avg": "平均",
+  "average": "平均",
+  "min": "最小",
+  "max": "最大",
+  "count": "件数",
+  "day": "日",
+  "week": "週",
+  "month": "月",
+  "year": "年"
 };
 export function resolveLanguage(preference:LanguagePreference,locale:string):Language{return preference==='system'?(/^ja(?:[-_]|$)/i.test(locale)?'ja':'en'):preference;}
 export function parseLanguage(value:unknown):LanguagePreference{return value==='ja'||value==='en'?value:'system';}

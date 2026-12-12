@@ -1,10 +1,10 @@
+import {appAccessToken} from './device-flow-core';
 import { decodeUtf8 } from '../core/config-input';
 import { dict,list,str,safePath,type Source } from './model';
 import {repositoryName,checkRepositoryIdentity} from './source-registry';
 export type GitHubRequest={method:'GET';headers:Record<string,string>;credentials:'omit';redirect:'error';signal:AbortSignal};
 export type GitHubFetch=(url:string,options:GitHubRequest)=>Promise<Pick<Response,'ok'|'status'|'redirected'|'url'|'headers'|'body'>>;
 export type GitHubAccess={kind:'public'}|{kind:'private';token:string;expiresAt?:number;onClose?:()=>void};
-import {appAccessToken} from './device-flow-core';
 const SHA=/^[a-f0-9]{40}$/;
 export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSignal,access:GitHubAccess,expectedIdentity?:string):Promise<Source>{
  const authenticated=access.kind==='private';let token=access.kind==='private'?appAccessToken(access.token):undefined;
