@@ -28,3 +28,6 @@ Keep layout, icons, chart rendering and appearance in the app. The synthetic sho
 Reading mode uses a narrow text column, compact chapter controls and suppresses work-level metadata while reading. An identical leading H1 is suppressed only in presentation, without altering stored content. Collections use denser navigation rows. Browser checks distinguish tab controls from similarly named objects.
 
 Review: explicit tab selection is checked by stable test ID and hit testing, including return from a work and landscape geometry. Charts distinguish null from zero, keep a finite axis for extreme values and use readable tick increments. Shelf columns adapt to actual available layout width.
+
+### Taxonomy and compatibility
+Classification is snapshot-local, not a directory tree. Keep existing layouts and use More > Browse categories, category detail with direct/descendant selection, linked categories and optional grouped projections. Legacy sources do not require the taxonomy feature. Indexed source metadata must contain exact classifications/category markers; invalid references or unsupported required capabilities reject semantic reading. Opaque content remains metadata-only, not empty content. Device limits and native acceptance remain unchanged.
