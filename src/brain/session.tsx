@@ -1,5 +1,5 @@
 import { createContext,useContext,useEffect,useRef,useState,type ReactNode } from 'react';
-import { demoSource,engineeringSource } from './fixture';
+import { showcaseSource } from './showcase';
 import { openBrain,type Brain,type Source } from './model';
 import { publicSource } from './public-source';
 type Library={source:Source;brain:Brain|null};
@@ -13,7 +13,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'Unable to open library');}
   finally{if(!c.signal.aborted)setBusy(false);}
  }
- useEffect(()=>{let live=true;const c=new AbortController();ref.current=c;Promise.resolve().then(()=>demoSource()).then(async source=>({source,brain:await openBrain(source)})).then(value=>{if(live&&!c.signal.aborted){if(value.brain)value.brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Refresh the library.');c.abort();}};setLibrary(value);}},()=>{if(live&&!c.signal.aborted)setError('Sample library unavailable');}).finally(()=>{if(live&&!c.signal.aborted)setBusy(false);});return()=>{live=false;ref.current?.abort();};},[]);
- return <Context.Provider value={{library,busy,error,connect:name=>{void load(s=>publicSource(name,s));},demo:()=>{void load(async()=>demoSource());},engineering:()=>{void load(async()=>engineeringSource());},cancel:()=>{ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
+ useEffect(()=>{let live=true;const c=new AbortController();ref.current=c;Promise.resolve().then(()=>showcaseSource()).then(async source=>({source,brain:await openBrain(source)})).then(value=>{if(live&&!c.signal.aborted){if(value.brain)value.brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Refresh the library.');c.abort();}};setLibrary(value);}},()=>{if(live&&!c.signal.aborted)setError('Sample library unavailable');}).finally(()=>{if(live&&!c.signal.aborted)setBusy(false);});return()=>{live=false;ref.current?.abort();};},[]);
+ return <Context.Provider value={{library,busy,error,connect:name=>{void load(s=>publicSource(name,s));},demo:()=>{void load(async()=>showcaseSource());},engineering:()=>{void load(async()=>showcaseSource(true));},cancel:()=>{ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
