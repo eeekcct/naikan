@@ -1,9 +1,10 @@
 import {expect,test} from 'bun:test';
-import {githubSource,fineGrainedToken,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
+import {githubSource,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
+import {appAccessToken} from '../src/brain/device-flow-core';
 import {clearIndexCache} from '../src/brain/index-cache';
 import {fixture,fixtureSource,indexedFiles} from '../src/brain/fixture';
 import {openBrain,utf8} from '../src/brain/model';
-const fake='github_pat_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='c'.repeat(40);
+const fake='ghu_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='c'.repeat(40);
 function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:string;redirected?:boolean;body?:string}|undefined){
  const calls:{url:string;request:GitHubRequest}[]=[];
  const fetch:GitHubFetch=async(url,request)=>{
@@ -27,7 +28,7 @@ test('public candidate sends no authorization and refuses private metadata',asyn
  const p=mock();await expect(githubSource(p.fetch,'test/brain',new AbortController().signal,{kind:'public'})).rejects.toThrow('visibility');expect(p.calls.length).toBe(1);
 });
 test('reject classic token, repository ID mismatch, visibility mismatch and redirects',async()=>{
- for(const token of ['ghp_fake','github_pat_','github_pat_'+'A'.repeat(513),fake+'\n'])expect(()=>fineGrainedToken(token)).toThrow();
+ for(const token of ['ghp_fake','github_pat_'+'A'.repeat(40),'ghu_','ghu_'+'A'.repeat(513),fake+'\n'])expect(()=>appAccessToken(token)).toThrow();
  const id=mock();await expect(githubSource(id.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake},'repo-43')).rejects.toThrow('identity changed');expect(id.calls.length).toBe(1);
  const p=mock(false);await expect(githubSource(p.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('visibility');
  for(const over of [{redirected:true},{url:'https://other.invalid/'}]){const m=mock(true,()=>over);await expect(githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('Unexpected GitHub response URL');expect(m.calls.length).toBe(1);}

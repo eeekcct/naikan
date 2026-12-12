@@ -4,13 +4,13 @@ import {repositoryName,checkRepositoryIdentity} from './source-registry';
 export type GitHubRequest={method:'GET';headers:Record<string,string>;credentials:'omit';redirect:'error';signal:AbortSignal};
 export type GitHubFetch=(url:string,options:GitHubRequest)=>Promise<Pick<Response,'ok'|'status'|'redirected'|'url'|'headers'|'body'>>;
 export type GitHubAccess={kind:'public'}|{kind:'private';token:string};
-export function fineGrainedToken(value:string){if(value.length>512||!/^github_pat_[A-Za-z0-9_]{20,}$/.test(value))throw Error('Enter a fine-grained GitHub personal access token');return value;}
+import {appAccessToken} from './device-flow-core';
 const SHA=/^[a-f0-9]{40}$/;
 export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSignal,access:GitHubAccess,expectedIdentity?:string):Promise<Source>{
- const authenticated=access.kind==='private';let token=access.kind==='private'?fineGrainedToken(access.token):undefined;
+ const authenticated=access.kind==='private';let token=access.kind==='private'?appAccessToken(access.token):undefined;
  if(signal.aborted)throw Error('Snapshot connection closed');
- const session=new AbortController();const close=()=>{token=undefined;session.abort();};signal.addEventListener('abort',close,{once:true});
  const normalized=repositoryName(name),[owner,repository]=normalized.split('/');
+ const session=new AbortController();const close=()=>{token=undefined;session.abort();};signal.addEventListener('abort',close,{once:true});
  const base='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repository);let requests=0;
  function assertOpen(){if(signal.aborted||session.signal.aborted)throw Error('Snapshot connection closed');}
  async function getBytes(suffix:string,cap:number,raw=false):Promise<Uint8Array>{

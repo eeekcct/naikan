@@ -1,16 +1,22 @@
-# Private GitHub source (candidate, not enabled)
+# Private GitHub source — GitHub App Device Flow
 
-The first implementation step is an isolated snapshot adapter; public repositories use the same GET-only reader. No application screen calls privateSource and no real credential should be entered into the current preview. Tests use synthetic tokens and mock network responses. No production OAuth application or external service is required for this candidate.
+Adopt GitHub App Device Flow, not PAT input. The isolated native adapter accepts only GitHub App user access tokens (ghu_). No client secret, app private key, backend, or real credentials are required for mock tests. No authentication screen is enabled yet.
 
-## Proposed initial authentication
-Use a fine-grained personal access token scoped by the user in GitHub to the one selected repository, Contents: read, Metadata: read, and an expiration date. The token prefix check is only a format check; the app cannot certify the actual token permissions. Do not accept classic PATs or app client secrets. GitHub instructions: https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens and https://docs.github.com/en/rest/authentication/permissions-required-for-fine-grained-personal-access-tokens.
+## Register the GitHub App
+In GitHub settings create an App with Device Flow enabled, webhook disabled, Contents read-only and Metadata read-only, no additional permissions, expiring user access tokens enabled. Install only on explicitly approved repositories. The public Client ID is configuration, not a secret. The App has not been registered by this PR. The app's permissions and the user's access jointly determine access. Selecting a repository in Naikan is not a replacement for restricted installation permissions.
 
-The candidate constructs only fixed HTTPS GitHub API repository URLs and GET requests. It requests redirect refusal and omitted ambient credentials, checks response URL/visibility/repository identity, bounds streamed bytes and requests, pins commit and tree, and closes the authenticated connection on authentication/authorization or missing-resource responses. The token remains in session memory only, never in connection preferences, logs, cache keys or disk. Aborting closes future reads and drops reader-local maps. Private shards do not enter the reusable public index cache. This is code-level behavior, not proof of platform enforcement or forensic erasure.
+## Authorization implementation
+POST to github.com/login/device/code with client_id and offline_access. Display only user_code and the fixed https://github.com/login/device URL; keep device_code in memory. Poll github.com/login/oauth/access_token with the device grant, respecting interval, slow_down (+5 seconds), expiry, denial and cancellation. No arbitrary verification URL or server-provided error text is rendered. Require expiring bearer user tokens and refresh tokens (ghu_/ghr_); refresh using client_id and refresh_token, without a client_secret. Both tokens rotate. Never reuse an old pair after successful rotation. Response size is capped; no credentials in query strings, logs or registry.
 
-## Before exposing authenticated access
-- Verify actual SDK 58 native transport on Android using a controlled synthetic repository and disposable test token. Check redirects (including cross-host), cookies, HTTP cache behavior, request cancellation and timeout, response URL and authorization error behavior. Do not send a real token to a test redirect target.
-- Design secure credential lifecycle using SecureStore, per-repository identity and explicitly separate public/private registrations. Test store failures, expiration, revocation, logout, app restart, source switching, and partial state recovery. Revalidation before opening any private snapshot is mandatory; revocation cannot guarantee removal of already displayed data without a lifecycle policy.
-- Ensure existing reading/tab settings do not store private titles or identifiers outside the approved boundary; define erasure semantics before connecting a real private repository.
-- Private content persistence remains disabled until encrypted cache and authorization/eviction behavior are separately reviewed and tested. Do not enable real private sources merely because mocked transport tests pass.
+Repository reads remain GET-only, use fixed API host and repository identity, bounded streaming and pinned commit/tree. Private indexes never enter shared cache. Abort and authorization failure close reads. Native redirect refusal and HTTP cache behavior remain unverified.
 
-Expo SDK reference: https://docs.expo.dev/versions/v58.0.0/sdk/expo/ and https://docs.expo.dev/versions/v58.0.0/sdk/securestore/.
+## Remaining integration
+- Configure the public Client ID after registration; no arbitrary client ID or token input in production UI. Show the app identity and authorization code only for a user-initiated login, open only the fixed GitHub verification page, allow cancellation.
+- Discover authorized installations/repositories via GitHub App user token endpoints, then select a repository. Check access again before opening a private snapshot.
+- Store the rotated pair atomically in SecureStore; serialize refreshes and logout, reject expired or revoked credentials, handle failed persistence by reauthorization. Do not enable durable private cache until its protection and deletion policy is verified.
+- Test actual SDK 58 native transport on Android using synthetic repositories and disposable credentials, including redirect/cookie/cache behavior, cancellation, app background/resume, rate limits, revocation and secure storage. No real private Brain until acceptance.
+
+References:
+- https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
+- https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens
+- https://docs.expo.dev/versions/v58.0.0/
