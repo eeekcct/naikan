@@ -1,10 +1,12 @@
-import {expect,test} from 'bun:test';
+import {expect,test,beforeEach} from 'bun:test';
+import {publicBlobCache,gitBlobId} from '../src/brain/blob-cache';
+beforeEach(()=>publicBlobCache.clear());
 import {githubSource,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
 import {appAccessToken} from '../src/brain/device-flow-core';
 import {clearIndexCache} from '../src/brain/index-cache';
 import {fixture,fixtureSource,indexedFiles} from '../src/brain/fixture';
 import {openBrain,utf8} from '../src/brain/model';
-const fake='ghu_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='c'.repeat(40);
+const fake='ghu_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0';
 function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:string;redirected?:boolean;body?:string}|undefined){
  const calls:{url:string;request:GitHubRequest}[]=[];
  const fetch:GitHubFetch=async(url,request)=>{
@@ -51,3 +53,6 @@ test('byte caps and malformed metadata fail without leaking response',async()=>{
  const oversized=mock(true,()=>({body:'x'.repeat(256*1024+1)}));await expect(githubSource(oversized.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('Response limit exceeded');
  expect(utf8(fake).length).toBeLessThan(512);
 });
+
+test('public refresh reuses verified unchanged blobs only after repository metadata and tree resolution',async()=>{const first=mock(false),second=mock(false);const a=await githubSource(first.fetch,'test/brain',new AbortController().signal,{kind:'public'});expect(await a.read('README.md')).toBe('hello');const b=await githubSource(second.fetch,'test/brain',new AbortController().signal,{kind:'public'});expect(await b.read('README.md')).toBe('hello');expect(second.calls.map(c=>c.url)).toEqual([base,base+'/commits?per_page=1',base+'/git/trees/'+tree]);const p=mock(true);const privateReader=await githubSource(p.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake});expect(await privateReader.read('README.md')).toBe('hello');expect(p.calls.length).toBe(4);});
+test('same-size altered bytes fail the Git object identity check',async()=>{const m=mock(false,s=>s.startsWith('/git/blobs/')?{body:'HELLO'}:undefined);const a=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'public'});await expect(a.read('README.md')).rejects.toThrow('Git blob integrity mismatch');expect(gitBlobId(utf8('hello'))).toBe(blob);});

@@ -4,6 +4,7 @@ import {openBrain,type Brain,type Source} from './model';
 import {publicAvailable,publicSource} from './public-source';
 import {AccountSession,accountEnabled,type AccountView} from './account-session';
 import {privateSource} from './private-source';
+import {publicBlobCache} from './blob-cache';
 import {clearIndexCache} from './index-cache';
 import {emptyRegistry,decodeRegistry,encodeRegistry,repositoryName,registerRepository,removeRepository,checkRepositoryIdentity,MAX_SOURCES,type Registry,type Selection} from './source-registry';
 import {readSources,writeSources} from './source-storage';
@@ -69,10 +70,10 @@ export function LibraryProvider({children}:{children:ReactNode}){
   const next=removeRepository(current,identity);
   // Close the current source before removing its registration. Clear memory
   // shard reuse, not reading positions or tabs (they remain local preferences).
-  if(current.selected.kind==='public'&&current.selected.identity===identity){ref.current?.abort();setLibrary(undefined);clearIndexCache();save(next);void load({kind:'sample'},undefined,false);}
-  else{clearIndexCache();save(next);void load(next.selected,undefined,false);}
+  if(current.selected.kind==='public'&&current.selected.identity===identity){ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(next);void load({kind:'sample'},undefined,false);}
+  else{clearIndexCache();publicBlobCache.clear();save(next);void load(next.selected,undefined,false);}
  }
- function resetSources(){if(!readyRef.current)return;ref.current?.abort();setLibrary(undefined);clearIndexCache();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
- return <Context.Provider value={{account,accountEnabled,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError('Private connection closed. Select a repository after verifying GitHub access.');}void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();setLibrary(undefined);clearIndexCache();void accountRef.current?.logout();void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
+ function resetSources(){if(!readyRef.current)return;ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
+ return <Context.Provider value={{account,accountEnabled,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError('Private connection closed. Select a repository after verifying GitHub access.');}void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.logout();void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
