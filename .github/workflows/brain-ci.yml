@@ -34,3 +34,20 @@ jobs:
       - run: bun --no-env-file run lint
       - run: bun --no-env-file test
       - run: bun --no-env-file x --no-install expo export --platform web
+      - name: Browser smoke and synthetic screenshots
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHROMIUM=$(command -v google-chrome || command -v chromium)
+          export UI_EVIDENCE="$RUNNER_TEMP/naikan-screens"
+          python3 -m http.server 8175 --bind 127.0.0.1 --directory dist > "$RUNNER_TEMP/naikan-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8175/ >/dev/null && break; sleep 1; done
+          node tests/ui-browser.mjs http://127.0.0.1:8175
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-ui-screens
+          path: ${{ runner.temp }}/naikan-screens/*.png
+          if-no-files-found: error
+          retention-days: 7
