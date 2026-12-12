@@ -1,98 +1,13 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
-    return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
-    );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
-}
-
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
-});
+import { useState } from 'react';
+import { TextInput,View } from 'react-native';
+import { router } from 'expo-router';
+import { useLibrary } from '../brain/session';
+import { publicAvailable } from '../brain/public-source';
+import { canonical,search,type Obj } from '../brain/model';
+import { Action,Card,Copy,Heading,Objects,Screen,useColors } from '../brain/ui';
+export default function Home(){const c=useColors(),s=useLibrary(),[q,setQ]=useState(''),[repo,setRepo]=useState('');const b=s.library?.brain;const home=b?b.home.map(id=>canonical(b,id)).filter((o):o is Obj=>!!o&&o.status==='active'):[];
+ return <Screen><TextInput accessibilityLabel="Search knowledge" placeholder="Search knowledge" placeholderTextColor={c.muted} value={q} onChangeText={setQ} style={{backgroundColor:c.surface,color:c.fg,borderColor:c.line,borderWidth:1,borderRadius:12,padding:14,fontSize:17}}/>
+ {s.busy?<><Copy muted>Loading library…</Copy><Action label="Cancel" onPress={s.cancel}/></>:null}{s.error?<Card><Copy>{s.error}</Copy></Card>:null}
+ {s.library?<><Heading>{b?.title??s.library.source.label}</Heading><Copy muted size={13}>{s.library.source.key==='demo'?'Synthetic sample · no network':s.library.source.label+' · public, read-only snapshot'}</Copy>{b?<>{q?<Objects items={search(b,q)}/>:<><Card><Heading>Library</Heading><Objects items={home}/></Card><Card><Heading>Knowledge</Heading><Objects items={search(b,'').filter(o=>!home.some(h=>h.id===o.id))}/></Card></>}</>:<Copy muted>No brain.json — browse ordinary text files.</Copy>}<Action label="Browse files" onPress={()=>router.push('/explore')}/></>:null}
+ <Card><Heading>Library source</Heading><Action label="Open sample library" onPress={s.demo}/>{publicAvailable?<><Copy muted>Public GitHub repositories only. No tokens or private data.</Copy><TextInput autoCapitalize="none" autoCorrect={false} accessibilityLabel="GitHub owner and repository" placeholder="owner/repository" placeholderTextColor={c.muted} value={repo} onChangeText={setRepo} style={{color:c.fg,borderWidth:1,borderColor:c.line,padding:12,borderRadius:8}}/><Action label="Open public repository" onPress={()=>s.connect(repo)}/></>:<Copy muted>The web preview is offline and uses sample data only.</Copy>}</Card>
+ </Screen>;}

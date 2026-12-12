@@ -1,0 +1,15 @@
+# First release: clean Brain Protocol reader
+
+This is a new implementation track, not a merge of the previous experimental app. Use the portable protocol for content, and keep repository access, view resolution and presentation separate. Existing configuration-specific UI is not the contract. Only the proven pure document parsing code and dependency lock are reused.
+
+## Scope and milestones
+1. Offline synthetic sample: manifest, stable IDs, redirects, search, collections, pages, documents, books, typed CSV, metrics, UTC rollups, timeline and relationship tree fallback. Native public repository snapshot reader with no credentials; web remains offline.
+2. Validate the sample and public adapter on an Android device, including rotation, scrolling, large or invalid input, cancellation and limits. Add image/gallery, true hierarchical tree and durable edition/chapter reading position.
+3. Add private repository authentication as an isolated adapter. Before enabling it, verify the native transport, token lifecycle, selected-only access, storage, revocation and logout/erasure. No personal repositories are used in tests. Reuse only independently verified components.
+4. Verify iOS separately and choose a signed distribution path only after explicit approval. Do not call a successful build a production release.
+
+## Boundaries
+Initial public adapter limits: 32 objects, 5,000 regular files, 48 requests per source, 512 KiB per content body and 2 MiB tree response. Exceeding a limit is explicit, not an empty library. Limits are candidate constraints; improve lazy metadata fetching before larger libraries. The native implementation requests redirect refusal, omitted credentials and bounded streamed responses; these are code-level controls, not verified native behavior. No secrets are accepted and no persistent cache is used. Web does not connect to GitHub. Text, code and CSV are rendered as data, never executed; media is metadata-only. Unrecognized views use safe fallbacks. Stored data is never modified.
+
+## Acceptance
+Typecheck, lint, unit tests and web export; then device install/launch, public synthetic-repo browsing, exact snapshot and error handling, secure private adapter checks, reading resume, accessibility and distribution gates. CI is not evidence of device or private-data readiness.

@@ -1,18 +1,5 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
-
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
-
-SplashScreen.preventAutoHideAsync();
-
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
-  return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
-  );
-}
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { LibraryProvider } from '../brain/session';
+import { useColors } from '../brain/ui';
+export default function Layout(){const c=useColors();return <LibraryProvider><StatusBar style="auto"/><Stack screenOptions={{headerStyle:{backgroundColor:c.bg},headerTintColor:c.fg,contentStyle:{backgroundColor:c.bg}}}><Stack.Screen name="index" options={{title:'Naikan'}}/><Stack.Screen name="explore" options={{title:'Files'}}/><Stack.Screen name="object/[id]" options={{title:'Knowledge'}}/><Stack.Screen name="file" options={{title:'File'}}/></Stack></LibraryProvider>;}

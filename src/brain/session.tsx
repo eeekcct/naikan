@@ -1,0 +1,19 @@
+import { createContext,useContext,useEffect,useRef,useState,type ReactNode } from 'react';
+import { demoSource } from './fixture';
+import { openBrain,type Brain,type Source } from './model';
+import { publicSource } from './public-source';
+type Library={source:Source;brain:Brain|null};
+type State={library?:Library;busy:boolean;error?:string;connect(name:string):void;demo():void;cancel():void};
+const Context=createContext<State|null>(null);
+export function LibraryProvider({children}:{children:ReactNode}){
+ const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>();const ref=useRef<AbortController|null>(null);
+ async function load(make:(signal:AbortSignal)=>Promise<Source>){
+  ref.current?.abort();const c=new AbortController();ref.current=c;setBusy(true);setError(undefined);setLibrary(undefined);
+  try{const source=await make(c.signal),brain=await openBrain(source);if(!c.signal.aborted)setLibrary({source,brain});}
+  catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'Unable to open library');}
+  finally{if(!c.signal.aborted)setBusy(false);}
+ }
+ useEffect(()=>{void load(async()=>demoSource());return()=>ref.current?.abort();},[]);
+ return <Context.Provider value={{library,busy,error,connect:name=>{void load(s=>publicSource(name,s));},demo:()=>{void load(async()=>demoSource());},cancel:()=>{ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
+}
+export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
