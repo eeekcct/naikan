@@ -3,7 +3,7 @@ import {sha256} from './hash';
 import type {DocumentModel,ParagraphAnchor} from '../core/reader-content';
 export type Position={version:1;edition:string;chapter:string;object:string;revision:number;anchor?:ParagraphAnchor&{path:string;heading?:string}};
 export function readingKey(b:Brain,o:Obj):string|null{
- if(!b.source.identity)return null;
+ if(!b.source.identity||b.source.private)return null;
  return 'naikan.reading.'+sha256(utf8(JSON.stringify([b.source.identity,b.id,o.id])));
 }
 export function decodePosition(raw:string|null):Position|null{

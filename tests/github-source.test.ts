@@ -1,0 +1,53 @@
+import {expect,test} from 'bun:test';
+import {githubSource,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
+import {appAccessToken} from '../src/brain/device-flow-core';
+import {clearIndexCache} from '../src/brain/index-cache';
+import {fixture,fixtureSource,indexedFiles} from '../src/brain/fixture';
+import {openBrain,utf8} from '../src/brain/model';
+const fake='ghu_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='c'.repeat(40);
+function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:string;redirected?:boolean;body?:string}|undefined){
+ const calls:{url:string;request:GitHubRequest}[]=[];
+ const fetch:GitHubFetch=async(url,request)=>{
+  calls.push({url,request});const suffix=url.slice(base.length);
+  const json=suffix===''?{id:42,private:privateRepo,full_name:'Test/Brain'}:suffix==='/commits?per_page=1'?[{sha:commit,commit:{tree:{sha:tree}}}]:suffix==='/git/trees/'+tree?{truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5}]}:undefined;
+  const defaults=json===undefined?'hello':JSON.stringify(json),over=change?.(suffix),response=new Response(over?.body??defaults,{status:over?.status??200});
+  return {ok:response.ok,status:response.status,headers:response.headers,body:response.body,redirected:over?.redirected??false,url:over?.url??url};
+ };
+ return {fetch,calls};
+}
+test('authenticated candidate reads only selected repository at pinned snapshot and closes on abort',async()=>{
+ const m=mock(),c=new AbortController();const source=await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake},'repo-42');
+ expect(source.identity).toBe('repo-42');expect(source.reuseIndex).toBe(false);expect(source.key).toBe('test/brain@'+commit);expect(await source.read('README.md')).toBe('hello');
+ expect(m.calls.map(c=>c.url)).toEqual([base,base+'/commits?per_page=1',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
+ for(const {request} of m.calls){expect(request.method).toBe('GET');expect(request.redirect).toBe('error');expect(request.credentials).toBe('omit');expect(request.headers.Authorization).toBe('Bearer '+fake);}
+ expect(JSON.stringify(source)).not.toContain(fake);
+ c.abort();await expect(source.read('README.md')).rejects.toThrow('closed');expect(m.calls.length).toBe(4);
+});
+test('public candidate sends no authorization and refuses private metadata',async()=>{
+ const m=mock(false);const s=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'public'});expect(s.reuseIndex).toBe(true);expect(await s.read('README.md')).toBe('hello');expect(m.calls.every(c=>!Object.hasOwn(c.request.headers,'Authorization'))).toBe(true);
+ const p=mock();await expect(githubSource(p.fetch,'test/brain',new AbortController().signal,{kind:'public'})).rejects.toThrow('visibility');expect(p.calls.length).toBe(1);
+});
+test('reject classic token, repository ID mismatch, visibility mismatch and redirects',async()=>{
+ for(const token of ['ghp_fake','github_pat_'+'A'.repeat(40),'ghu_','ghu_'+'A'.repeat(513),fake+'\n'])expect(()=>appAccessToken(token)).toThrow();
+ const id=mock();await expect(githubSource(id.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake},'repo-43')).rejects.toThrow('identity changed');expect(id.calls.length).toBe(1);
+ const p=mock(false);await expect(githubSource(p.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('visibility');
+ for(const over of [{redirected:true},{url:'https://other.invalid/'}]){const m=mock(true,()=>over);await expect(githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('Unexpected GitHub response URL');expect(m.calls.length).toBe(1);}
+});
+test('HTTP denial closes authenticated snapshot; exception messages never contain token',async()=>{
+ const m=mock(true,s=>s.startsWith('/git/blobs/')?{status:401,body:fake}:undefined),c=new AbortController();const source=await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake});
+ await expect(source.read('README.md')).rejects.toThrow('authentication failed');await expect(source.read('README.md')).rejects.toThrow('closed');expect(m.calls.length).toBe(4);
+ const failure:GitHubFetch=async()=>{throw Error(fake);};await expect(githubSource(failure,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('GitHub request failed or was canceled');
+});
+test('private snapshot index never uses shared shard cache',async()=>{
+ clearIndexCache();const files=indexedFiles(fixture);const reads:string[]=[];
+ await openBrain(fixtureSource(files,'repo-42','public'));
+ const privateSource={...fixtureSource(files,'repo-42','private',p=>reads.push(p)),reuseIndex:false};
+ await openBrain(privateSource);expect(reads.some(p=>p.startsWith('index/'))).toBe(true);
+ reads.length=0;await openBrain(privateSource);expect(reads.some(p=>p.startsWith('index/'))).toBe(true);
+ clearIndexCache();
+});
+test('byte caps and malformed metadata fail without leaking response',async()=>{
+ const invalid=mock(true,()=>({body:fake}));await expect(githubSource(invalid.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('Invalid GitHub JSON response');
+ const oversized=mock(true,()=>({body:'x'.repeat(256*1024+1)}));await expect(githubSource(oversized.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake})).rejects.toThrow('Response limit exceeded');
+ expect(utf8(fake).length).toBeLessThan(512);
+});

@@ -2,14 +2,18 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
 import {publicAvailable,publicSource} from './public-source';
+import {AccountSession,accountEnabled,type AccountView} from './account-session';
+import {privateSource} from './private-source';
 import {clearIndexCache} from './index-cache';
 import {emptyRegistry,decodeRegistry,encodeRegistry,repositoryName,registerRepository,removeRepository,checkRepositoryIdentity,MAX_SOURCES,type Registry,type Selection} from './source-registry';
 import {readSources,writeSources} from './source-storage';
 type Library={source:Source;brain:Brain|null};
-type State={library?:Library;busy:boolean;error?:string;registry:Registry;storageWarning?:string;ready:boolean;connect(name:string):void;openSaved(identity:string):void;removeSaved(identity:string):void;resetSources():void;retrySaving():void;demo():void;engineering():void;cancel():void};
+type State={account:AccountView;accountEnabled:boolean;login():void;reloadAccount():void;cancelAccount():void;logout():void;openPrivate(identity:string):void;library?:Library;busy:boolean;error?:string;registry:Registry;storageWarning?:string;ready:boolean;connect(name:string):void;openSaved(identity:string):void;removeSaved(identity:string):void;resetSources():void;retrySaving():void;demo():void;engineering():void;cancel():void};
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>(),[registry,setRegistry]=useState<Registry>(emptyRegistry),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState(false);
+ const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
+ useEffect(()=>{const a=new AccountSession(setAccount);accountRef.current=a;void a.restore();return()=>{a.dispose();accountRef.current=null;};},[]);
  const ref=useRef<AbortController|null>(null),saved=useRef<Registry>(emptyRegistry()),readyRef=useRef(false),mounted=useRef(false),writeQueue=useRef(Promise.resolve()),writeGeneration=useRef(0),blocked=useRef(false);
  const save=useCallback((next:Registry,reset=false)=>{
   const json=encodeRegistry(next);saved.current=next;setRegistry(next);
@@ -54,6 +58,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   });
   return()=>{live=false;mounted.current=false;readyRef.current=false;ref.current?.abort();};
  },[load]);
+ async function openPrivate(identity:string){if(!readyRef.current||!accountRef.current)return;ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setBusy(true);try{const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;const source=await privateSource(repo.name,token,c.signal,repo.identity,expiresAt,()=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('Private connection closed. Reopen from GitHub account.');c.abort();}});const brain=await openBrain(source);if(c.signal.aborted)return;if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');c.abort();}};setLibrary({source,brain});}catch{if(!c.signal.aborted){setError('Unable to open private Brain. Check GitHub access.');c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}}
  function choose(selection:Selection,name?:string){if(readyRef.current)void load(selection,name);}
  function removeSaved(identity:string){
   if(!readyRef.current)return;
@@ -68,6 +73,6 @@ export function LibraryProvider({children}:{children:ReactNode}){
   else{clearIndexCache();save(next);void load(next.selected,undefined,false);}
  }
  function resetSources(){if(!readyRef.current)return;ref.current?.abort();setLibrary(undefined);clearIndexCache();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
- return <Context.Provider value={{library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
+ return <Context.Provider value={{account,accountEnabled,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError('Private connection closed. Select a repository after verifying GitHub access.');}void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();setLibrary(undefined);clearIndexCache();void accountRef.current?.logout();void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
