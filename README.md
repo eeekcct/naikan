@@ -30,3 +30,6 @@ Review hardening: indexed reads require exact bytes; full metadata cache is limi
 
 ## Reader UI
 The UI uses a restrained system-aware palette, compact icon-and-text rows, responsive typographic book-cover fallbacks, readable chapter controls and signed column charts with an explicit zero axis. The richer synthetic showcase is separate from the small test fixture; browser smoke tests capture light/dark and landscape previews. Actual book-cover media, durable reading positions and native acceptance remain future release gates.
+
+## Taxonomy support
+Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Unknown required features, invalid category references and incomplete indexes fail closed. The app is read-only; it does not distill or reclassify knowledge.
