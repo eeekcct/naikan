@@ -44,3 +44,5 @@ See [v0.1.0 acceptance checklist](docs/release-checklist.md) and [Android previe
 
 ## Registered Brain connections
 More registers up to eight public GitHub repositories after a successful open, with normalized names and stable repository IDs. Reopen the last selected source at startup, switch or refresh explicitly, and remove/reset connections. Native preferences use existing SecureStore; Web remains offline and persists only sample selection in localStorage. The compact registry is bounded to 2048 UTF-8 bytes; storage failures and malformed records are visible. Removal clears reusable in-memory index shards, not canonical data or saved reading/tab preferences. Private authentication, durable content cache and physical-device acceptance remain release gates.
+
+Review: check the expected GitHub repository ID immediately after repository metadata, before requesting commits or trees. Removal cancels the active open and reloads the remaining selected connection. Credentials are not registry fields.

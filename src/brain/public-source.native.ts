@@ -1,10 +1,10 @@
 import { fetch } from 'expo/fetch';
 import { decodeUtf8 } from '../core/config-input';
 import { dict,list,str,safePath,type Source } from './model';
-import {repositoryName} from './source-registry';
+import {repositoryName,checkRepositoryIdentity} from './source-registry';
 export const publicAvailable=true;
 const SHA=/^[a-f0-9]{40}$/;
-export async function publicSource(name:string,signal:AbortSignal):Promise<Source>{
+export async function publicSource(name:string,signal:AbortSignal,expectedIdentity?:string):Promise<Source>{
  const normalized=repositoryName(name),[owner,repository]=normalized.split('/');
  const base='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repository);let requests=0;
  function assertOpen(){if(signal.aborted)throw Error('Snapshot connection closed');}
@@ -22,6 +22,7 @@ export async function publicSource(name:string,signal:AbortSignal):Promise<Sourc
  }
  async function get(suffix:string,cap:number){const s=decodeUtf8(await getBytes(suffix,cap));if(s===undefined)throw Error('Invalid UTF-8');return s;}
  const meta=dict(JSON.parse(await get('',256*1024)));if(meta.private!==false||typeof meta.id!=='number'||!Number.isSafeInteger(meta.id)||meta.id<1)throw Error('Only public repositories with valid identity are supported');
+ checkRepositoryIdentity(expectedIdentity,'repo-'+meta.id);
  const commits=list(JSON.parse(await get('/commits?per_page=1',256*1024)));if(!commits.length)throw Error('Empty repository');const sha=str(commits[0].sha),treeSha=str(dict(dict(commits[0].commit).tree).sha);
  if(!SHA.test(sha)||!SHA.test(treeSha))throw Error('Invalid snapshot');
  type Node={path:string;sha:string;type:string;mode:string;size?:number};

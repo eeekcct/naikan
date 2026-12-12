@@ -18,7 +18,7 @@ export function decodeRegistry(raw:string|null):Registry{
  if(utf8(raw).length>2048)throw Error('Saved Brain list exceeds storage limit');
  const d=dict(JSON.parse(raw));if(d.version!==1)throw Error('Unsupported saved Brain list version');
  const repositories=list(d.repositories).map(r=>{
-  if(typeof r.name!=='string'||!repoIdentity(r.identity))throw Error('Invalid saved repository');
+  if(Object.keys(r).some(k=>k!=='name'&&k!=='identity')||typeof r.name!=='string'||!repoIdentity(r.identity))throw Error('Invalid saved repository');
   return {name:repositoryName(r.name),identity:r.identity};
  });
  if(repositories.length>MAX_SOURCES||new Set(repositories.map(r=>r.name)).size!==repositories.length||new Set(repositories.map(r=>r.identity)).size!==repositories.length)throw Error('Duplicate or oversized Brain list');

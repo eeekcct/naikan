@@ -29,7 +29,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
     const existing=saved.current.repositories.find(r=>r.name===normalized);
     const expected=registered?.identity??existing?.identity;
     if(!expected&&saved.current.repositories.length>=MAX_SOURCES)throw Error('Brain list is full. Remove a connection first.');
-    source=await publicSource(normalized,c.signal);
+    source=await publicSource(normalized,c.signal,expected);
     if(c.signal.aborted)return;
     const identity=checkRepositoryIdentity(expected,source.identity);
     next=registerRepository(saved.current,normalized,identity);
@@ -57,12 +57,15 @@ export function LibraryProvider({children}:{children:ReactNode}){
  function choose(selection:Selection,name?:string){if(readyRef.current)void load(selection,name);}
  function removeSaved(identity:string){
   if(!readyRef.current)return;
+  // Cancel any in-flight open before changing the list, including a queued
+  // open of a repository that is not the previously selected connection.
+  ref.current?.abort();setBusy(false);
   const current=saved.current;if(!current.repositories.some(r=>r.identity===identity))return;
   const next=removeRepository(current,identity);
   // Close the current source before removing its registration. Clear memory
   // shard reuse, not reading positions or tabs (they remain local preferences).
   if(current.selected.kind==='public'&&current.selected.identity===identity){ref.current?.abort();setLibrary(undefined);clearIndexCache();save(next);void load({kind:'sample'},undefined,false);}
-  else{clearIndexCache();save(next);}
+  else{clearIndexCache();save(next);void load(next.selected,undefined,false);}
  }
  function resetSources(){if(!readyRef.current)return;ref.current?.abort();setLibrary(undefined);clearIndexCache();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
  return <Context.Provider value={{library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
