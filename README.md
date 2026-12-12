@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `776e8ea096ae3c847158a8ce56dfaf130396c48b`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `9440597d3390184f3c7bec377559becb1c1ef8b3`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -22,3 +22,6 @@ Do not commit real personal data or credentials. Source and distribution approva
 
 ## Navigation design
 The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, saved reading positions and full home section editing remain future work.
+
+## Indexed snapshots
+The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per shard, 16 MiB aggregate, 10,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the public adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh reuses unchanged index bytes in a bounded in-memory repository/Brain cache; blob reads are coalesced within a session. Two offline synthetic brains demonstrate automatic tab changes. No durable cross-session data cache or private access is enabled. API counts are fixture measurements, not live-device measurements.

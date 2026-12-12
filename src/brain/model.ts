@@ -1,11 +1,13 @@
 import { scanJson } from '../core/config-input';
+import {readIndex,exactBytes,decode,verifyBytes,verifyMetadata,type Entry} from './index-cache';
 export const VERSION='0.1.0-draft';
-export type Source={key:string;identity?:string;label:string;paths:readonly string[];read(path:string):Promise<string>};
+export type Source={key:string;identity?:string;label:string;paths:readonly string[];has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
-export type Brain={source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>};
+export type Brain={source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>};
 export type View=Dict&{kind:string};
+export type EntryPoint={id:string;label:string;target:string;view?:string;projection?:string};
 export function dict(v:unknown):Dict{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Expected object');return v as Dict;}
 export function str(v:unknown):string{if(typeof v!=='string'||!v.length)throw Error('Expected text');return v;}
 export function arr(v:unknown):unknown[]{if(!Array.isArray(v))throw Error('Expected array');return v;}
@@ -20,31 +22,36 @@ export const canonical=(b:Brain,id:string)=>b.objects.get(b.redirects.get(id)??i
 export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='active');
 const types=new Set(['record','concept','claim','experience','decision','preference','project','work','dataset','asset','collection','page']);
 export async function openBrain(source:Source):Promise<Brain|null>{
- if(!source.paths.includes('brain.json'))return null;
+ if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
  const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  if(m.required_features!==undefined&&arr(m.required_features).length)throw Error('Unsupported required feature');
- const members=ids(m.objects);if(members.length>32)throw Error('Candidate limit: 32 objects per repository');
- const b:Brain={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
+ const members=ids(m.objects);if(members.length>(m.index===undefined?32:10000))throw Error('Object budget exceeded; generate a bounded portable index');
+ const b:Brain={source,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
+ if(m.index!==undefined)b.index=await readIndex(source,m,members);
  for(const id of members){
   if(b.tombstones.has(id))throw Error('Live/tombstone overlap');
-  const raw=parse(await source.read('objects/'+id+'/object.json'));if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
+  const raw=b.index?.get(id)?.metadata??parse(await source.read('objects/'+id+'/object.json'));if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
   if(raw.type==='redirect'){if(!isId(raw.target))throw Error('Invalid redirect');b.redirects.set(id,raw.target);continue;}
-  const type=str(raw.type),status=str(raw.status);if(!types.has(type)||!['active','archived','superseded'].includes(status))throw Error('Unsupported object');
-  const content=raw.content===undefined?[]:list(raw.content).map(c=>{const path=str(c.path);if(!safePath(path))throw Error('Unsafe content path');return {path,role:str(c.role),media_type:str(c.media_type)};});
-  if(new Set(content.map(c=>c.path)).size!==content.length)throw Error('Duplicate content path');
-  const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>{if(!isId(r.target))throw Error('Invalid relation');return {type:str(r.type),target:r.target};});
-  b.objects.set(id,{id,type,title:str(raw.title),revision:raw.revision,status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw});
+  b.objects.set(id,parseObject(id,raw));
  }
  for(const to of b.redirects.values())if(!b.objects.has(to))throw Error('Redirect chain or missing target');
  b.home=[...new Set((m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home)).map(id=>{const o=canonical(b,id);if(!o||!['page','collection'].includes(o.type))throw Error('Invalid home reference');return o.id;}))];
+ if(m.entry_points!==undefined){const seen=new Set<string>();b.entryPoints=list(m.entry_points).map(e=>{if(!isId(e.id)||seen.has(e.id)||!isId(e.target)||typeof e.label!=='string'||!e.label.trim()||(e.view!==undefined&&!isId(e.view))||(e.projection!==undefined&&!isId(e.projection))||(e.view!==undefined&&e.projection!==undefined))throw Error('Invalid entry point');seen.add(e.id);const o=canonical(b,e.target);if(!o)throw Error('Missing entry target');if(e.view!==undefined&&(o.type!=='collection'||!views(o).some(v=>v.id===e.view)))throw Error('Missing entry view');if(e.projection!==undefined&&(o.type!=='collection'||!list(o.data.projections).some(v=>v.id===e.projection)))throw Error('Missing entry projection');return {id:e.id,label:e.label,target:e.target,...(typeof e.view==='string'?{view:e.view}:{}),...(typeof e.projection==='string'?{projection:e.projection}:{})};});}
  return b;
 }
+function parseObject(id:string,raw:Dict):Obj{  const type=str(raw.type),status=str(raw.status);if(!types.has(type)||!['active','archived','superseded'].includes(status))throw Error('Unsupported object');
+  const content=raw.content===undefined?[]:list(raw.content).map(c=>{const path=str(c.path);if(!safePath(path))throw Error('Unsafe content path');return {path,role:str(c.role),media_type:str(c.media_type)};});
+  if(new Set(content.map(c=>c.path)).size!==content.length)throw Error('Duplicate content path');
+  const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>{if(!isId(r.target))throw Error('Invalid relation');return {type:str(r.type),target:r.target};});
+  return {id,type,title:str(raw.title),revision:Number(raw.revision),status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw};
+}
+export function fullObject(b:Brain,o:Obj):Promise<Obj>{if(!b.index)return Promise.resolve(o);let pending=b.full.get(o.id);if(!pending){pending=(async()=>{const e=b.index!.get(o.id)!;const bytes=await exactBytes(b.source,'objects/'+o.id+'/object.json');verifyBytes(bytes,e);const raw=parse(decode(bytes));verifyMetadata(raw,e);return parseObject(o.id,raw);})();b.full.set(o.id,pending);pending.catch(()=>b.full.delete(o.id));}return pending;}
 export function search(b:Brain,q:string){const words=q.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);return active(b).filter(o=>{const hay=[o.title,o.id,o.type,o.summary??'',...o.tags,...o.aliases].join(' ').normalize('NFKC').toLowerCase();return words.every(w=>hay.includes(w));});}
-function cmp(a:string,b:string){const x=Array.from(a,s=>s.codePointAt(0)!),y=Array.from(b,s=>s.codePointAt(0)!);for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
-export function collection(b:Brain,o:Obj){const q=dict(o.data.query??{}),wanted=q.ids===undefined?null:new Set(ids(q.ids).map(id=>{const a=canonical(b,id);if(!a)throw Error('Missing collection reference');return a.id;}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
- const result=[...b.objects.values()].filter(a=>a.id!==o.id&&statuses.includes(a.status)&&(!wanted||wanted.has(a.id))&&(!types||types.includes(a.type))&&tags.every(t=>a.tags.includes(t)));
- if(q.sort!==undefined){const s=dict(q.sort),field=str(s.field),dir=s.direction==='desc'?-1:1;const value=(a:Obj)=>field==='title'?a.title:['created_at','updated_at'].includes(field)?a.raw[field]:dict(a.raw.temporal??{})[field];
- result.sort((a,c)=>{const x=value(a),y=value(c);if(typeof x!=='string'||typeof y!=='string')return typeof x==='string'?-1:typeof y==='string'?1:cmp(a.id,c.id);const v=field==='title'?cmp(x,y):Date.parse(x)-Date.parse(y);return (Number.isFinite(v)?v*dir:0)||cmp(a.id,c.id);});}return result;}
+export function cmp(a:string,b:string){const x=Array.from(a,s=>s.codePointAt(0)!),y=Array.from(b,s=>s.codePointAt(0)!);for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
+export function collection(b:Brain,o:Obj,overrideSort?:unknown){const q=dict(o.data.query??{}),wanted=q.ids===undefined?null:new Set(ids(q.ids).map(id=>{const a=canonical(b,id);if(!a)throw Error('Missing collection reference');return a.id;}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
+ const result=[...b.objects.values()].filter(a=>a.id!==o.id&&statuses.includes(a.status)&&(!wanted||wanted.has(a.id))&&(!types||types.includes(a.type))&&tags.every(t=>a.tags.includes(t))&&(q.tags_any===undefined||strings(q.tags_any).some(t=>a.tags.includes(t)))&&!strings(q.tags_none).some(t=>a.tags.includes(t)));
+ if(overrideSort!==undefined||q.sort!==undefined){const s=dict(overrideSort??q.sort),field=str(s.field),dir=s.direction==='desc'?-1:1;const value=(a:Obj)=>field==='title'?a.title:['created_at','updated_at'].includes(field)?a.raw[field]:dict(a.raw.temporal??{})[field];
+ result.sort((a,c)=>{const x=value(a),y=value(c);if(typeof x!=='string'||typeof y!=='string')return typeof x==='string'?-1:typeof y==='string'?1:cmp(a.id,c.id);const v=field==='title'?cmp(x,y):Date.parse(x)-Date.parse(y);return (Number.isFinite(v)?v*dir:0)||cmp(a.id,c.id);});}else result.sort((a,c)=>cmp(a.id,c.id));return result;}
 export const views=(o:Obj):View[]=>list(o.data.views).map(v=>({...v,kind:str(v.kind)}));
 export async function content(b:Brain,o:Obj,c:Content){if(!o.content.includes(c)||!safePath(c.path))throw Error('Invalid content path');return b.source.read('objects/'+o.id+'/'+c.path);}
-export function current(b:Brain,o:Obj){const seen=new Set<string>(),path=new Set<string>();function visit(a:Obj):boolean{if(path.has(a.id))return false;if(seen.has(a.id))return true;path.add(a.id);if(a.raw.derivation!==undefined)for(const s of list(dict(a.raw.derivation).sources)){if(!isId(s.object))return false;const n=b.objects.get(s.object);if(!n||n.revision!==s.revision||!visit(n))return false;}path.delete(a.id);seen.add(a.id);return true;}return visit(o);}
+export function current(b:Brain,o:Obj){const done=new Set<string>(),path=new Set<string>(),todo:{o:Obj;exit:boolean}[]=[{o,exit:false}];while(todo.length){const next=todo.pop()!,a=next.o;if(next.exit){path.delete(a.id);done.add(a.id);continue;}if(done.has(a.id))continue;if(path.has(a.id))return false;path.add(a.id);todo.push({o:a,exit:true});if(a.raw.derivation!==undefined)for(const s of list(dict(a.raw.derivation).sources)){if(!isId(s.object))return false;const n=b.objects.get(s.object);if(!n||n.revision!==s.revision)return false;todo.push({o:n,exit:false});}}return true;}

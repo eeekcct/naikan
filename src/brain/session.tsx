@@ -1,9 +1,9 @@
 import { createContext,useContext,useEffect,useRef,useState,type ReactNode } from 'react';
-import { demoSource } from './fixture';
+import { demoSource,engineeringSource } from './fixture';
 import { openBrain,type Brain,type Source } from './model';
 import { publicSource } from './public-source';
 type Library={source:Source;brain:Brain|null};
-type State={library?:Library;busy:boolean;error?:string;connect(name:string):void;demo():void;cancel():void};
+type State={library?:Library;busy:boolean;error?:string;connect(name:string):void;demo():void;engineering():void;cancel():void};
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>();const ref=useRef<AbortController|null>(null);
@@ -14,6 +14,6 @@ export function LibraryProvider({children}:{children:ReactNode}){
   finally{if(!c.signal.aborted)setBusy(false);}
  }
  useEffect(()=>{void load(async()=>demoSource());return()=>ref.current?.abort();},[]);
- return <Context.Provider value={{library,busy,error,connect:name=>{void load(s=>publicSource(name,s));},demo:()=>{void load(async()=>demoSource());},cancel:()=>{ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
+ return <Context.Provider value={{library,busy,error,connect:name=>{void load(s=>publicSource(name,s));},demo:()=>{void load(async()=>demoSource());},engineering:()=>{void load(async()=>engineeringSource());},cancel:()=>{ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
