@@ -8,7 +8,7 @@ export function readingKey(b:Brain,o:Obj):string|null{
 }
 export function decodePosition(raw:string|null):Position|null{
  if(raw===null)return null;
- if(raw.length>2048)throw Error('Saved position exceeds limit');
+ if(utf8(raw).length>2048)throw Error('Saved position exceeds limit');
  const p=dict(JSON.parse(raw));
  if(p.version!==1||!isId(p.edition)||!isId(p.chapter)||!isId(p.object)||typeof p.revision!=='number'||!Number.isSafeInteger(p.revision)||p.revision<1)throw Error('Invalid saved position');
  const result:Position={version:1,edition:p.edition,chapter:p.chapter,object:p.object,revision:p.revision};
@@ -28,7 +28,8 @@ export function resolvePosition(b:Brain,o:Obj,p:Position){
  const target=chapterPosition(b,o,p.edition,p.chapter);
  if(!target||target.object!==p.object)return {kind:'unavailable'} as const;
  if(target.revision!==p.revision)return {kind:'changed',position:target} as const;
- if(p.anchor&&!b.objects.get(p.object)?.content.some(c=>c.path===p.anchor!.path&&c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)))return {kind:'changed',position:target} as const;
+ const primary=b.objects.get(p.object)?.content.filter(c=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type))??[];
+ if(p.anchor&&(primary.length!==1||primary[0].path!==p.anchor.path))return {kind:'changed',position:target} as const;
  return {kind:'ready',position:p} as const;
 }
 // Only top-level paragraphs can serve as section entry points. Nested blocks
