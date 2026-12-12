@@ -1,11 +1,12 @@
 import { fetch } from 'expo/fetch';
 import { decodeUtf8 } from '../core/config-input';
 import { dict,list,str,safePath,type Source } from './model';
+import {repositoryName} from './source-registry';
 export const publicAvailable=true;
 const SHA=/^[a-f0-9]{40}$/;
 export async function publicSource(name:string,signal:AbortSignal):Promise<Source>{
- const m=/^([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{1,100})$/.exec(name.trim());if(!m||['.','..'].includes(m[2]))throw Error('Enter owner/repository');
- const base='https://api.github.com/repos/'+encodeURIComponent(m[1])+'/'+encodeURIComponent(m[2]);let requests=0;
+ const normalized=repositoryName(name),[owner,repository]=normalized.split('/');
+ const base='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repository);let requests=0;
  function assertOpen(){if(signal.aborted)throw Error('Snapshot connection closed');}
  async function getBytes(suffix:string,cap:number,raw=false):Promise<Uint8Array>{
   assertOpen();if(++requests>48)throw Error('Request budget reached; reconnect later');
@@ -31,5 +32,5 @@ export async function publicSource(name:string,signal:AbortSignal):Promise<Sourc
  let allPaths:Promise<readonly string[]>|undefined;
  function listPaths(){assertOpen();if(!allPaths){allPaths=(async()=>{const t=dict(JSON.parse(await get('/git/trees/'+treeSha+'?recursive=1',2*1024*1024)));if(t.truncated!==false)throw Error('Repository tree incomplete');const result:string[]=[];for(const e of list(t.tree)){if(e.type==='blob'&&['100644','100755'].includes(String(e.mode))&&typeof e.path==='string'&&safePath(e.path))result.push(e.path);if(result.length>5000)throw Error('File browser limit exceeded');}return result;})();allPaths.catch(()=>{allPaths=undefined;});}return allPaths.then(paths=>{assertOpen();return paths;});}
  const root=await tree(treeSha);
- return {key:m[1]+'/'+m[2]+'@'+sha,identity:'repo-'+meta.id,label:m[1]+'/'+m[2],paths:[...root.keys()],has:async path=>!!await locate(path),listPaths,readBytes,async read(path){const s=decodeUtf8(await readBytes(path));if(s===undefined)throw Error('Invalid UTF-8');return s;}};
+ return {key:normalized+'@'+sha,identity:'repo-'+meta.id,label:normalized,paths:[...root.keys()],has:async path=>!!await locate(path),listPaths,readBytes,async read(path){const s=decodeUtf8(await readBytes(path));if(s===undefined)throw Error('Invalid UTF-8');return s;}};
 }
