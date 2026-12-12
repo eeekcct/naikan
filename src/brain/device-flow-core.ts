@@ -15,7 +15,7 @@ function refreshToken(value:unknown):string{
  if(typeof value!=='string'||!/^ghr_[A-Za-z0-9_]{20,}$/.test(value)||value.length>512||value.trim()!==value)throw Error('Invalid GitHub App refresh token');
  return value;
 }
-function client(value:string){if(!/^[A-Za-z0-9_]{8,100}$/.test(value)||value.trim()!==value)throw Error('Invalid GitHub App Client ID');return value;}
+function client(value:string){if(!/^[A-Za-z0-9_.-]{8,100}$/.test(value)||value.trim()!==value)throw Error('Invalid GitHub App Client ID');return value;}
 function seconds(value:unknown,max:number){if(typeof value!=='number'||!Number.isSafeInteger(value)||value<1||value>max)throw Error('Invalid GitHub authorization timing');return value;}
 function check(signal:AbortSignal){if(signal.aborted)throw Error('GitHub authorization canceled');}
 async function post(fetch:DeviceFetch,url:string,fields:Record<string,string>,signal:AbortSignal){
