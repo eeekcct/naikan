@@ -17,9 +17,11 @@ export function decodePosition(raw:string|null):Position|null{
 }
 export function chapterPosition(b:Brain,o:Obj,editionId:string,chapterId:string):Position|null{
  if(b.invalid||o.type!=='work'||!current(b,o))return null;
- const e=list(o.data.editions).find(e=>e.id===editionId);
- const c=e&&list(e.chapters).find(c=>c.id===chapterId);
- if(!c||!isId(c.object))return null;
+ const editions=list(o.data.editions).filter(e=>e.id===editionId);
+ if(editions.length!==1)return null;
+ const chapters=list(editions[0].chapters).filter(c=>c.id===chapterId);
+ if(chapters.length!==1)return null;
+ const c=chapters[0];if(!isId(c.object))return null;
  const target=canonical(b,c.object);
  if(!target||!current(b,target)||!target.content.some(c=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)))return null;
  return {version:1,edition:editionId,chapter:chapterId,object:target.id,revision:target.revision};
