@@ -217,7 +217,31 @@ export const messages:Readonly<Record<string,string>>={
   "GitHub request failed": "GitHubへのリクエストが失敗しました",
   "Response limit exceeded": "応答サイズが上限を超えました",
   "Request budget reached; reconnect later": "リクエスト数の上限に達しました。接続し直してください",
-  "Snapshot connection closed": "接続は終了しています"
+  "Snapshot connection closed": "接続は終了しています" ,
+  "Part of: ": "所属：",
+  "Chapter": "章",
+  " dated objects": " 件の日付付き項目",
+  "Category": "カテゴリ",
+  "Active objects · ": "有効な項目 · ",
+  "includes subcategories": "下位カテゴリを含む",
+  "direct assignments only": "直接の分類のみ",
+  "View": "表示",
+  "is not supported; showing its collection.": "は未対応のためコレクションを表示します。",
+  "Loading ": "読み込み中：",
+  " unique objects · ": " 件の固有項目 · ",
+  " groups": " グループ",
+  " · categories may overlap": " · カテゴリは重複する場合があります",
+  "Groups": "グループ",
+  " results": " 件",
+  "Tab ": "タブ",
+  " label": "の名前",
+  " icon": "アイコン",
+  "book": "本",
+  "folder": "フォルダ",
+  "chart": "グラフ",
+  "document": "文書",
+  " values": " 件の値",
+  "missing": "欠損"
 };
 export function resolveLanguage(preference:LanguagePreference,locale:string):Language{return preference==='system'?(/^ja(?:[-_]|$)/i.test(locale)?'ja':'en'):preference;}
 export function parseLanguage(value:unknown):LanguagePreference{return value==='ja'||value==='en'?value:'system';}

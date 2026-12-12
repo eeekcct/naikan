@@ -55,3 +55,5 @@ Set the public GitHub App Client ID in the repository Actions variable `NAIKAN_G
 
 ## Language
 Japanese and English app UI with System (runtime locale), Japanese or English preference in More; persisted using native SecureStore or Web localStorage. Canonical Brain titles, text, entry labels and user-defined tab names are unchanged. Unknown diagnostics retain their original English message. Native system-locale detection and layout require device acceptance.
+
+Branding uses the same concentric open-ring mark across launcher, Android adaptive/themed icon, iOS, web favicon and light/dark splash. PNG assets are committed, with no build-time generator dependency. Native mask and splash appearance require device acceptance.
