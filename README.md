@@ -19,3 +19,6 @@ The web preview is an offline synthetic sample. On native platforms a candidate 
 - No durable reading progress, private authentication, persistent cache, image renderer or store release in this milestone. See [release plan](docs/brain-first-release.md).
 
 Do not commit real personal data or credentials. Source and distribution approvals are separate.
+
+## Navigation design
+The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, saved reading positions and full home section editing remain future work.

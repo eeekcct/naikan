@@ -18,10 +18,10 @@ export async function publicSource(name:string,signal:AbortSignal):Promise<Sourc
    const bytes=new Uint8Array(len);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}const s=decodeUtf8(bytes);if(s===undefined)throw Error('Unsupported binary content');return s;
   }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);controller.abort();}
  }
- const meta=dict(JSON.parse(await get('',256*1024)));if(meta.private!==false)throw Error('Only public repositories are supported');
+ const meta=dict(JSON.parse(await get('',256*1024)));if(meta.private!==false||typeof meta.id!=='number'||!Number.isSafeInteger(meta.id)||meta.id<1)throw Error('Only public repositories with valid identity are supported');
  const commits=list(JSON.parse(await get('/commits?per_page=1',256*1024)));if(!commits.length)throw Error('Empty repository');const sha=str(commits[0].sha),treeSha=str(dict(dict(commits[0].commit).tree).sha);
  if(!SHA.test(sha)||!SHA.test(treeSha))throw Error('Invalid snapshot');
  const tree=dict(JSON.parse(await get('/git/trees/'+treeSha+'?recursive=1',2*1024*1024)));if(tree.truncated!==false)throw Error('Repository tree incomplete');
  const files=new Map<string,{sha:string;size:number}>();for(const e of list(tree.tree)){if(e.type!=='blob'||!['100644','100755'].includes(String(e.mode)))continue;const path=str(e.path),hash=str(e.sha);if(!safePath(path)||!SHA.test(hash)||typeof e.size!=='number'||!Number.isSafeInteger(e.size)||e.size<0)continue;if(files.has(path))throw Error('Duplicate file');files.set(path,{sha:hash,size:e.size});if(files.size>5000)throw Error('Tree limit exceeded');}
- return {key:m[1]+'/'+m[2]+'@'+sha,label:m[1]+'/'+m[2],paths:[...files.keys()],async read(path){const e=files.get(path);if(!e||e.size>524288)throw Error('File unavailable or too large');return get('/git/blobs/'+e.sha,524288,true);}};
+ return {key:m[1]+'/'+m[2]+'@'+sha,identity:'repo-'+meta.id,label:m[1]+'/'+m[2],paths:[...files.keys()],async read(path){const e=files.get(path);if(!e||e.size>524288)throw Error('File unavailable or too large');return get('/git/blobs/'+e.sha,524288,true);}};
 }

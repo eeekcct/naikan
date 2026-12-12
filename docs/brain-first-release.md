@@ -13,3 +13,6 @@ Initial public adapter limits: 32 objects, 5,000 regular files, 48 requests per 
 
 ## Acceptance
 Typecheck, lint, unit tests and web export; then device install/launch, public synthetic-repo browsing, exact snapshot and error handling, secure private adapter checks, reading resume, accessibility and distribution gates. CI is not evidence of device or private-data readiness.
+
+## Navigation and visual design
+Keep root headers free of product branding. Use system safe areas, search-first home, restrained monochrome surfaces, dense lists and a fixed Home/More shell with up to three configurable object or collection-view shortcuts. Store preferences locally rather than in repository configuration. Detail screens use the existing stack; reading-specific chrome and durable positions, independent tab histories and arbitrary folder shortcuts are follow-up work. Test settings persistence and actual safe-area behavior on devices before release.
