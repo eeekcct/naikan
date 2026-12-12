@@ -24,3 +24,5 @@ Reviewed development baseline: use exact-byte indexed sources, bounded full meta
 
 ### UI refinement
 Keep layout, icons, chart rendering and appearance in the app. The synthetic showcase expands books, concepts, projects and measurements without changing the compact protocol fixtures. A signed axis chart shows actual values (null is missing, not zero), allows inspection and exposes truncated coverage. Typography, fallback cover design, responsive columns, compact rows and reading controls work without fetching new remote media. Browser screenshots are Web evidence, not Android/iOS acceptance.
+
+Reading mode uses a narrow text column, compact chapter controls and suppresses work-level metadata while reading. An identical leading H1 is suppressed only in presentation, without altering stored content. Collections use denser navigation rows. Browser checks distinguish tab controls from similarly named objects.

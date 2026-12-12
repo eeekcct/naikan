@@ -54,7 +54,7 @@ const wait = async (predicate, message = predicate) => {
 };
 const text = phrase => wait(`document.body?.innerText.includes(${JSON.stringify(phrase)})`, phrase);
 const click = async name => {
-  const selector = `([...document.querySelectorAll('[role=tab]'),...document.querySelectorAll('a,button,[role=button]')]).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`;
+  const selector = `([...document.querySelectorAll('[data-testid^="brain-tab-"][role=tab]'),...document.querySelectorAll('[role=tab]'),...document.querySelectorAll('a,button,[role=button]')]).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`;
   await wait(`!!(${selector})`, name);
   const { x, y } = await js(`(() => {const e=${selector}; e.scrollIntoView({block:'nearest'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
@@ -82,8 +82,8 @@ try {
   await type('garden'); await text('Search results'); await text('Knowledge garden');
   await click('Books'); await text('A sky of paper'); await text('The quiet sea'); await screenshot('02-books');
   await click('A sky of paper'); await text('Start reading'); await screenshot('06-work');
-  await click('Start reading'); await text('The sky was quiet'); await screenshot('07-reader');
-  await nav('/'); await text('Recent updates'); await wait('!!document.querySelector("[role=tablist]")'); await click('Knowledge'); await text('Storage architecture'); await wait('!!document.querySelector("[role=tab][aria-selected=true][aria-label=Knowledge]")','Knowledge tab selected'); await screenshot('08-knowledge');
+  await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader'); await click('Increase text size'); await text('The sky was quiet'); await click('Contents'); await text('Start reading');
+  await nav('/'); await text('Recent updates'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await click('Knowledge'); await text('Storage architecture'); await wait('!!document.querySelector("[data-testid=brain-tab-bar]") && !![...document.querySelectorAll("[data-testid^=brain-tab-]")].find(e=>e.getAttribute("aria-label")==="Knowledge" && e.getAttribute("aria-selected")==="true")','Knowledge tab selected'); await screenshot('08-knowledge');
   await click('Activity'); await text('2026-01'); await text('2026-06'); await screenshot('03-activity'); await click('2026-01: 24 km'); await text('24 km');
   await click('More'); await text('Navigation'); await screenshot('09-more'); await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
   await click('Metrics'); await text('309 km'); await screenshot('05-metrics');

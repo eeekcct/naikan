@@ -9,6 +9,7 @@ export function showcaseSource(engineering=false):Source {
   const o={id,type,title,summary,revision:1,status:'active',created_at:time,updated_at:date,...(data?{data}:{}),...(body?{content:[{role:'primary',path:'body.md',media_type:'text/markdown'}]}:{})};
   manifest.objects.push(id);files['objects/'+id+'/object.json']=JSON.stringify(o);if(body)files['objects/'+id+'/body.md']=body;
  }
+ files['objects/chapter/body.md']='# The observatory\n\nThe sky was quiet when the lanterns came on.\n\nShe opened her notebook and began to draw. On the far side of the valley, the windows of the observatory shone like small squares of amber.\n\nFor a while she listened to the wind moving through the trees. There was no need to hurry. The notes she had gathered over the summer were waiting on the desk, arranged in careful stacks.\n\nWhen the first star appeared above the ridge, she turned to a fresh page and wrote down the date.\n\nSome things were worth remembering simply because they had happened.';
  const book=JSON.parse(files['objects/book/object.json']);book.data.shelf='Fiction';files['objects/book/object.json']=JSON.stringify(book);
  const stories=[
   ['quiet-sea','The quiet sea','Fiction','A small town at the edge of the ocean.'],
