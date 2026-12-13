@@ -1,7 +1,8 @@
 import {checkRepositoryIdentity} from './source-registry';
 import {utf8} from './model';
 import {decodeUtf8} from '../core/config-input';
-const MAX=4*1024*1024, SHA=/^[a-f0-9]{40}$/;
+import {isGitObjectId} from './git-object-id';
+const MAX=4*1024*1024;
 // The native provider must implement AES-256-GCM with a fresh random 96-bit
 // nonce per seal, 128-bit authentication tag, and the supplied AAD.
 export type PrivateCipher={seal(data:Uint8Array,aad:Uint8Array):Promise<Uint8Array>;open(data:Uint8Array,aad:Uint8Array):Promise<Uint8Array>;destroy():Promise<void>};
@@ -9,7 +10,7 @@ export type PrivateCiphertextStore={read():Promise<Uint8Array|null>;replace(data
 export type PrivateCacheScope={repository:string;commit:string;account:string};
 function context(s:PrivateCacheScope){
  const repository=checkRepositoryIdentity(undefined,s.repository);
- if(!SHA.test(s.commit)||!/^[1-9][0-9]{0,15}$/.test(s.account))throw Error('Invalid private cache scope');
+ if(!isGitObjectId(s.commit)||!/^[1-9][0-9]{0,15}$/.test(s.account))throw Error('Invalid private cache scope');
  return utf8(JSON.stringify(['naikan-private-cache-v1',s.account,repository,s.commit]));
 }
 function live(signal:AbortSignal){if(signal.aborted)throw Error('Private cache session closed');}

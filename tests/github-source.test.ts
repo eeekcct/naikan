@@ -8,7 +8,8 @@ import {clearIndexCache} from '../src/brain/index-cache';
 import {fixture,fixtureSource,indexedFiles} from '../src/brain/fixture';
 import {openBrain,utf8} from '../src/brain/model';
 const fake='ghu_'+'X'.repeat(40),base='https://api.github.com/repos/test/brain',commit='a'.repeat(40),tree='b'.repeat(40),blob='b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0';
-function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:string;redirected?:boolean;body?:string}|undefined){
+function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:string;redirected?:boolean;body?:string}|undefined,format:'sha1'|'sha256'='sha1'){
+ const commit='a'.repeat(format==='sha1'?40:64),tree='b'.repeat(commit.length),blob=gitBlobId(utf8('hello'),format);
  const calls:{url:string;request:GitHubRequest}[]=[];
  const fetch:GitHubFetch=async(url,request)=>{
   calls.push({url,request});const suffix=url.slice(base.length);
@@ -81,4 +82,27 @@ test('malformed setup and blob failures expose only allowlisted diagnostics',asy
  const source=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake,onClose:gate.close});gate.publish();
  await expect(source.read('README.md')).rejects.toThrow('Repository or content unavailable');expect(closed).toEqual([{stage:'blob',reason:'Repository or content unavailable',status:404}]);
  await expect(source.read('README.md')).rejects.toThrow('closed');
+});
+
+test('SHA-256 repository opens and verifies exact blobs using the pinned format',async()=>{
+ const c=new AbortController(),m=mock(true,undefined,'sha256'),commit='a'.repeat(64),tree='b'.repeat(64),blob=gitBlobId(utf8('hello'),'sha256');
+ const s=await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake},'repo-42');
+ expect(s.key).toBe('test/brain@'+commit);expect(await s.read('README.md')).toBe('hello');
+ expect(m.calls.map(x=>x.url)).toEqual([base,base+'/commits?per_page=1',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
+ expect(m.calls.every(x=>x.request.headers.Authorization==='Bearer '+fake)).toBe(true);
+ c.abort();await expect(s.read('README.md')).rejects.toThrow('closed');
+});
+test('SHA-256 transport rejects mixed commit/tree, mixed entries and same-size tampering',async()=>{
+ const signal=new AbortController().signal,sha='a'.repeat(64),tree='b'.repeat(64);
+ const mixed=mock(true,s=>s==='/commits?per_page=1'?{body:JSON.stringify([{sha,commit:{tree:{sha:'b'.repeat(40)}}}])}:undefined,'sha256');
+ await expect(githubSource(mixed.fetch,'test/brain',signal,{kind:'private',token:fake})).rejects.toThrow('Invalid snapshot');expect(mixed.calls.length).toBe(2);
+ const entry=mock(true,s=>s==='/git/trees/'+tree?{body:JSON.stringify({truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5}]})}:undefined,'sha256');
+ await expect(githubSource(entry.fetch,'test/brain',signal,{kind:'private',token:fake})).rejects.toThrow('Invalid directory entry');expect(entry.calls.length).toBe(3);
+ const corrupted=mock(true,s=>s.startsWith('/git/blobs/')?{body:'HELLO'}:undefined,'sha256');
+ const reader=await githubSource(corrupted.fetch,'test/brain',signal,{kind:'private',token:fake});await expect(reader.read('README.md')).rejects.toThrow('Git blob integrity mismatch');
+});
+test('authorized SHA-256 public refresh reuses verified public bytes only',async()=>{
+ const signal=new AbortController().signal,access={kind:'private' as const,visibility:'public' as const,token:fake},first=mock(false,undefined,'sha256'),second=mock(false,undefined,'sha256');
+ const a=await githubSource(first.fetch,'test/brain',signal,access,'repo-42');expect(await a.read('README.md')).toBe('hello');const b=await githubSource(second.fetch,'test/brain',signal,access,'repo-42');expect(await b.read('README.md')).toBe('hello');expect(second.calls.length).toBe(3);
+ const p=mock(true,undefined,'sha256');const privateReader=await githubSource(p.fetch,'test/brain',signal,{kind:'private',token:fake},'repo-42');expect(await privateReader.read('README.md')).toBe('hello');expect(p.calls.length).toBe(4);
 });

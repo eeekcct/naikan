@@ -53,3 +53,12 @@ test('reuse previously stored bytes only when current Git blob ID and size match
  expect(reads).toEqual(['objects/guide/body.md']);
  expect(await (await restorePublicSnapshot(raw,{name,identity},signal)).source.read('objects/guide/body.md')).toBe('updated text');
 });
+
+test('SHA-256 offline snapshots restore and reuse only exact bytes matching the live format',async()=>{
+ const signal=new AbortController().signal,sha='c'.repeat(64),old=await restorePublicSnapshot(await capturePublicSnapshot(online(),paths,signal),{name,identity},signal);
+ const changed={...files,'objects/guide/body.md':'SHA-256 update'},reads:string[]=[];
+ const next={...fixtureSource(changed,identity,name+'@'+sha,p=>reads.push(p)),label:name,async blobInfo(path:string){const bytes=utf8(changed[path as keyof typeof changed]);return {sha:gitBlobId(bytes,'sha256'),size:bytes.length};}};
+ const raw=await capturePublicSnapshot(next,paths,signal,old.source);expect(reads).toEqual(['objects/guide/body.md']);
+ const restored=await restorePublicSnapshot(raw,{name,identity},signal);expect(restored.commit).toBe(sha);expect(await restored.source.read('objects/guide/body.md')).toBe('SHA-256 update');
+ await expect(capturePublicSnapshot({...next,async blobInfo(path:string){const bytes=utf8(changed[path as keyof typeof changed]);return {sha:gitBlobId(bytes),size:bytes.length};}},paths,signal,old.source)).rejects.toThrow('Invalid offline blob identity');
+});

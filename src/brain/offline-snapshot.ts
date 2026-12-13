@@ -1,10 +1,10 @@
 import {decodeUtf8} from '../core/config-input';
-import {gitBlobId} from './blob-cache';
+import {matchesGitBlob} from './blob-cache';
 import {sha256} from './hash';
 import {checkRepositoryIdentity,repositoryName} from './source-registry';
 import {dict,list,str,safePath,utf8,openBrain,parse,type Brain,type Source} from './model';
 const FILE_LIMIT=512*1024, TOTAL=4*1024*1024, COUNT=256, RECORD_LIMIT=2*TOTAL+256*1024;
-const SHA=/^[a-f0-9]{40}$/;
+import {gitObjectFormat,isGitObjectId} from './git-object-id';
 const hex=(bytes:Uint8Array)=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
 function unhex(text:string){if(text.length>FILE_LIMIT*2||text.length%2||/[^0-9a-f]/.test(text))throw Error('Invalid offline file');const out=new Uint8Array(text.length/2);for(let i=0;i<out.length;i++)out[i]=parseInt(text.slice(i*2,i*2+2),16);return out;}
 function open(signal:AbortSignal){if(signal.aborted)throw Error('Snapshot connection closed');}
@@ -13,7 +13,7 @@ type StoredFile={path:string;hex:string;sha256:string};
 function scope(source:Source){
  if(source.private||source.reuseIndex===false||!source.readBytes)throw Error('Offline snapshots require a public online source');
  const identity=checkRepositoryIdentity(undefined,source.identity),name=repositoryName(source.label),commit=source.key.slice(name.length+1);
- if(!SHA.test(commit)||source.key!==name+'@'+commit)throw Error('Invalid pinned source');
+ if(!isGitObjectId(commit)||source.key!==name+'@'+commit)throw Error('Invalid pinned source');
  return {identity,name,commit};
 }
 export async function capturePublicSnapshot(source:Source,paths:readonly string[],signal:AbortSignal,previous?:Source){
@@ -25,7 +25,7 @@ export async function capturePublicSnapshot(source:Source,paths:readonly string[
   open(signal);let bytes:Uint8Array|undefined;
   if(reusable&&reusable.paths.includes(path)){
    const descriptor=await source.blobInfo!(path);open(signal);
-   if(descriptor){const old=await reusable.readBytes!(path);open(signal);if(old.length===descriptor.size&&gitBlobId(old)===descriptor.sha)bytes=old;}
+   if(descriptor){if(!isGitObjectId(descriptor.sha,gitObjectFormat(info.commit)))throw Error('Invalid offline blob identity');const old=await reusable.readBytes!(path);open(signal);if(old.length===descriptor.size&&matchesGitBlob(old,descriptor.sha,gitObjectFormat(info.commit)))bytes=old;}
   }
   bytes??=await source.readBytes!(path);open(signal);
   total+=bytes.length;if(bytes.length>FILE_LIMIT||total>TOTAL)throw Error('Offline snapshot size limit');
@@ -40,7 +40,7 @@ export async function restorePublicSnapshot(record:string,expected:Scope,signal:
  const envelope=dict(JSON.parse(record)),payload=str(envelope.payload);
  if(sha256(utf8(payload))!==envelope.digest)throw Error('Offline snapshot checksum mismatch');
  const data=dict(JSON.parse(payload)),name=repositoryName(str(data.name)),identity=checkRepositoryIdentity(expected.identity,str(data.identity)),commit=str(data.commit),capturedAt=data.capturedAt;
- if(data.version!==1||name!==repositoryName(expected.name)||!SHA.test(commit)||typeof capturedAt!=='number'||!Number.isSafeInteger(capturedAt)||capturedAt<0||capturedAt>8640000000000000)throw Error('Invalid offline snapshot identity');
+ if(data.version!==1||name!==repositoryName(expected.name)||!isGitObjectId(commit)||typeof capturedAt!=='number'||!Number.isSafeInteger(capturedAt)||capturedAt<0||capturedAt>8640000000000000)throw Error('Invalid offline snapshot identity');
  const rows=list(data.files);if(rows.length>COUNT)throw Error('Offline file count limit');
  const files=new Map<string,Uint8Array>();let total=0;
  for(const row of rows){
