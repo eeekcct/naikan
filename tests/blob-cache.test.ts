@@ -22,6 +22,6 @@ test('reject unsupported, noncanonical and mixed Git IDs',()=>{
 test('public blob cache separates algorithms and rejects same-size corrupt SHA-256 bytes',()=>{
  const c=new PublicBlobCache(),bytes=utf8('hello'),a=gitBlobId(bytes),b=gitBlobId(bytes,'sha256');
  c.put('repo-1',a,bytes);c.put('repo-1',b,bytes);
- expect(c.get('repo-1',a,5)).toEqual(bytes);expect(c.get('repo-1',b,5)).toEqual(bytes);
+ expect(Array.from(c.get('repo-1',a,5)!)).toEqual(Array.from(bytes));expect(Array.from(c.get('repo-1',b,5)!)).toEqual(Array.from(bytes));
  expect(c.get('repo-2',b,5)).toBeUndefined();expect(()=>c.put('repo-1',b,utf8('HELLO'))).toThrow('integrity');expect(()=>c.get('repo-1',b+'\n',5)).toThrow('Invalid cache identity');
 });
