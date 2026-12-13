@@ -2,6 +2,10 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Tab history": "タブの閲覧履歴",
+  "Hide tab history": "タブの閲覧履歴を隠す",
+  "Clear tab history": "タブの閲覧履歴を消去",
+  "Recently opened in this tab · this session only": "このタブで最近開いた項目・セッション内のみ",
   "Enable automatic position saving": "読書位置の自動保存を有効にする",
   "Disable automatic position saving": "読書位置の自動保存を無効にする",
   "Offline copy · partial and possibly stale": "オフラインコピー・一部のみ、古い可能性があります",
