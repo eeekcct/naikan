@@ -1,15 +1,17 @@
-import {useState} from 'react';
-import {View,Text} from 'react-native';
-import {geographicRows,geographicLayout} from './geographic';
+import {useMemo,useState} from 'react';
+import {View,Text,Pressable} from 'react-native';
+import {geographicRows,geographicLayout,geographicProjection,coastSegments,clipSegment,initialViewport,type ScreenPoint} from './geographic';
+import {coastline} from './coastline';
 import type {Column} from './dataset';
 import type {View as Spec} from './model';
 import {useColors} from './design';
 import {useLanguage} from './language';
 export function GeographicView({rows,columns,spec}:{rows:string[][];columns:Column[];spec:Spec}){
- const c=useColors(),{t}=useLanguage(),[width,setWidth]=useState(0),height=260;
- const model=geographicRows(rows,columns,spec),segments=geographicLayout(model.segments,width,height),count=model.segments.reduce((n,s)=>n+s.length,0);
- return <View style={{gap:8}}><Text style={{color:c.fg,fontWeight:'600'}}>{t(model.route?'Recorded route':'Recorded coordinates')}</Text><Text style={{color:c.muted,fontSize:12}}>{t('Coordinate plot · no basemap or external service')}</Text><View onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{height,overflow:'hidden',backgroundColor:c.fill,borderRadius:8,borderWidth:1,borderColor:c.line}}>{segments.flatMap((s,j)=>s.flatMap((p,i)=>{
- const q=s[i-1],dx=q?p.x-q.x:0,dy=q?p.y-q.y:0,length=Math.hypot(dx,dy);
- return [model.route&&q&&length>0?<View key={j+':l:'+i} style={{position:'absolute',left:(q.x+p.x-length)/2,top:(q.y+p.y)/2-1,width:length,height:2,backgroundColor:c.accent,transform:[{rotate:Math.atan2(dy,dx)+'rad'}]}}/>:null,<View key={j+':p:'+i} style={{position:'absolute',left:p.x-2,top:p.y-2,width:4,height:4,borderRadius:2,backgroundColor:c.accent}}/>];
- }))}{!count?<Text style={{color:c.muted,padding:16}}>{t('No valid coordinates.')}</Text>:null}</View><Text style={{color:c.muted,fontSize:12}}>{count} / {model.rows} {t('valid points')} · {t('Missing/invalid coordinates: ')}{model.missingCoordinates}{model.route?' · '+t('Missing/invalid times: ')+(model.missingTime+model.invalidTime):''}</Text></View>;
+ const c=useColors(),{t}=useLanguage(),[width,setWidth]=useState(0),[vp,setVp]=useState(initialViewport),[showCoast,setShowCoast]=useState(false),height=260;
+ const model=useMemo(()=>geographicRows(rows,columns,spec),[rows,columns,spec]);
+ const segments=geographicLayout(model.segments,width,height,vp),count=model.segments.reduce((n,s)=>n+s.length,0),project=geographicProjection(model.segments,width,height,vp);
+ const background=showCoast&&project?coastSegments(coastline,project,width,height):undefined;
+ function line(a:ScreenPoint,b:ScreenPoint,key:string,color:string,weight:number){const clipped=clipSegment(a,b,width,height);if(!clipped)return null;const [q,p]=clipped,dx=p.x-q.x,dy=p.y-q.y,length=Math.hypot(dx,dy);return length>0?<View key={key} style={{position:'absolute',left:(q.x+p.x-length)/2,top:(q.y+p.y)/2-weight/2,width:length,height:weight,backgroundColor:color,transform:[{rotate:Math.atan2(dy,dx)+'rad'}]}}/>:null;}
+ const controls=[{label:'Zoom in',run:()=>setVp(v=>({...v,zoom:Math.min(8,v.zoom*2)}))},{label:'Zoom out',run:()=>setVp(v=>({...v,zoom:Math.max(.125,v.zoom/2)}))},{label:'Map left',run:()=>setVp(v=>({...v,panX:Math.max(-4,v.panX-.2)}))},{label:'Map right',run:()=>setVp(v=>({...v,panX:Math.min(4,v.panX+.2)}))},{label:'Map up',run:()=>setVp(v=>({...v,panY:Math.max(-4,v.panY-.2)}))},{label:'Map down',run:()=>setVp(v=>({...v,panY:Math.min(4,v.panY+.2)}))},{label:'Fit route',run:()=>setVp(initialViewport)},{label:showCoast?'Hide coastline':'Show coastline',run:()=>setShowCoast(v=>!v)}];
+ return <View style={{gap:8}}><Text style={{color:c.fg,fontWeight:'600'}}>{t(model.route?'Recorded route':'Recorded coordinates')}</Text><Text style={{color:c.muted,fontSize:12}}>{t(showCoast?'Natural Earth coastline · low detail, offline':'Coordinate plot · no basemap or external service')}</Text><View onLayout={e=>setWidth(e.nativeEvent.layout.width)} style={{height,overflow:'hidden',backgroundColor:c.fill,borderRadius:8,borderWidth:1,borderColor:c.line}}>{background?.segments.map(([a,b],i)=>line(a,b,'coast:'+i,c.muted,1))}{segments.flatMap((s,j)=>s.flatMap((p,i)=>{const q=s[i-1];return [model.route&&q?line(q,p,j+':l:'+i,c.accent,2):null,p.x>=0&&p.x<=width&&p.y>=0&&p.y<=height?<View key={j+':p:'+i} style={{position:'absolute',left:p.x-2,top:p.y-2,width:4,height:4,borderRadius:2,backgroundColor:c.accent}}/>:null];}))}{!count?<Text style={{color:c.muted,padding:16}}>{t('No valid coordinates.')}</Text>:null}</View><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{controls.map(x=><Pressable key={x.label} accessibilityRole="button" onPress={x.run} style={{padding:10,minHeight:44,borderRadius:6,backgroundColor:c.fill}}><Text style={{color:c.fg,fontSize:12}}>{t(x.label)}</Text></Pressable>)}</View>{background?.limited?<Text style={{color:c.muted,fontSize:12}}>{t('Coastline display limited.')}</Text>:null}<Text style={{color:c.muted,fontSize:12}}>{count} / {model.rows} {t('valid points')} · {t('Missing/invalid coordinates: ')}{model.missingCoordinates}{model.route?' · '+t('Missing/invalid times: ')+(model.missingTime+model.invalidTime):''}</Text></View>;
 }

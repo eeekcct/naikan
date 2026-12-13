@@ -6,10 +6,13 @@ module.exports = ({config}) => {
   if (config.android?.package !== 'io.github.eeekcct.naikan') {
     throw new Error('Unexpected Android production application ID');
   }
+  const raw = process.env.NAIKAN_PREVIEW_VERSION_CODE;
+  const versionCode = raw === undefined ? 1 : Number(raw);
+  if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2100000000) throw new Error('Invalid preview version code');
   return {
     ...config,
     name: 'Naikan Preview',
     scheme: 'naikan-preview',
-    android: {...config.android, package: 'io.github.eeekcct.naikan.preview'},
+    android: {...config.android, package: 'io.github.eeekcct.naikan.preview', versionCode},
   };
 };
