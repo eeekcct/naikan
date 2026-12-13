@@ -1,16 +1,22 @@
 package expo.modules.naikanprivacy
 
 import android.app.Activity
+import android.content.Context
+import android.graphics.Rect
+import android.view.ViewTreeObserver
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.view.Gravity
+import expo.modules.kotlin.AppContext
+import expo.modules.kotlin.views.ExpoView
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.WeakHashMap
+import java.util.UUID
 
 // All state and view operations run on Android's main thread. Activity lifecycle
 // hooks are installed by the config plugin, independently of the JS scheduler.
@@ -24,6 +30,7 @@ object PrivacyCover {
   private var nextLease = 0L
   // A recreated Activity must inherit the outstanding cover, not an unlocked state.
   private var leaseId = ""
+  private var leaseOwner = ""
   private var epoch = 0
   private fun state(a: Activity) = states.getOrPut(a) { State() }
 
@@ -73,10 +80,11 @@ object PrivacyCover {
     if (leaseId.isNotEmpty()) show(a, s)
   }
   fun destroyed(a: Activity) { states.remove(a)?.let { hide(it) } }
-  fun arm(a: Activity): String {
+  fun arm(a: Activity, owner: String): String {
     val s = state(a)
     check(s.resumed) { "Activity is not active" }
     leaseId = (++nextLease).toString()
+    leaseOwner = owner
     epoch++
     show(a, s)
     return leaseId
@@ -97,25 +105,77 @@ object PrivacyCover {
     epoch++
     show(a, s)
   }
-  // Called only by the focused, laid-out connection gate, never on abort alone.
-  fun clear(a: Activity, lease: String): Boolean {
+  // A native marker in the focused safe root is the only route for clearing
+  // a closed lease. Empty lease may recover a previous JS runtime, never the
+  // currently active runtime's lease. Match the epoch again after traversal.
+  fun gateTicket(a: Activity, lease: String, owner: String): Int {
     val s = state(a)
-    if (!s.resumed || leaseId != lease) return false
+    val matches = if (lease.isEmpty()) leaseId.isNotEmpty() && leaseOwner != owner
+                  else leaseId == lease && leaseOwner == owner
+    return if (s.resumed && matches) epoch else -1
+  }
+  fun clearAtGate(a: Activity, lease: String, owner: String, ticket: Int) {
+    if (ticket < 0 || gateTicket(a, lease, owner) != ticket) return
     leaseId = ""
+    leaseOwner = ""
     epoch++
-    hide(s)
-    return true
+    hide(state(a))
+  }
+}
+
+// This marker exists only in a focused, nonprivate index root. Wait for a
+// native pre-draw after layout, then the next animation frame, not JS RAFs.
+class PrivacyGateView(context: Context, private val host: AppContext) : ExpoView(context, host) {
+  private var lease: String? = null
+  private var owner = ""
+  private var pending = false
+  private var observer: ViewTreeObserver? = null
+  private fun eligible() = isAttachedToWindow && isShown && width > 0 && height > 0 &&
+    windowVisibility == View.VISIBLE && getGlobalVisibleRect(Rect())
+  private val listener = ViewTreeObserver.OnPreDrawListener {
+    val id = lease
+    val activity = host.currentActivity
+    val runtime = owner
+    if (!pending && id != null && activity != null && eligible()) {
+      val ticket = PrivacyCover.gateTicket(activity, id, runtime)
+      if (ticket >= 0) {
+        pending = true
+        postOnAnimation {
+          pending = false
+          if (lease == id && owner == runtime && eligible() && host.currentActivity === activity)
+            PrivacyCover.clearAtGate(activity, id, runtime, ticket)
+        }
+      }
+    }
+    true
+  }
+  fun configure(value: String?, runtime: String) {
+    lease = value
+    owner = runtime
+    invalidate()
+  }
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    observer = viewTreeObserver.also { it.addOnPreDrawListener(listener) }
+  }
+  override fun onDetachedFromWindow() {
+    observer?.let { if (it.isAlive) it.removeOnPreDrawListener(listener) }
+    observer = null
+    super.onDetachedFromWindow()
   }
 }
 
 class NaikanPrivacyModule : Module() {
+  private val runtimeId = UUID.randomUUID().toString()
   private fun activity() = appContext.currentActivity ?: error("Activity unavailable")
   override fun definition() = ModuleDefinition {
     Name("NaikanPrivacy")
-    AsyncFunction("arm") { PrivacyCover.arm(activity()) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("arm") { PrivacyCover.arm(activity(), runtimeId) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
     AsyncFunction("seal") { lease: String -> PrivacyCover.seal(activity(), lease) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("clear") { lease: String -> PrivacyCover.clear(activity(), lease) }.runOnQueue(Queues.MAIN)
+    View(PrivacyGateView::class) {
+      Prop("lease") { view: PrivacyGateView, lease: String? -> view.configure(lease, runtimeId) }
+    }
   }
 }
