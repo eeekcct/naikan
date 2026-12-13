@@ -17,13 +17,14 @@ import java.util.WeakHashMap
 object PrivacyCover {
   private class State {
     var resumed = false
-    var lease = ""
-    var epoch = 0
     var cover: View? = null
     val accessibility = mutableMapOf<View, Int>()
   }
   private val states = WeakHashMap<Activity, State>()
   private var nextLease = 0L
+  // A recreated Activity must inherit the outstanding cover, not an unlocked state.
+  private var leaseId = ""
+  private var epoch = 0
   private fun state(a: Activity) = states.getOrPut(a) { State() }
 
   private fun contentDescriptionFor(a: Activity) =
@@ -60,43 +61,48 @@ object PrivacyCover {
     s.accessibility.forEach { (view, value) -> view.importantForAccessibility = value }
     s.accessibility.clear()
   }
-  fun resumed(a: Activity) { state(a).resumed = true }
+  fun resumed(a: Activity) {
+    val s = state(a)
+    s.resumed = true
+    if (leaseId.isNotEmpty()) show(a, s)
+  }
   fun paused(a: Activity) {
     val s = state(a)
     s.resumed = false
-    s.epoch++
-    if (s.lease.isNotEmpty()) show(a, s)
+    epoch++
+    if (leaseId.isNotEmpty()) show(a, s)
   }
   fun destroyed(a: Activity) { states.remove(a)?.let { hide(it) } }
   fun arm(a: Activity): String {
     val s = state(a)
     check(s.resumed) { "Activity is not active" }
-    s.lease = (++nextLease).toString()
-    s.epoch++
+    leaseId = (++nextLease).toString()
+    epoch++
     show(a, s)
-    return s.lease
+    return leaseId
   }
   fun ticket(a: Activity, lease: String): Int {
     val s = state(a)
-    return if (s.resumed && s.lease == lease) s.epoch else -1
+    return if (s.resumed && leaseId == lease) epoch else -1
   }
   fun release(a: Activity, lease: String, epoch: Int): Boolean {
     val s = state(a)
-    if (!s.resumed || s.lease != lease || s.epoch != epoch) return false
+    if (!s.resumed || leaseId != lease || this.epoch != epoch) return false
     hide(s)
     return true
   }
   fun seal(a: Activity, lease: String) {
     val s = state(a)
-    if (s.lease != lease) return
-    s.epoch++
+    if (leaseId != lease) return
+    epoch++
     show(a, s)
   }
   // Called only by the focused, laid-out connection gate, never on abort alone.
   fun clear(a: Activity, lease: String): Boolean {
     val s = state(a)
-    if (!s.resumed || s.lease != lease) return false
-    s.lease = ""
+    if (!s.resumed || leaseId != lease) return false
+    leaseId = ""
+    epoch++
     hide(s)
     return true
   }
