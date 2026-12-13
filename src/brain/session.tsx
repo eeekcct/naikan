@@ -107,7 +107,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
    c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();publicBlobCache.clear();
    setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
    setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
-  },undefined,undefined,AppState.currentState==='active',!!lease);
+  },undefined,undefined,lease?AppState.currentState==='active':AppState.currentState!=='background'&&AppState.currentState!=='inactive',!!lease);
   const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
   return()=>{sub.remove();monitor.stop();};
  },[library]);
