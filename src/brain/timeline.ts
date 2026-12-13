@@ -15,6 +15,6 @@ export function timelineRows(items:readonly Obj[],view:View){
 // Preserve date-only values and disclose the UTC display timezone for instants.
 export function formatTimelineDate(value:string,language:'ja'|'en'){
  const date=new Date(value);if(!Number.isFinite(date.getTime()))return value;
- const dateOnly=/^\\d{4}-\\d{2}-\\d{2}$/.test(value);
+ const dateOnly=/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
  try{return new Intl.DateTimeFormat(language==='ja'?'ja-JP':'en-GB',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric',...(dateOnly?{}:{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'})}).format(date);}catch{return value;}
 }

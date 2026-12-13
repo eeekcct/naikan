@@ -13,7 +13,7 @@ import {openVerification,copyVerificationCode} from './account-session';
 import type {ConnectionStage} from './connection-error';
 import {MAX_SOURCES} from './source-registry';
 import {HistoryOrigin,useTabHistory} from './tab-history-context';
-import {active,search,views,canonical,type Brain} from './model';
+import {active,search,views,canonical,type Brain,type Obj} from './model';
 import {Action,Copy,Heading,Objects,ObjectDetail,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
 import {decodeTabs,defaultTabs,resolveTab,scope,ICONS,tabId,type Tab} from './tabs';
 import {readTabs,writeTabs} from './tab-storage';
