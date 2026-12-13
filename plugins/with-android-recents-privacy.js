@@ -1,6 +1,8 @@
 // Keep Android Overview snapshots free of Brain data. Generated native files
 // are modified only during Expo prebuild, and template drift fails the build.
-const { withMainActivity } = require('expo/config-plugins');
+const { withMainActivity, withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 function protectRecents(source) {
   const marker = '// naikan: protect recents';
@@ -37,11 +39,34 @@ function installLifecycle(source) {
   }
   ` + match);
 }
-module.exports = config => withMainActivity(config, config => {
+const domains = ['root', 'file', 'database', 'sharedpref', 'external', 'device_root', 'device_file', 'device_database', 'device_sharedpref'];
+const exclusions = domains.map(domain => '    <exclude domain="' + domain + '" path="." />').join('\n');
+const extractionRules = '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n  <cloud-backup>\n' + exclusions + '\n  </cloud-backup>\n  <device-transfer>\n' + exclusions + '\n  </device-transfer>\n</data-extraction-rules>\n';
+const backupRules = '<?xml version="1.0" encoding="utf-8"?>\n<full-backup-content>\n' + exclusions + '\n</full-backup-content>\n';
+module.exports = config => {
+  config = withAndroidManifest(config, config => {
+    const app = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults);
+    app.$['android:allowBackup'] = 'false';
+    app.$['android:fullBackupContent'] = '@xml/naikan_no_backup';
+    app.$['android:dataExtractionRules'] = '@xml/naikan_no_transfer';
+    return config;
+  });
+  config = withDangerousMod(config, ['android', async config => {
+    const dir = path.join(config.modRequest.platformProjectRoot, 'app/src/main/res/xml');
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'naikan_no_backup.xml'), backupRules);
+    await fs.writeFile(path.join(dir, 'naikan_no_transfer.xml'), extractionRules);
+    return config;
+  }]);
+  return withMainActivity(config, config => {
   if (config.modResults.language !== 'kt') throw new Error('Naikan: Kotlin MainActivity required');
   config.modResults.contents = installLifecycle(protectRecents(config.modResults.contents));
   return config;
-});
+  });
+};
 module.exports.protectRecents = protectRecents;
 
 module.exports.installLifecycle = installLifecycle;
+
+module.exports.extractionRules = extractionRules;
+module.exports.backupRules = backupRules;
