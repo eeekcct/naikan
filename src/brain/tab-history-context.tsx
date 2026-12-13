@@ -6,6 +6,7 @@ import {recordTabHistory,validHistoryTab} from './tab-history';
 type History=ReadonlyMap<string,readonly string[]>;
 const EMPTY:History=new Map();
 const Context=createContext<{history:History;record(tab:string,id:string):void;clear(tab:string):void}|null>(null);
+export const WorkspaceOpenObject=createContext<((id:string)=>void)|undefined>(undefined);
 export const HistoryOrigin=createContext<string|undefined>(undefined);
 export function TabHistoryProvider({children}:{children:ReactNode}){
  const brain=useLibrary().library?.brain;
@@ -16,6 +17,6 @@ export function TabHistoryProvider({children}:{children:ReactNode}){
 }
 export function useTabHistory(tab:string){const ctx=useContext(Context);return {ids:ctx?.history.get(tab)??[],clear:()=>ctx?.clear(tab)};}
 export function useOpenObject(){
- const origin=useContext(HistoryOrigin),ctx=useContext(Context);
- return (id:string)=>{if(validHistoryTab(origin)){ctx?.record(origin,id);router.push({pathname:'/object/[id]',params:{id,originTab:origin}});}else router.push({pathname:'/object/[id]',params:{id}});};
+ const origin=useContext(HistoryOrigin),ctx=useContext(Context),workspace=useContext(WorkspaceOpenObject);
+ return (id:string)=>{if(workspace){if(validHistoryTab(origin))ctx?.record(origin,id);workspace(id);return;}if(validHistoryTab(origin)){ctx?.record(origin,id);router.push({pathname:'/object/[id]',params:{id,originTab:origin}});}else router.push({pathname:'/object/[id]',params:{id}});};
 }
