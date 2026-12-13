@@ -30,7 +30,6 @@ jobs:
       EXPO_PUBLIC_NAIKAN_PDF_PREVIEW: ${{ vars.NAIKAN_PDF_PREVIEW }}
       EXPO_PUBLIC_NAIKAN_BUILD_SHA: ${{ github.sha }}
       NAIKAN_PREVIEW_VERSION_CODE: ${{ github.run_number }}
-      EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID: ${{ vars.NAIKAN_GITHUB_CLIENT_ID }}
       ANDROID_BUILD_TOOLS: '37.0.0'
     defaults:
       run:

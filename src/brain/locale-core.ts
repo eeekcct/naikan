@@ -2,6 +2,15 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "GitHub App Client ID": "GitHub AppのClient ID",
+  "Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.": "読み取り専用のGitHub Appを作成し、Device Flowを有効にして対象リポジトリにインストールしてください。公開Client IDのみ入力します。",
+  "Save Client ID": "Client IDを保存",
+  "Remove Client ID": "Client IDを削除",
+  "Changing or removing the Client ID signs out the current account on this device.": "Client IDの変更・削除時には、この端末の現在のアカウントからログアウトします。",
+  "Set a GitHub App Client ID to sign in.": "ログインするにはGitHub AppのClient IDを設定してください。",
+  "Invalid GitHub App Client ID": "GitHub AppのClient IDが無効です。",
+  "Could not load GitHub App Client ID. Save it again.": "Client IDを読み込めませんでした。再度保存してください。",
+  "Could not change GitHub App Client ID. Retry saving before signing in.": "Client IDを変更できませんでした。ログイン前に再度保存してください。",
   "Independent tab preview": "独立タブの試験表示",
   "Return to regular navigation": "通常の画面に戻る",
   "Tab stacks remain separate in this preview. Edit connections and tab settings in the regular navigation.": "試験表示ではタブごとに画面履歴を保持します。接続・タブ設定の編集は通常画面で行ってください。",
