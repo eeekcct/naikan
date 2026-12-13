@@ -2,6 +2,8 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Enable automatic position saving": "読書位置の自動保存を有効にする",
+  "Disable automatic position saving": "読書位置の自動保存を無効にする",
   "Edit home": "ホームを編集",
   "Knowledge statistics": "知識の統計",
   "Search and Brain selection always stay visible.": "検索とBrain選択は常に表示されます。",
