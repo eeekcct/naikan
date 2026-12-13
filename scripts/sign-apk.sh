@@ -36,7 +36,7 @@ if "$tools/apksigner" verify "$tmp/input.apk" >/dev/null 2>&1; then
 fi
 "$tools/aapt" dump badging "$tmp/input.apk" > "$tmp/badging.txt"
 grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$tmp/badging.txt"
-cat "$tmp/badging.txt" | grep -E '^package:|^sdkVersion:|^targetSdkVersion:|^native-code:' || true
+grep -E '^package:|^sdkVersion:|^targetSdkVersion:|^native-code:' "$tmp/badging.txt" || true
 printf 'Reviewed source commit: %s\nAPK SHA-256: %s\n' "$expected" "$actual"
 echo "Checksum and package checks do not establish that the CI artifact is safe."
 read -r -p "Sign this reviewed preview APK with your local key? [y/N] " answer

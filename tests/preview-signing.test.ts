@@ -10,3 +10,17 @@ test('preview workflow never receives a signing key or signs an APK',()=>{
  const result=Bun.spawnSync(['bash','-n','scripts/sign-apk.sh']);
  expect(result.exitCode).toBe(0);
 });
+
+test('unsigned APK structural validator rejects signing metadata',()=>{
+ const result=Bun.spawnSync(['python3','-c',`import tempfile,zipfile,subprocess,pathlib
+with tempfile.TemporaryDirectory() as directory:
+ p=pathlib.Path(directory)/"test.apk"
+ with zipfile.ZipFile(p,"w") as z:
+  z.writestr("AndroidManifest.xml",b"fixture")
+  z.writestr("classes.dex",b"fixture")
+ assert subprocess.run(["python3","scripts/check-unsigned-apk.py",str(p)]).returncode==0
+ with zipfile.ZipFile(p,"a") as z: z.writestr("META-INF/CERT.RSA",b"fixture")
+ assert subprocess.run(["python3","scripts/check-unsigned-apk.py",str(p)]).returncode!=0
+`]);
+ expect(result.exitCode).toBe(0);
+});
