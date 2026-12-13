@@ -6,7 +6,12 @@ const path = require('node:path');
 
 function protectRecents(source) {
   const marker = '// naikan: protect recents';
-  if (source.includes(marker)) return source;
+  if (source.includes(marker)) {
+    const flag = source.indexOf('window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)', source.indexOf(marker));
+    const branch = source.indexOf('if (android.os.Build.VERSION.SDK_INT >= 33)', source.indexOf(marker));
+    if (flag < 0 || branch < 0 || flag > branch) throw new Error('Naikan: obsolete secure-window hooks; regenerate Android with expo prebuild --clean');
+    return source;
+  }
   const anchor = /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{/g;
   const matches = [...source.matchAll(anchor)];
   if (matches.length !== 1) throw new Error('Naikan: expected one Kotlin MainActivity.onCreate');
@@ -18,7 +23,13 @@ function protectRecents(source) {
 }
 function installLifecycle(source) {
   const marker = '// naikan: privacy lifecycle';
-  if (source.includes(marker)) return source;
+  if (source.includes(marker)) {
+    if (!source.includes('PrivacyCover.windowFocus(this, hasFocus)') ||
+        !source.includes('PrivacyCover.topResumed(this, isTopResumedActivity)')) {
+      throw new Error('Naikan: obsolete privacy lifecycle hooks; regenerate Android with expo prebuild --clean');
+    }
+    return source;
+  }
   if (/override fun (onPause|onResume|onDestroy|onWindowFocusChanged|onTopResumedActivityChanged)\s*\(/.test(source)) throw new Error('Naikan: existing activity lifecycle needs review');
   const anchor = /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{/g;
   if ([...source.matchAll(anchor)].length !== 1) throw new Error('Naikan: activity lifecycle anchor missing');
