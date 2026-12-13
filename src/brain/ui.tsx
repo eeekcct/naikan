@@ -4,7 +4,7 @@ import {galleryEntries,type GalleryEntry} from './gallery';
 import {Image} from 'expo-image';
 import {loadImage,imageMediaType} from './media';
 import {useLanguage,LocalText} from './language';
-import { Component,createContext,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject } from 'react';
+import { Component,createContext,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
 import { router } from 'expo-router';
 import { documentModel,type Inline,type Block } from '../core/reader-content';
@@ -24,7 +24,7 @@ type ScrollListener=(top:number,height:number)=>void;
 type ScrollBus={subscribe(fn:ScrollListener):()=>void};
 const ScrollContext=createContext<ScrollBus|null>(null);
 export function Screen({children}:{children:ReactNode}){
- const c=useColors(),viewport=useRef<View>(null),listeners=useRef(new Set<ScrollListener>()),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),last=useRef(0),generation=useRef(0);
+ const c=useColors(),viewport=useRef<ComponentRef<typeof View>>(null),listeners=useRef(new Set<ScrollListener>()),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),last=useRef(0),generation=useRef(0);
  const bus=useMemo<ScrollBus>(()=>({subscribe(fn){listeners.current.add(fn);return()=>{listeners.current.delete(fn);};}}),[]);
  useEffect(()=>()=>{generation.current++;if(timer.current!==undefined)clearTimeout(timer.current);},[]);
  return <View ref={viewport} collapsable={false} style={{flex:1,minHeight:0}}><ScrollContext.Provider value={bus}><ScrollView style={{flex:1,minHeight:0,backgroundColor:c.bg}} contentContainerStyle={{paddingHorizontal:20,paddingTop:18,gap:18,maxWidth:900,width:'100%',alignSelf:'center',paddingBottom:32}} keyboardShouldPersistTaps="handled" scrollEventThrottle={100} onScroll={event=>{
@@ -67,9 +67,9 @@ function ParagraphImages({media,block}:{media:InlineMedia;block:Extract<Block,{k
   return <View key={key} style={{gap:6}}><Action label={(active?t("Hide image: "):t("Preview image: "))+(alt||file.path)} onPress={()=>media.select(key)}/>{active?<PngImage key={key} b={media.b} o={media.o} c={file}/>:null}</View>;
  })}</>;
 }
-type ScrollTracking={root:RefObject<View|null>;layout:(index:number,event:LayoutChangeEvent)=>void};
+type ScrollTracking={root:RefObject<ComponentRef<typeof View>|null>;layout:(index:number,event:LayoutChangeEvent)=>void};
 function MarkdownBlocks({blocks,scale,source,onVisible}:{blocks:Block[];scale:number;source?:MediaContext;onVisible?:(index:number)=>void}){
- const [selected,setSelected]=useState<string|null>(null),root=useRef<View>(null),layouts=useRef(new Map<number,ParagraphLayout>()),bus=useContext(ScrollContext);
+ const [selected,setSelected]=useState<string|null>(null),root=useRef<ComponentRef<typeof View>>(null),layouts=useRef(new Map<number,ParagraphLayout>()),bus=useContext(ScrollContext);
  useEffect(()=>{if(!bus||!onVisible)return;let live=true;const remove=bus.subscribe((top,height)=>{root.current?.measureInWindow((_x,y,_w,_h)=>{if(!live)return;const index=visibleParagraph(layouts.current.values(),top-y,height);if(index!==undefined)onVisible(index);});});return()=>{live=false;remove();};},[bus,onVisible]);
  const tracking:ScrollTracking|undefined=onVisible?{root,layout:(index,event)=>{const {y,height}=event.nativeEvent.layout;layouts.current.set(index,{index,y,height});}}:undefined;
  const media=source?{...source,selected,select:(key:string)=>setSelected(v=>v===key?null:key)}:undefined;
