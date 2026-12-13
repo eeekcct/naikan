@@ -44,7 +44,13 @@ No check is marked complete solely by CI. A locally preview-signed APK is not a 
 - This standard preview leaves PDF, independent tab stacks, private images and encrypted private cache disabled. No GitHub App Client ID was configured at dispatch; private sign-in is not part of this APK's acceptance. Test each experiment separately only after the basic checks; do not use real private data.
 - The operator signs on their PC and performs all physical-device checks. Keep the preview key outside the checkout and CI. Follow [local signing](android-preview.md#sign-locally); verify the signed APK before installing. For a same-package update, check signer continuity and do not uninstall or clear data as a workaround.
 
-### Physical Android matrix — all pending
+### Physical Android smoke — partial
+
+- On the ARM64 MT07 tablet (Android 13/API 33), installed the preview signed with a dedicated operator-authorized local key; the installed base APK SHA-256 matched `5513a1fcba7770d3788ebff6101986894c17a768dcf11751ae05572d996d5677`. Cold launch returned `Status: ok` in 1,024 ms; the Japanese home screen rendered.
+- Bundled sample only: `Storage` returned two metadata matches. Body search ran and explicitly reported partial coverage (20/21). Books showed six works in two groups. Opened `An atlas of memory` → `First edition` → `Opening notes`; bookmarked the second paragraph, force-stopped the app, relaunched and resumed to the same chapter and saved paragraph. The landscape dark-mode reader screenshot showed the saved-position marker and body text without obvious clipping in that view. System theme and rotation settings were restored after testing.
+- Example Android process PSS samples: 114,881 KiB after search, 138,034 KiB in the reader, 121,802 KiB in dark landscape. These are snapshots, not a stress test or upper bound. No public repository, private authentication, offline synchronization, media/map, or broader error/performance coverage is implied.
+
+### Physical Android matrix — full acceptance still open
 
 Record device model, Android version, APK digest, and a pass/fail/not available result per item. Use only synthetic data and omit device identifiers, credentials and private data from shared evidence.
 
