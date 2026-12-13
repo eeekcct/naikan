@@ -1,20 +1,21 @@
-// Protect all Android application windows regardless of Brain visibility. Generated native files
+// Preserve authorization-resume shielding and backup exclusions. Generated native files
 // are modified only during Expo prebuild, and template drift fails the build.
 const { withMainActivity, withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-function protectRecents(source) {
+// Remove the exact legacy generated capture restriction when prebuilding an
+// existing native project. Reject an unexpected version instead of silently
+// retaining it. Fresh prebuilds never add capture restrictions.
+function removeLegacyCaptureRestrictions(source) {
   const marker = '// naikan: protect recents';
-  if (source.includes(marker)) return source;
-  const anchor = /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{/g;
-  const matches = [...source.matchAll(anchor)];
-  if (matches.length !== 1) throw new Error('Naikan: expected one Kotlin MainActivity.onCreate');
-  return source.replace(anchor, match => match + '\n    ' + marker + '\n' +
-    '    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)\n' +
-    '    if (android.os.Build.VERSION.SDK_INT >= 33) {\n' +
-    '      setRecentsScreenshotEnabled(false)\n' +
-    '    }\n');
+  if (!source.includes(marker)) return source;
+  const legacy = /[ \t]*\/\/ naikan: protect recents\r?\n[ \t]*window\.addFlags\(android\.view\.WindowManager\.LayoutParams\.FLAG_SECURE\)\r?\n[ \t]*if \(android\.os\.Build\.VERSION\.SDK_INT >= 33\) \{\r?\n[ \t]*setRecentsScreenshotEnabled\(false\)\r?\n[ \t]*\}\r?\n/g;
+  const matches = [...source.matchAll(legacy)];
+  if (matches.length !== 1) throw new Error('Naikan: obsolete capture hooks; regenerate Android with expo prebuild --clean');
+  const output = source.replace(legacy, '');
+  if (output.includes(marker)) throw new Error('Naikan: duplicate legacy capture hook');
+  return output;
 }
 function installLifecycle(source) {
   const marker = '// naikan: privacy lifecycle';
@@ -59,11 +60,11 @@ module.exports = config => {
   }]);
   return withMainActivity(config, config => {
   if (config.modResults.language !== 'kt') throw new Error('Naikan: Kotlin MainActivity required');
-  config.modResults.contents = installLifecycle(protectRecents(config.modResults.contents));
+  config.modResults.contents = installLifecycle(removeLegacyCaptureRestrictions(config.modResults.contents));
   return config;
   });
 };
-module.exports.protectRecents = protectRecents;
+module.exports.removeLegacyCaptureRestrictions = removeLegacyCaptureRestrictions;
 
 module.exports.installLifecycle = installLifecycle;
 
