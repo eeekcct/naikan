@@ -1,8 +1,8 @@
 import {expect,test} from 'bun:test';
 import {fixture,indexedFiles,fixtureSource} from '../src/brain/fixture';
 import {capturePublicSnapshot,restorePublicSnapshot,savePublicSnapshot,loadPublicSnapshot,type SnapshotStore} from '../src/brain/offline-snapshot';
-import {search} from '../src/brain/model';
-const name='owner/repo',identity='repo-42',commit='a'.repeat(40),files=indexedFiles(fixture),paths=['brain.json','index/all.json','objects/guide/body.md'];
+import {search,content,canonical} from '../src/brain/model';
+const name='owner/repo',identity='repo-42',commit='a'.repeat(40),files=indexedFiles(fixture),paths=['brain.json','index/all.json','objects/guide/object.json','objects/guide/body.md'];
 const online=()=>({...fixtureSource(files,identity,name+'@'+commit),label:name});
 test('restore exact acquired content offline and explicitly report missing files',async()=>{
  const c=new AbortController(),raw=await capturePublicSnapshot(online(),paths,c.signal);
@@ -10,6 +10,8 @@ test('restore exact acquired content offline and explicitly report missing files
  expect(restored.commit).toBe(commit);expect(restored.partial).toBe(true);
  expect(search(restored.brain,'garden')[0].id).toBe('guide');
  expect(await restored.source.read('objects/guide/body.md')).toBe(files['objects/guide/body.md']);
+ const guide=canonical(restored.brain,'guide')!;
+ expect(await content(restored.brain,guide,guide.content[0])).toBe(files['objects/guide/body.md']);
  await expect(restored.source.read('objects/notes/body.md')).rejects.toThrow('not downloaded');
  await expect(restored.source.listPaths!()).rejects.toThrow();
  c.abort();await expect(restored.source.read('brain.json')).rejects.toThrow('closed');

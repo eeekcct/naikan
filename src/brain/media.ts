@@ -64,12 +64,37 @@ export function pngPreview(bytes:Uint8Array){
 }
 // Baseline, single-scan JPEG only. Metadata is removed before native decoding.
 // Reject other frame types, multiple images/scans and unsupported coding modes.
+// Read only the IFD0 orientation tag, never follow thumbnail/GPS/Exif offsets.
+export function exifOrientation(bytes:Uint8Array):number|undefined{
+ if(bytes.length<14||![69,120,105,102,0,0].every((x,i)=>bytes[i]===x))return;
+ const d=new DataView(bytes.buffer,bytes.byteOffset+6,bytes.length-6),little=d.getUint16(0)===0x4949;
+ if(!little&&d.getUint16(0)!==0x4d4d||d.getUint16(2,little)!==42)return;
+ const offset=d.getUint32(4,little);
+ if(offset<8||offset>d.byteLength-2)return;
+ const count=d.getUint16(offset,little);
+ if(count>512||offset+2+count*12+4>d.byteLength)return;
+ let value:number|undefined;
+ for(let i=0;i<count;i++){
+  const at=offset+2+i*12;
+  if(d.getUint16(at,little)!==0x112)continue;
+  if(value!==undefined||d.getUint16(at+2,little)!==3||d.getUint32(at+4,little)!==1)return;
+  value=d.getUint16(at+8,little);
+  if(value<1||value>8)return;
+ }
+ return value;
+}
+// Construct a new minimal APP1 segment; none of the original metadata survives.
+export function orientationSegment(value:number){
+ if(!Number.isInteger(value)||value<1||value>8)throw Error('Invalid EXIF orientation');
+ return new Uint8Array([255,225,0,34,69,120,105,102,0,0,77,77,0,42,0,0,0,8,0,1,1,18,0,3,0,0,0,1,0,value,0,0,0,0,0,0]);
+}
+
 export function jpegPreview(bytes:Uint8Array){
  const invalid=()=>Error('Invalid or unsupported JPEG.');
  if(bytes.length<12||bytes.length>LIMIT||bytes[0]!==255||bytes[1]!==216)throw invalid();
  const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  const parts:Uint8Array[]=[bytes.subarray(0,2)];
- let at=2,width=0,height=0,components=0,segments=0;
+ let at=2,width=0,height=0,components=0,segments=0,orientation:number|undefined,seenExif=false;
  const ids=new Set<number>();
  while(at<bytes.length){
   const start=at;
@@ -105,9 +130,10 @@ export function jpegPreview(bytes:Uint8Array){
     if(m===0||m>=0xd0&&m<=0xd7)continue;
     if(m!==0xd9||i!==bytes.length||i<=end+2)throw invalid();
     parts.push(bytes.subarray(start,i));
+    if(orientation!==undefined&&orientation!==1)parts.splice(1,0,orientationSegment(orientation));
     const result=new Uint8Array(parts.reduce((n,v)=>n+v.length,0));let pos=0;
     for(const part of parts){result.set(part,pos);pos+=part.length;}
-    return {uri:'data:image/jpeg;base64,'+base64(result),width,height};
+    return {uri:'data:image/jpeg;base64,'+base64(result),width:orientation!==undefined&&orientation>=5?height:width,height:orientation!==undefined&&orientation>=5?width:height};
    }
    throw invalid();
   }else if(marker===0xc4||marker===0xdb||marker===0xdd){
@@ -115,6 +141,9 @@ export function jpegPreview(bytes:Uint8Array){
   }else if(marker>=0xe0&&marker<=0xef||marker===0xfe){
    // Reject Adobe color transforms rather than silently misrepresent CMYK/RGB.
    if(marker===0xee)throw invalid();
+   if(marker===0xe1&&end-p>=6&&[69,120,105,102,0,0].every((x,i)=>bytes[p+i]===x)){
+    if(seenExif)throw invalid();seenExif=true;orientation=exifOrientation(bytes.subarray(p,end));
+   }
    at=end;continue;
   }else throw invalid();
   parts.push(bytes.subarray(start,end));at=end;
