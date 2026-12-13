@@ -45,3 +45,5 @@ test('invalid input does not erase login or persist a PAT as a client ID',async(
 });
 
 test('a repository removed from the app installation cannot be authorized, even if public',async()=>{const m=setup();const publicRepo={name:'owner/public',identity:'repo-43',private:false};m.io.list=async()=>[publicRepo];await m.account.login();expect(m.view.repositories).toEqual([publicRepo]);m.io.list=async()=>[];await expect(m.account.authorize(publicRepo.identity,new AbortController().signal)).rejects.toThrow('Could not verify');});
+
+test('unlisted public repository cannot start authorization or reach repository transport',async()=>{const m=setup();await m.account.login();let calls=0;m.io.list=async()=>{calls++;return [repo];};await expect(m.account.authorize('repo-999',new AbortController().signal)).rejects.toThrow('Choose an authorized repository');expect(calls).toBe(0);});
