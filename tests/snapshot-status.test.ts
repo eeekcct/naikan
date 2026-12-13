@@ -11,3 +11,5 @@ test('snapshot status distinguishes a pinned remote snapshot from an offline sam
  expect(snapshotStatus(s,NaN)).toBeUndefined();
  expect(snapshotStatus({...s,key:'owner/repo@abc'},123)).toBeUndefined();
 });
+
+test('snapshot status accepts SHA-256 but rejects malformed or newline-terminated commits',()=>{const commit='c'.repeat(64),s={...sample,key:'owner/repo@'+commit,identity:'repo-1'};expect(snapshotStatus(s,123)?.commit).toBe(commit);expect(snapshotStatus({...s,key:s.key+'\n'},123)).toBeUndefined();expect(snapshotStatus({...s,key:commit},123)).toBeUndefined();});

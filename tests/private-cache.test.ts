@@ -28,3 +28,5 @@ test('failed erasure remains retryable without reopening the closed session',asy
  await expect(s.close()).rejects.toThrow('disk deletion failed');expect(h.destroyed()).toBe(true);
  await expect(s.read()).rejects.toThrow('closed');fail=false;await s.close();expect(h.raw()).toBeNull();
 });
+
+test('SHA-256 private cache scope remains bound to the full commit and does not accept a shortened ID',async()=>{const h=harness(),signal=new AbortController().signal,commit='b'.repeat(64),s=privateCacheSession({...scope,commit},signal,h.cipher,h.store);await s.save('synthetic');expect(await s.read()).toBe('synthetic');const other=privateCacheSession({...scope,commit:commit.slice(0,40)},signal,h.cipher,h.store);await expect(other.read()).rejects.toThrow();await s.close();});

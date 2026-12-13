@@ -66,3 +66,5 @@ The public connection settings also offer an explicit clear-cache-and-refresh ac
 
 ### Native login required
 On native devices the first screen requires a user-configured GitHub App Client ID and Device Flow login. Public and private repositories are both selected from the App's authorized installation list; there is no anonymous repository entry. Each open/refresh rechecks membership, identity and visibility; public offline copies require online authorization to open. Web remains an isolated synthetic preview. Native auth acceptance is still outstanding.
+
+Git snapshots support SHA-1 and SHA-256 object IDs with consistent format validation and exact-byte Git blob hashing. Portable Brain Protocol SHA-256 integrity checks remain unchanged. See [private connection design](docs/private-connection.md).
