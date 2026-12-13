@@ -105,6 +105,9 @@ try {
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await clickTab('more'); await click('日本語'); await text('言語');
   await clickTab('home'); await text('最近の更新'); await text('Sample library'); await nav('/'); await text('最近の更新'); await screenshot('17-japanese-home'); await clickTab('entry:reading'); await click('A sky of paper'); await text('読み始める'); await click('読み始める'); await text('The sky was quiet'); await click('段落にしおりを付ける'); await text('段落を選択'); await click('段落を保存：2'); await text('読書位置を保存しました。'); await screenshot('18-japanese-reader'); await nav('/'); await text('最近の更新'); await clickTab('more'); await click('English'); await clickTab('home'); await text('Recent updates');
+  await clickTab('more'); await click('Edit home'); await text('Knowledge statistics'); await click('Hide section'); await click('Save home'); await text('Navigation');
+  await wait("Object.keys(localStorage).some(k=>k.startsWith('naikan.home.')&&localStorage.getItem(k)==='[\"recent\",\"collections\"]')",'saved home sections');
+  await nav('/'); await text('Recent updates'); await clickTab('more'); await click('Edit home'); await text('Show section: Knowledge statistics'); await click('Restore home defaults'); await click('Save home'); await text('Navigation'); await clickTab('home'); await text('Recent updates');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric; no external requests or console errors.');
