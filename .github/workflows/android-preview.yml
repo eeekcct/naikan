@@ -3,13 +3,6 @@ name: Android preview APK
 # Expensive native builds are intentionally opt-in. Do not build on push/PR.
 on:
   workflow_dispatch:
-    inputs:
-      signing:
-        description: 'Preview signing mode (stable requires configured secrets)'
-        required: true
-        default: disposable
-        type: choice
-        options: [disposable, stable]
 
 permissions:
   contents: read
@@ -72,14 +65,9 @@ jobs:
         run: |
           set -euo pipefail
           unset ENTRY_FILE
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
-            --no-daemon --max-workers=2 --console=plain
-      - name: Sign and verify preview APK
-        env:
-          SIGNING_MODE: ${{ inputs.signing }}
-          PREVIEW_KEYSTORE_B64: ${{ secrets.NAIKAN_PREVIEW_KEYSTORE_B64 }}
-          PREVIEW_PASSWORD: ${{ secrets.NAIKAN_PREVIEW_KEYSTORE_PASSWORD }}
-          PREVIEW_CERT_SHA256: ${{ vars.NAIKAN_PREVIEW_CERT_SHA256 }}
+          ./gradlew --init-script "$GITHUB_WORKSPACE/scripts/unsigned-preview.init.gradle" :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+            --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+      - name: Verify and package unsigned preview APK
         run: |
           set -euo pipefail
           umask 077
@@ -89,46 +77,23 @@ jobs:
           test "${#apks[@]}" = 1
           raw="${apks[0]}"
           test -s "$raw"
-          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-preview.XXXXXX")
-          trap 'rm -rf "$tmp"' EXIT
-          # Use a separately managed preview-only key. Never use a production key.
-          if [[ "$SIGNING_MODE" == stable ]]; then
-            test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_PASSWORD"
-            [[ "$PREVIEW_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
-            printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 --decode > "$tmp/preview.p12"
-            test -s "$tmp/preview.p12"
-          elif [[ "$SIGNING_MODE" == disposable ]]; then
-            PREVIEW_PASSWORD=preview-only
-            keytool -genkeypair -keystore "$tmp/preview.p12" -storetype PKCS12 \
-              -storepass preview-only -keypass preview-only -alias preview \
-              -keyalg RSA -keysize 2048 -validity 365 \
-              -dname 'CN=Naikan Preview Only' >/dev/null 2>&1
-          else
+          python3 scripts/check-unsigned-apk.py "$raw"
+          if "$tools/apksigner" verify "$raw"; then
+            echo 'Unexpected signed APK' >&2
             exit 1
           fi
-          export PREVIEW_PASSWORD
-          "$tools/zipalign" -f -P 16 4 "$raw" "$tmp/aligned.apk"
-          "$tools/apksigner" sign --ks "$tmp/preview.p12" --ks-key-alias preview \
-            --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \
-            --out "$tmp/naikan-preview.apk" "$tmp/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$tmp/naikan-preview.apk" > "$tmp/signature.txt"
-          if [[ "$SIGNING_MODE" == stable ]]; then
-            actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/signature.txt")
-            test "${actual,,}" = "${PREVIEW_CERT_SHA256,,}"
-          fi
-          "$tools/zipalign" -c -P 16 4 "$tmp/naikan-preview.apk"
-          "$tools/aapt" dump badging "$tmp/naikan-preview.apk" > "$tmp/badging.txt"
-          grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$tmp/badging.txt"
           out="$RUNNER_TEMP/naikan-preview"
           mkdir -p "$out"
-          install -m 0444 "$tmp/naikan-preview.apk" "$out/naikan-preview.apk"
-          install -m 0444 "$tmp/signature.txt" "$out/signature.txt"
-          install -m 0444 "$tmp/badging.txt" "$out/badging.txt"
+          "$tools/zipalign" -f -P 16 4 "$raw" "$out/naikan-unsigned.apk"
+          "$tools/zipalign" -c -P 16 4 "$out/naikan-unsigned.apk"
+          python3 scripts/check-unsigned-apk.py "$out/naikan-unsigned.apk"
+          "$tools/aapt" dump badging "$out/naikan-unsigned.apk" > "$out/badging.txt"
+          grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$out/badging.txt"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
-          (cd "$out" && sha256sum naikan-preview.apk > SHA256SUMS)
+          (cd "$out" && sha256sum naikan-unsigned.apk > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: naikan-preview-arm64-${{ github.run_id }}
+          name: naikan-unsigned-arm64-${{ github.run_id }}
           path: ${{ runner.temp }}/naikan-preview/
           if-no-files-found: error
           retention-days: 7
