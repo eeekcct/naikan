@@ -7,9 +7,8 @@ function native(){
   async ticket(lease){return active===lease?epoch:-1;},
   async release(lease,ticket){if(active!==lease||ticket!==epoch)return false;covered=false;return true;},
   async seal(lease){if(active===lease){epoch++;covered=true;}},
-  async clear(lease){if(active!==lease)return false;active='';covered=false;return true;},
  };
- return {bridge,pause:()=>{epoch++;covered=true;},covered:()=>covered};
+ return {bridge,clear:(lease:string)=>{if(active!==lease)return false;active='';covered=false;return true;},pause:()=>{epoch++;covered=true;},covered:()=>covered};
 }
 test('fresh authorization can uncover the same lease, old epoch cannot',async()=>{
  const n=native(),owner=new AbortController(),check=new AbortController();
@@ -29,6 +28,6 @@ test('aborted checks and sessions cannot request release; old clear cannot remov
  owner.abort();expect(await releasePrivacy(lease,ticket,new AbortController().signal)).toBe(false);
  const next=armPrivacy(n.bridge,new AbortController().signal);
  await next.id;
- expect(await n.bridge.clear(await lease.id)).toBe(false);
+ expect(n.clear(await lease.id)).toBe(false);
  expect(n.covered()).toBe(true);
 });
