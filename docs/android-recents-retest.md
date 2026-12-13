@@ -1,11 +1,13 @@
-# Android screen privacy acceptance (S09)
+# Android capture policy and authorization-resume acceptance
 
-The application uses FLAG_SECURE on every supported Android version, regardless of repository visibility, including the connection screen and public offline views. API 33+ additionally disables stored Recents screenshots. The native resume cover and authorization rules remain independent.
+Screenshots, screen recording and ordinary Android Overview/Recents previews are permitted. The application does not force FLAG_SECURE or disable Recents screenshots. The operating system or device administrator may impose separate restrictions. This applies regardless of Brain visibility.
 
-- Use synthetic data only. Verify the candidate build identity, APK digest, Android version and signer continuity.
-- Check direct Overview from a chapter and Home → Overview independently, including the live launcher transition and the resulting task card. Repeat after rotation, screen lock, rapid background/resume and task recreation. Check private, public, offline and connection views.
-- Confirm Android screenshots, screenrecord and nonsecure screen sharing cannot capture application content. On devices where the capture is blocked entirely, record that outcome; do not treat a black recording alone as proof of safe Overview or resume behavior.
-- For S01 and S09, use a separately authorized external camera pointed at the synthetic test device (or direct observation where recording is unavailable). Review the actual display transition, including frames before authorization completes. Do not disable FLAG_SECURE or modify the candidate to obtain evidence.
-- Check normal authorized resume, revoked or unavailable authorization, login, reader navigation and public offline behavior. Record unsupported devices or unavailable evidence as unverified.
+The S09 capture/Recents concealment criterion is retired by design, not marked as a successful security test. Prior results remain historical. A Recents preview is not an authorization credential; reopening the actual app must still obey the authorization and session rules.
 
-This is Android activity protection, not a guarantee against external cameras, compromised OSes or every OEM implementation. Actual device acceptance remains separate from CI. The prior PR #45 result is historical; the earlier API 33 capture allowance no longer applies.
+- Use synthetic data only. Confirm normal screenshot and recording functionality on a device that permits them.
+- Preserve the native private-session cover on Activity pause/resume. On returning to the actual application, require fresh authorization before the private reader is uncovered. Valid authorization restores the same session; revoked or unavailable authorization closes it.
+- Verify that Back, deep links, navigation and stale responses do not reopen an invalid session.
+- Preserve backup/transfer exclusions, token storage and deletion checks, and private data non-persistence. Do not treat screenshots intentionally created by the user or OS-generated task previews as application-managed content caches.
+- Check normal lifecycle, rotation and public offline behavior. Record unsupported devices or unavailable evidence as unverified.
+
+Capture permission and Overview visibility are not release blockers. Authorization, credential handling, unintended application persistence and stability remain separate acceptance requirements.
