@@ -1,8 +1,8 @@
 import {File,Paths} from 'expo-file-system';
 import * as SecureStore from 'expo-secure-store';
-import {slotStore,MAX_RECORD_BYTES} from './offline-slot-store';
+import {slotStore,MAX_RECORD_BYTES,type Slot} from './offline-slot-store';
 const key='naikan.offline.pointer.v1';
-const file=(slot:0|1)=>new File(Paths.document,'naikan-public-offline-'+slot+'.json');
+const file=(slot:Slot)=>new File(Paths.document,'naikan-public-offline-'+slot+'.json');
 export const offlineAvailable=true;
 export const offlineStore=slotStore({
  readPointer:()=>SecureStore.getItemAsync(key),

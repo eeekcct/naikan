@@ -16,7 +16,7 @@ type State={account:AccountView;accountEnabled:boolean;login():void;reloadAccoun
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>(),[registry,setRegistry]=useState<Registry>(emptyRegistry),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState(false);
- const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null),offlineDeleting=useRef(false);
+ const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null),offlineDeleting=useRef(0);
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
  useEffect(()=>{const a=new AccountSession(setAccount);accountRef.current=a;void a.restore();return()=>{a.dispose();accountRef.current=null;};},[]);
  const ref=useRef<AbortController|null>(null),saved=useRef<Registry>(emptyRegistry()),readyRef=useRef(false),mounted=useRef(false),writeQueue=useRef(Promise.resolve()),writeGeneration=useRef(0),blocked=useRef(false);
@@ -77,10 +77,10 @@ export function LibraryProvider({children}:{children:ReactNode}){
   cancelOffline();ref.current?.abort();const c=new AbortController();ref.current=c;setBusy(true);setLibrary(undefined);setError(undefined);setOfflineNotice(undefined);
   void loadPublicSnapshot(offlineStore,expected,c.signal).then(result=>{if(c.signal.aborted)return;if(!result)throw Error('No offline copy for this repository.');result.brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Offline copy is invalid.');c.abort();setBusy(false);}};setLibrary({source:result.source,brain:result.brain,offline:{commit:result.commit,capturedAt:result.capturedAt}});},()=>{throw Error('Offline copy unavailable.');}).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Offline copy unavailable.');}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
  }
- function deleteOfflineCopy(){
-  if(!offlineAvailable||offlineDeleting.current)return;
-  offlineDeleting.current=true;cancelOffline();setOfflineNotice('Clearing offline copy…');
-  void offlineStore.clear().then(()=>setOfflineNotice('Offline copy cleared.'),()=>setOfflineNotice('Could not clear offline copy. Retry deletion.')).finally(()=>{offlineDeleting.current=false;});
+ function deleteOfflineCopy(identity?:string){
+  if(!offlineAvailable)return;
+  offlineDeleting.current++;cancelOffline();setOfflineNotice('Clearing offline copy…');
+  void (identity?offlineStore.remove(identity):offlineStore.clear()).then(()=>setOfflineNotice('Offline copy cleared.'),()=>setOfflineNotice('Could not clear offline copy. Retry deletion.')).finally(()=>{offlineDeleting.current--;});
  }
  function clearOffline(){
   if(!offlineAvailable)return;
@@ -95,7 +95,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   ref.current?.abort();setBusy(false);
   const current=saved.current;if(!current.repositories.some(r=>r.identity===identity))return;
   const next=removeRepository(current,identity);
-  deleteOfflineCopy();
+  deleteOfflineCopy(identity);
   // Close the current source before removing its registration. Clear memory
   // shard reuse, not reading positions or tabs (they remain local preferences).
   if(current.selected.kind==='public'&&current.selected.identity===identity){ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(next);void load({kind:'sample'},undefined,false);}
