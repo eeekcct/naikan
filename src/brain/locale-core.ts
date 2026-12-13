@@ -2,6 +2,18 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Device diagnostics": "端末の診断情報",
+  "Hide diagnostics": "診断情報を隠す",
+  "App version: ": "アプリバージョン：",
+  "Build commit: ": "ビルドコミット：",
+  "Source objects: ": "項目数：",
+  "Snapshot request count: ": "スナップショット通信回数：",
+  "Offline storage usage": "オフライン保存容量",
+  "Storage usage unavailable.": "保存容量を取得できません。",
+  "Saved copy ": "保存コピー ",
+  "No saved offline copies.": "オフラインコピーはありません。",
+  "Refresh diagnostics": "診断情報を更新",
+  "Diagnostics contain counts, not credentials or document text.": "診断情報には件数のみを含み、認証情報や本文は含めません。",
   "Search downloaded text": "取得済み本文を検索",
   "Searching text…": "本文を検索中…",
   "Body search unavailable.": "本文検索を利用できません。",
