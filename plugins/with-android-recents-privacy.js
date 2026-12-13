@@ -1,4 +1,4 @@
-// Keep Android Overview snapshots free of Brain data. Generated native files
+// Protect all Android application windows regardless of Brain visibility. Generated native files
 // are modified only during Expo prebuild, and template drift fails the build.
 const { withMainActivity, withAndroidManifest, withDangerousMod, AndroidConfig } = require('expo/config-plugins');
 const fs = require('node:fs/promises');
@@ -11,10 +11,9 @@ function protectRecents(source) {
   const matches = [...source.matchAll(anchor)];
   if (matches.length !== 1) throw new Error('Naikan: expected one Kotlin MainActivity.onCreate');
   return source.replace(anchor, match => match + '\n    ' + marker + '\n' +
+    '    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)\n' +
     '    if (android.os.Build.VERSION.SDK_INT >= 33) {\n' +
     '      setRecentsScreenshotEnabled(false)\n' +
-    '    } else {\n' +
-    '      window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)\n' +
     '    }\n');
 }
 function installLifecycle(source) {
