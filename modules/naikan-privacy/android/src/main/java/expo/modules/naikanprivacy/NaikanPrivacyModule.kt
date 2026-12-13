@@ -1,0 +1,89 @@
+package expo.modules.naikanprivacy
+
+import android.app.Activity
+import android.graphics.Color
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import expo.modules.kotlin.functions.Queues
+import expo.modules.kotlin.modules.Module
+import expo.modules.kotlin.modules.ModuleDefinition
+import java.util.WeakHashMap
+
+// All state and view operations run on Android's main thread. Activity lifecycle
+// hooks are installed by the config plugin, independently of the JS scheduler.
+object PrivacyCover {
+  private class State {
+    var resumed = false
+    var lease = ""
+    var epoch = 0
+    var cover: View? = null
+  }
+  private val states = WeakHashMap<Activity, State>()
+  private var nextLease = 0L
+  private fun state(a: Activity) = states.getOrPut(a) { State() }
+
+  private fun show(a: Activity, s: State) {
+    if (s.cover != null) return
+    val decor = a.window.decorView as ViewGroup
+    val cover = View(a).apply {
+      setBackgroundColor(Color.BLACK)
+      isClickable = true
+      isFocusable = true
+      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+      contentDescription = "Checking access"
+      elevation = 10000f
+    }
+    decor.addView(cover, FrameLayout.LayoutParams(-1, -1))
+    cover.bringToFront()
+    s.cover = cover
+  }
+  private fun hide(s: State) {
+    val cover = s.cover ?: return
+    (cover.parent as? ViewGroup)?.removeView(cover)
+    s.cover = null
+  }
+  fun resumed(a: Activity) { state(a).resumed = true }
+  fun paused(a: Activity) {
+    val s = state(a)
+    s.resumed = false
+    s.epoch++
+    if (s.lease.isNotEmpty()) show(a, s)
+  }
+  fun destroyed(a: Activity) { states.remove(a)?.let { hide(it) } }
+  fun arm(a: Activity): String {
+    val s = state(a)
+    check(s.resumed) { "Activity is not active" }
+    s.lease = (++nextLease).toString()
+    return s.lease
+  }
+  fun ticket(a: Activity, lease: String): Int {
+    val s = state(a)
+    return if (s.resumed && s.lease == lease) s.epoch else -1
+  }
+  fun release(a: Activity, lease: String, epoch: Int): Boolean {
+    val s = state(a)
+    if (!s.resumed || s.lease != lease || s.epoch != epoch) return false
+    hide(s)
+    return true
+  }
+  // Called only by the focused, laid-out connection gate, never on abort alone.
+  fun clear(a: Activity, lease: String): Boolean {
+    val s = state(a)
+    if (!s.resumed || s.lease != lease) return false
+    s.lease = ""
+    hide(s)
+    return true
+  }
+}
+
+class NaikanPrivacyModule : Module() {
+  private fun activity() = appContext.currentActivity ?: error("Activity unavailable")
+  override fun definition() = ModuleDefinition {
+    Name("NaikanPrivacy")
+    AsyncFunction("arm") { PrivacyCover.arm(activity()) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("clear") { lease: String -> PrivacyCover.clear(activity(), lease) }.runOnQueue(Queues.MAIN)
+  }
+}
