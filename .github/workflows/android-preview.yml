@@ -20,6 +20,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
       NAIKAN_ANDROID_PREVIEW: '1'
+      EXPO_PUBLIC_NAIKAN_PDF_PREVIEW: ${{ vars.NAIKAN_PDF_PREVIEW }}
       EXPO_PUBLIC_NAIKAN_BUILD_SHA: ${{ github.sha }}
       NAIKAN_PREVIEW_VERSION_CODE: ${{ github.run_number }}
       EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID: ${{ vars.NAIKAN_GITHUB_CLIENT_ID }}
@@ -59,6 +60,11 @@ jobs:
           set -euo pipefail
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
             'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+          # Experimental native code is not autolinked unless explicitly selected.
+          if [[ "$EXPO_PUBLIC_NAIKAN_PDF_PREVIEW" == '1' ]]; then
+            mkdir -p modules
+            cp -R experimental/native-modules/naikan-pdf modules/
+          fi
           bun --no-env-file x --no-install expo prebuild --platform android --no-install
           git diff --exit-code -- bun.lock
       - name: Assemble standalone arm64 APK
