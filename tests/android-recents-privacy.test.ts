@@ -22,7 +22,13 @@ test('native pause covers before React pause and resume checks remain native',()
  const output=installLifecycle(protectRecents(template));
  expect(output.indexOf('PrivacyCover.paused(this)')).toBeLessThan(output.indexOf('super.onPause()'));
  expect(output.indexOf('PrivacyCover.resumed(this)')).toBeLessThan(output.indexOf('super.onResume()'));
+ expect(output.indexOf('PrivacyCover.windowFocus(this, hasFocus)')).toBeGreaterThan(-1);
+ expect(output.indexOf('PrivacyCover.windowFocus(this, hasFocus)')).toBeLessThan(output.indexOf('super.onWindowFocusChanged(hasFocus)'));
+ expect(output.indexOf('PrivacyCover.topResumed(this, isTopResumedActivity)')).toBeGreaterThan(-1);
+ expect(output.indexOf('PrivacyCover.topResumed(this, isTopResumedActivity)')).toBeLessThan(output.indexOf('super.onTopResumedActivityChanged(isTopResumedActivity)'));
  expect(installLifecycle(output)).toBe(output);
+ expect(()=>installLifecycle(output.replace('PrivacyCover.windowFocus(this, hasFocus)','oldHook()'))).toThrow('obsolete privacy lifecycle hooks');
+ expect(()=>installLifecycle(template.replace('class MainActivity','override fun onWindowFocusChanged(hasFocus: Boolean) {}\nclass MainActivity'))).toThrow();
  expect(()=>installLifecycle(template.replace('class MainActivity','override fun onPause() {}\nclass MainActivity'))).toThrow();
 });
 test('backup rules exclude ordinary and device-protected storage in both transfer modes',()=>{
