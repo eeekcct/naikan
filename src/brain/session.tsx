@@ -1,6 +1,8 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AppState} from 'react-native';
 import {watchAuthorization} from './authorization-monitor';
+import {androidPrivacy,privacyBridge} from './privacy-platform';
+import {armPrivacy,privacyTicket,releasePrivacy,type PrivacyLease} from './privacy-core';
 import {bindPrivateReading} from './private-reading-session';
 import {offlineAvailable,offlineStore} from './offline-store';
 import {updatePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
@@ -16,10 +18,12 @@ import {clearIndexCache} from './index-cache';
 import {emptyRegistry,decodeRegistry,encodeRegistry,registerRepository,removeRepository,checkRepositoryIdentity,MAX_SOURCES,type Registry,type Selection} from './source-registry';
 import {readSources,writeSources} from './source-storage';
 type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;offline?:{commit:string;capturedAt:number}};
-type State={account:AccountView;accountEnabled:boolean;accountAvailable:boolean;configureAccount(value:string):void;login():void;reloadAccount():void;cancelAccount():void;logout():void;openPrivate(identity:string):void;library?:Library;busy:boolean;error?:string;connectionIssue?:ConnectionIssue;registry:Registry;storageWarning?:string;ready:boolean;connect(name:string):void;openSaved(identity:string):void;removeSaved(identity:string):void;resetSources():void;refreshWithoutCache():void;saveOffline():void;openOffline(identity:string):void;clearOffline():void;removeOffline(identity:string):void;offlineNotice?:string;retrySaving():void;demo():void;engineering():void;cancel():void};
+type State={privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;configureAccount(value:string):void;login():void;reloadAccount():void;cancelAccount():void;logout():void;openPrivate(identity:string):void;library?:Library;busy:boolean;error?:string;connectionIssue?:ConnectionIssue;registry:Registry;storageWarning?:string;ready:boolean;connect(name:string):void;openSaved(identity:string):void;removeSaved(identity:string):void;resetSources():void;refreshWithoutCache():void;saveOffline():void;openOffline(identity:string):void;clearOffline():void;removeOffline(identity:string):void;offlineNotice?:string;retrySaving():void;demo():void;engineering():void;cancel():void};
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>(),[registry,setRegistry]=useState<Registry>(emptyRegistry),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState(false);
+ const [privacy,setPrivacy]=useState<PrivacyLease>();
+ const privacyRef=useRef<PrivacyLease>();
  const [connectionIssue,setConnectionIssue]=useState<ConnectionIssue>();
  const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null),offlineDeleting=useRef(0);
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
@@ -64,6 +68,12 @@ export function LibraryProvider({children}:{children:ReactNode}){
   const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
   try{
    const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;
+   if(repo.private&&androidPrivacy){
+    const lease=armPrivacy(privacyBridge(),c.signal);
+    privacyRef.current=lease;setPrivacy(lease);
+    await lease.id;
+    if(c.signal.aborted)return;
+   }
    stage='repository';
    const source=await privateSource(repo.name,token,c.signal,repo.identity,expiresAt,failure=>{if(!c.signal.aborted)gate.close(failure);},repo.private?'private':'public');
    if(c.signal.aborted)return;gate.check();stage='brain';
@@ -83,13 +93,21 @@ export function LibraryProvider({children}:{children:ReactNode}){
   if(!accountAvailable||!library||library.offline||!library.source.identity||!accountRef.current)return;
   const c=ref.current,a=accountRef.current;if(!c||c.signal.aborted)return;
   const expected={identity:library.source.identity,name:library.source.label,private:!!library.source.private};
-  const monitor=watchAuthorization(c.signal,signal=>a.revalidate(expected,signal),result=>{
+  const lease=expected.private&&androidPrivacy?privacyRef.current:undefined;
+  const monitor=watchAuthorization(c.signal,async signal=>{
+   if(expected.private&&androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
+   const epoch=lease?await privacyTicket(lease,signal):-1;
+   if(lease&&epoch<0)return 'unavailable';
+   const result=await a.revalidate(expected,signal);
+   if(result!=='valid'||!lease)return result;
+   return await releasePrivacy(lease,epoch,signal)?'valid':'unavailable';
+  },result=>{
    if(c.signal.aborted||ref.current!==c)return;
    if(result==='unavailable')a.invalidateInventory();
    c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();publicBlobCache.clear();
    setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
    setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
-  },undefined,undefined,AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  },undefined,undefined,AppState.currentState==='active',!!lease);
   const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
   return()=>{sub.remove();monitor.stop();};
  },[library]);
@@ -138,7 +156,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   // Cancel any in-flight open before changing the list, including a queued
   // open of a repository that is not the previously selected connection.
   ref.current?.abort();setBusy(false);
-  const current=saved.current;if(!current.repositories.some(r=>r.identity===identity))return;
+  const current=saved.current;if(!current.repositories.some(r=>r.identity===identity)){setLibrary(undefined);return;}
   const next=removeRepository(current,identity);
   deleteOfflineCopy(identity);
   // Close the current source before removing its registration. Clear memory
@@ -159,6 +177,6 @@ export function LibraryProvider({children}:{children:ReactNode}){
   ref.current?.abort();cancelOffline();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();publicBlobCache.clear();
   void accountRef.current?.configure(id);
  }
- return <Context.Provider value={{account,accountAvailable,accountEnabled:!!account.clientId&&!account.configurationBlocked,configureAccount,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{ref.current?.abort();cancelOffline();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();cancelOffline();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.logout();if(!accountAvailable)void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,connectionIssue,registry,storageWarning,ready,connect:name=>{void name;setError('Select a repository authorized by your GitHub App.');},openSaved:identity=>{void openPrivate(identity);},removeSaved,resetSources,refreshWithoutCache,saveOffline,openOffline,clearOffline,removeOffline,offlineNotice,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setConnectionIssue(undefined);setError('Connection canceled');}}}>{children}</Context.Provider>;
+ return <Context.Provider value={{privacy,account,accountAvailable,accountEnabled:!!account.clientId&&!account.configurationBlocked,configureAccount,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{ref.current?.abort();cancelOffline();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();cancelOffline();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.logout();if(!accountAvailable)void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,connectionIssue,registry,storageWarning,ready,connect:name=>{void name;setError('Select a repository authorized by your GitHub App.');},openSaved:identity=>{void openPrivate(identity);},removeSaved,resetSources,refreshWithoutCache,saveOffline,openOffline,clearOffline,removeOffline,offlineNotice,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setLibrary(undefined);setBusy(false);setConnectionIssue(undefined);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}
