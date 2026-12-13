@@ -1,10 +1,14 @@
 import {expect,test} from 'bun:test';
 const {protectRecents,installLifecycle,extractionRules,backupRules}=require('../plugins/with-android-recents-privacy.js') as {protectRecents:(source:string)=>string;installLifecycle:(source:string)=>string;extractionRules:string;backupRules:string};
 const template='class MainActivity : ReactActivity() {\n  override fun onCreate(savedInstanceState: Bundle?) {\n    super.onCreate(null)\n  }\n}';
-test('protect recents before React activity initialization on all supported Android versions',()=>{
+test('apply secure window unconditionally before React startup, with additional API 33 recents protection',()=>{
  const output=protectRecents(template);
  expect(output).toContain('setRecentsScreenshotEnabled(false)');
- expect(output).toContain('FLAG_SECURE');
+ expect(output).toContain('window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)');
+ expect(output.indexOf('FLAG_SECURE')).toBeLessThan(output.indexOf('SDK_INT >= 33'));
+ expect(output.indexOf('FLAG_SECURE')).toBeLessThan(output.indexOf('super.onCreate'));
+ expect(output.match(/FLAG_SECURE/g)?.length).toBe(1);
+ expect(output).not.toContain('} else {');
  expect(output).toContain('SDK_INT >= 33');
  expect(output.indexOf('setRecentsScreenshotEnabled')).toBeLessThan(output.indexOf('super.onCreate'));
  expect(protectRecents(output)).toBe(output);
