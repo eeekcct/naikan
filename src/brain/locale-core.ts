@@ -2,6 +2,14 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "PDF preview unavailable.": "PDFプレビューを利用できません。",
+  "PDF previews": "PDFプレビュー",
+  "PDF page": "PDFページ",
+  "Previous page": "前のページ",
+  "Next page": "次のページ",
+  "Experimental PDF preview · trusted test documents only.": "試験的なPDF表示・信頼できるテスト資料のみ",
+  "Open PDF: ": "PDFを開く：",
+  "Close PDF: ": "PDFを閉じる：",
   "Tab history": "タブの閲覧履歴",
   "Hide tab history": "タブの閲覧履歴を隠す",
   "Clear tab history": "タブの閲覧履歴を消去",

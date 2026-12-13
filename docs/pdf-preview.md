@@ -1,0 +1,5 @@
+# Experimental Android PDF preview
+
+Uses Android PdfRenderer through an Android-only local Expo module, no extra npm package. Expo CNG generates the app project; the module is in modules/. Native compilation, renderer behavior, memory and process isolation are not established by JavaScript CI. Explicitly gated by EXPO_PUBLIC_NAIKAN_PDF_PREVIEW=1 and unavailable for private sources. The preview workflow reads NAIKAN_PDF_PREVIEW as a public variable. Use only trusted synthetic PDFs until isolation and real-device testing are complete. Android recommends an isolated process for untrusted documents; this candidate does not provide that guarantee. No external URL/viewer or JS in PDF; one page at a time, max 512 KiB file, 200 pages, 768×1024 pixels, temporary file in app cache deleted on completion (crash cleanup remains pending). Password-protected or unsupported PDFs fail. Not a text extractor or full PDF security validator. iOS/Web remain unsupported.
+
+References: https://developer.android.com/reference/android/graphics/pdf/PdfRenderer and https://docs.expo.dev/modules/get-started/.
