@@ -37,7 +37,8 @@
             "image": "./assets/images/naikan-splash-dark.png"
           }
         }
-      ]
+      ],
+      "./plugins/with-android-recents-privacy.js"
     ],
     "experiments": {
       "typedRoutes": true,
