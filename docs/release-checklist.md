@@ -63,3 +63,6 @@ Record device model, Android version, APK digest, and a pass/fail/not available 
 - [ ] Follow-up on an explicitly configured test build only: GitHub App installed on a synthetic repository with read-only access. Verify Device Flow consent and repository discovery, lack of access to an unselected repository, app logout and restart, and provider revocation on a separate authorized session. Check cached/private screens close and cannot reopen; no real private data before these checks and native transport/storage acceptance.
 
 Open gates: physical install and every device row above; native transport/storage for private data; production signing and distribution. A verified unsigned APK does not close any of these gates.
+
+### Revised native connection contract
+All native repository opens require a user-configured GitHub App Client ID and Device Flow, including public repositories. No anonymous public entry or native sample before login. Check denied/uninstalled public repositories, selected-only access and visibility changes; recheck authorization online before opening any public offline copy. Existing synthetic Web checks remain independent. Previous native sample smoke evidence is historical and does not establish acceptance of the revised login flow.

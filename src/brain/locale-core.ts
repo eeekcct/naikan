@@ -2,6 +2,13 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Connect to your Brain": "Brainに接続",
+  "Sign in with your GitHub App to open an authorized repository, public or private.": "公開・非公開を問わず、GitHub Appでログインし、認可されたリポジトリを開いてください。",
+  "No authorized repositories. Install the GitHub App on a repository and reload.": "認可済みのリポジトリがありません。GitHub Appを対象にインストールして再取得してください。",
+  "GitHub connection closed. Select an authorized repository again.": "GitHub接続を終了しました。認可済みリポジトリを再選択してください。",
+  "Unable to open authorized Brain. Check GitHub access.": "認可済みBrainを開けませんでした。GitHubのアクセス権を確認してください。",
+  "Select a repository authorized by your GitHub App.": "GitHub Appに認可されたリポジトリを選択してください。",
+  "Offline copy unavailable. Verify GitHub access online first.": "オフラインコピーを開けません。先にオンラインでGitHubのアクセス権を確認してください。",
   "GitHub App Client ID": "GitHub AppのClient ID",
   "Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.": "読み取り専用のGitHub Appを作成し、Device Flowを有効にして対象リポジトリにインストールしてください。公開Client IDのみ入力します。",
   "Save Client ID": "Client IDを保存",
