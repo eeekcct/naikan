@@ -1,9 +1,9 @@
 import {decodeAccount,encodeAccount,type Account,type AuthorizedRepository} from './account-core';
 import type {Credentials,DeviceCode} from './device-flow-core';
 import {beginAuthorization,finishAuthorization,renewAuthorization} from './device-flow';
-import {accountAvailable,readClientId,writeClientId,readAccount,writeAccount,listAuthorized,openVerification} from './account-platform';
+import {accountAvailable,readClientId,writeClientId,readAccount,writeAccount,listAuthorized,openVerification,copyVerificationCode} from './account-platform';
 import {normalizeClientId} from './client-id';
-export {openVerification,accountAvailable};
+export {openVerification,copyVerificationCode,accountAvailable};
 export type AccountView={clientId?:string;configurationReady?:boolean;configurationBlocked?:boolean;signedIn:boolean;working:boolean;signingOut?:boolean;userCode?:string;repositories:AuthorizedRepository[];error?:string};
 const platform={clientId:'',readClient:readClientId,writeClient:writeClientId,read:readAccount,write:writeAccount,begin:beginAuthorization,finish:finishAuthorization,renew:renewAuthorization,list:listAuthorized,now:Date.now};
 type AccountIO=Omit<typeof platform,'readClient'|'writeClient'>&{readClient?:typeof readClientId;writeClient?:typeof writeClientId};

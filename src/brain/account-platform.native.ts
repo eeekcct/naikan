@@ -1,3 +1,5 @@
+import * as Clipboard from 'expo-clipboard';
+import {copyUserCode} from './user-code';
 import {fetch} from 'expo/fetch';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
@@ -12,3 +14,5 @@ export const readAccount=()=>SecureStore.getItemAsync(key);
 export const writeAccount=(value:string)=>SecureStore.setItemAsync(key,value,{keychainAccessible:SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY});
 export const listAuthorized=(token:string,signal:AbortSignal)=>authorizedRepositories(fetch,token,signal);
 export async function openVerification(){await WebBrowser.openBrowserAsync(VERIFY_URL);}
+
+export const copyVerificationCode=(code:string)=>copyUserCode(code,value=>Clipboard.setStringAsync(value,{android:{isSensitive:true}}));

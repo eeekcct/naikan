@@ -1,6 +1,7 @@
 // GitHub App device authorization; no client secret or PAT.
 import {decodeUtf8} from '../core/config-input';
 import {dict} from './model';
+import {validUserCode} from './user-code';
 export const VERIFY_URL='https://github.com/login/device';
 const CODE_URL='https://github.com/login/device/code',TOKEN_URL='https://github.com/login/oauth/access_token';
 export type DeviceRequest={method:'POST';headers:Record<string,string>;body:string;credentials:'omit';redirect:'error';signal:AbortSignal};
@@ -38,7 +39,7 @@ function credentials(d:Record<string,unknown>,now:number):Credentials{
 }
 export async function startDeviceFlow(fetch:DeviceFetch,clientId:string,signal:AbortSignal,now=Date.now):Promise<DeviceCode>{
  const d=await post(fetch,CODE_URL,{client_id:client(clientId),scope:'offline_access'},signal);
- if(d.verification_uri!==VERIFY_URL||typeof d.device_code!=='string'||!/^[A-Za-z0-9_-]{16,256}$/.test(d.device_code)||typeof d.user_code!=='string'||!/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(d.user_code))throw Error('Invalid GitHub device authorization response');
+ if(d.verification_uri!==VERIFY_URL||typeof d.device_code!=='string'||!/^[A-Za-z0-9_-]{16,256}$/.test(d.device_code)||!validUserCode(d.user_code))throw Error('Invalid GitHub device authorization response');
  return {deviceCode:d.device_code,userCode:d.user_code,verificationUri:VERIFY_URL,expiresAt:now()+seconds(d.expires_in,900)*1000,interval:Math.max(5,seconds(d.interval,900))};
 }
 export function wait(ms:number,signal:AbortSignal):Promise<void>{
