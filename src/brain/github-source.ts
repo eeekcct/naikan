@@ -28,7 +28,7 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
    const declared=r.headers.get('content-length');if(declared!==null&&Number(declared)>cap)throw Error('Response limit exceeded');
    if(!r.body)throw Error('Streaming unavailable');const reader=r.body.getReader();const chunks:Uint8Array[]=[];let len=0;
    try{while(true){let chunk:Awaited<ReturnType<typeof reader.read>>;try{chunk=await reader.read();}catch{throw Error('GitHub response interrupted');}const {done,value}=chunk;if(done)break;if(value){len+=value.byteLength;if(len>cap)throw Error('Response limit exceeded');chunks.push(value);}}}finally{controller.abort();try{await reader.cancel();}catch{/* already closed */}}
-   const bytes=new Uint8Array(len);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}assertOpen();return bytes;
+   if(timedOut)throw new ConnectionFailure(stage,'GitHub request timed out');const bytes=new Uint8Array(len);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}assertOpen();return bytes;
   }catch(e){if(timedOut)throw new ConnectionFailure(stage,'GitHub request timed out');throw connectionFailure(e,stage);}finally{clearTimeout(timer);session.signal.removeEventListener('abort',abort);controller.abort();}
  }
  async function get(suffix:string,cap:number){const stage=requestStage(suffix),s=decodeUtf8(await getBytes(suffix,cap));if(s===undefined)throw new ConnectionFailure(stage,'Invalid UTF-8');try{return JSON.parse(s) as unknown;}catch{throw new ConnectionFailure(stage,'Invalid GitHub JSON response');}}

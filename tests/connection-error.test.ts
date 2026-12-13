@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
 import {ConnectionFailure,connectionFailure,pendingConnection} from '../src/brain/connection-error';
-import {copyUserCode} from '../src/brain/user-code';
+import {copyUserCode,validUserCode} from '../src/brain/user-code';
 test('a protocol error is sanitized even when an unsupported feature contains private text',()=>{
  expect(connectionFailure(Error('Unsupported required feature: secret-repository'), 'brain').issue).toEqual({stage:'brain',reason:'Unsupported required feature'});
  expect(connectionFailure(Error('ghu_secret https://api.github.com/repos/owner/private'),'brain').issue).toEqual({stage:'brain',reason:'Unexpected connection error'});
@@ -14,5 +14,5 @@ test('copy accepts only the displayed short-lived user code, never a token or de
  const copied:string[]=[];const write=async(v:string)=>{copied.push(v);return true;};
  expect(await copyUserCode('ABCD-EFGH',write)).toBe(true);
  for(const v of ['ghu_'+'A'.repeat(40),'D'.repeat(40),'ABCD-EFGH\n','abcd-efgh',''])expect(await copyUserCode(v,write)).toBe(false);
- expect(copied).toEqual(['ABCD-EFGH']);expect(await copyUserCode('ABCD-EFGH',async()=>false)).toBe(false);expect(await copyUserCode('ABCD-EFGH',async()=>{throw Error('clipboard unavailable');})).toBe(false);
+ expect(validUserCode('ABCD-EFGH\n')).toBe(false);expect(copied).toEqual(['ABCD-EFGH']);expect(await copyUserCode('ABCD-EFGH',async()=>false)).toBe(false);expect(await copyUserCode('ABCD-EFGH',async()=>{throw Error('clipboard unavailable');})).toBe(false);
 });
