@@ -15,7 +15,7 @@ export function privatePosition(brain:Brain,work:Obj):Position|null{
 }
 export function savePrivatePosition(brain:Brain,work:Obj,position:Position):boolean{
  const entries=store(brain);if(!entries||brain.objects.get(work.id)?.revision!==work.revision)return false;
- const p=decodePosition(JSON.stringify(position));if(!p||resolvePosition(brain,work,p).kind!=='ready')return false;
+ let p:Position|null;try{p=decodePosition(JSON.stringify(position));if(!p||resolvePosition(brain,work,p).kind!=='ready')return false;}catch{return false;}
  entries.delete(work.id);entries.set(work.id,p);
  while(entries.size>LIMIT)entries.delete(entries.keys().next().value!);
  return true;
