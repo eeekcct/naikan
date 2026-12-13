@@ -15,9 +15,33 @@ function protectRecents(source) {
     '      window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)\n' +
     '    }\n');
 }
+function installLifecycle(source) {
+  const marker = '// naikan: privacy lifecycle';
+  if (source.includes(marker)) return source;
+  if (/override fun (onPause|onResume|onDestroy)\s*\(/.test(source)) throw new Error('Naikan: existing activity lifecycle needs review');
+  const anchor = /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{/g;
+  if ([...source.matchAll(anchor)].length !== 1) throw new Error('Naikan: activity lifecycle anchor missing');
+  return source.replace(anchor, match => `
+  ${marker}
+  override fun onResume() {
+    expo.modules.naikanprivacy.PrivacyCover.resumed(this)
+    super.onResume()
+  }
+  override fun onPause() {
+    expo.modules.naikanprivacy.PrivacyCover.paused(this)
+    super.onPause()
+  }
+  override fun onDestroy() {
+    expo.modules.naikanprivacy.PrivacyCover.destroyed(this)
+    super.onDestroy()
+  }
+  ` + match);
+}
 module.exports = config => withMainActivity(config, config => {
   if (config.modResults.language !== 'kt') throw new Error('Naikan: Kotlin MainActivity required');
-  config.modResults.contents = protectRecents(config.modResults.contents);
+  config.modResults.contents = installLifecycle(protectRecents(config.modResults.contents));
   return config;
 });
 module.exports.protectRecents = protectRecents;
+
+module.exports.installLifecycle = installLifecycle;
