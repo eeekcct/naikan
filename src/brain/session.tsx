@@ -16,7 +16,7 @@ type State={account:AccountView;accountEnabled:boolean;login():void;reloadAccoun
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>(),[registry,setRegistry]=useState<Registry>(emptyRegistry),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState(false);
- const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null);
+ const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null),offlineDeleting=useRef(false);
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
  useEffect(()=>{const a=new AccountSession(setAccount);accountRef.current=a;void a.restore();return()=>{a.dispose();accountRef.current=null;};},[]);
  const ref=useRef<AbortController|null>(null),saved=useRef<Registry>(emptyRegistry()),readyRef=useRef(false),mounted=useRef(false),writeQueue=useRef(Promise.resolve()),writeGeneration=useRef(0),blocked=useRef(false);
@@ -66,22 +66,26 @@ export function LibraryProvider({children}:{children:ReactNode}){
  async function openPrivate(identity:string){if(!readyRef.current||!accountRef.current)return;ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setBusy(true);try{const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;const source=await privateSource(repo.name,token,c.signal,repo.identity,expiresAt,()=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('Private connection closed. Reopen from GitHub account.');c.abort();}});const brain=await openBrain(source);if(c.signal.aborted)return;if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');c.abort();}};setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});}catch{if(!c.signal.aborted){setError('Unable to open private Brain. Check GitHub access.');c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}}
  function cancelOffline(){offlineJob.current?.abort();offlineJob.current=null;}
  function saveOffline(){
-  if(!offlineAvailable||busy||offlineJob.current||!library?.brain||library.source.private||library.offline||!library.snapshot)return;
+  if(!offlineAvailable||busy||offlineDeleting.current||offlineJob.current||!library?.brain||library.source.private||library.offline||!library.snapshot)return;
   const b=library.brain,c=new AbortController(),active=ref.current;if(!active||active.signal.aborted)return;
-  offlineJob.current=c;const abort=()=>c.abort();active.signal.addEventListener('abort',abort,{once:true});setOfflineNotice('Saving offline copy…');
+  offlineJob.current=c;const abort=()=>{c.abort();if(offlineJob.current===c){offlineJob.current=null;setOfflineNotice(undefined);}};active.signal.addEventListener('abort',abort,{once:true});setOfflineNotice('Saving offline copy…');
   void offlinePaths(b,c.signal).then(paths=>savePublicSnapshot(offlineStore,b.source,paths,c.signal)).then(()=>{if(!c.signal.aborted)setOfflineNotice('Offline copy saved.');},()=>{if(!c.signal.aborted)setOfflineNotice('Could not save offline copy.');}).finally(()=>{active.signal.removeEventListener('abort',abort);if(offlineJob.current===c)offlineJob.current=null;});
  }
  function openOffline(identity:string){
-  if(!offlineAvailable||!readyRef.current||busy)return;
+  if(!offlineAvailable||!readyRef.current||busy||offlineDeleting.current)return;
   const expected=saved.current.repositories.find(r=>r.identity===identity);if(!expected)return;
   cancelOffline();ref.current?.abort();const c=new AbortController();ref.current=c;setBusy(true);setLibrary(undefined);setError(undefined);setOfflineNotice(undefined);
   void loadPublicSnapshot(offlineStore,expected,c.signal).then(result=>{if(c.signal.aborted)return;if(!result)throw Error('No offline copy for this repository.');result.brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Offline copy is invalid.');c.abort();setBusy(false);}};setLibrary({source:result.source,brain:result.brain,offline:{commit:result.commit,capturedAt:result.capturedAt}});},()=>{throw Error('Offline copy unavailable.');}).catch(e=>{if(!c.signal.aborted)setError(e instanceof Error?e.message:'Offline copy unavailable.');}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
  }
+ function deleteOfflineCopy(){
+  if(!offlineAvailable||offlineDeleting.current)return;
+  offlineDeleting.current=true;cancelOffline();setOfflineNotice('Clearing offline copy…');
+  void offlineStore.clear().then(()=>setOfflineNotice('Offline copy cleared.'),()=>setOfflineNotice('Could not clear offline copy. Retry deletion.')).finally(()=>{offlineDeleting.current=false;});
+ }
  function clearOffline(){
-  if(!offlineAvailable)return;cancelOffline();
+  if(!offlineAvailable)return;
   if(library?.offline){ref.current?.abort();setLibrary(undefined);void load({kind:'sample'},undefined,false);}
-  setOfflineNotice('Clearing offline copy…');
-  void offlineStore.clear().then(()=>setOfflineNotice('Offline copy cleared.'),()=>setOfflineNotice('Could not clear offline copy. Retry deletion.'));
+  deleteOfflineCopy();
  }
  function choose(selection:Selection,name?:string){if(readyRef.current)void load(selection,name);}
  function removeSaved(identity:string){
@@ -91,7 +95,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   ref.current?.abort();setBusy(false);
   const current=saved.current;if(!current.repositories.some(r=>r.identity===identity))return;
   const next=removeRepository(current,identity);
-  if(offlineAvailable){cancelOffline();void offlineStore.clear().catch(()=>setOfflineNotice('Could not clear offline copy. Retry deletion.'));}
+  deleteOfflineCopy();
   // Close the current source before removing its registration. Clear memory
   // shard reuse, not reading positions or tabs (they remain local preferences).
   if(current.selected.kind==='public'&&current.selected.identity===identity){ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(next);void load({kind:'sample'},undefined,false);}
@@ -103,7 +107,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   if(selection.kind!=='public'||library.source.identity!==selection.identity)return;
   ref.current?.abort();clearIndexCache();publicBlobCache.clear();void load(selection,undefined,false);
  }
- function resetSources(){if(!readyRef.current)return;if(offlineAvailable){cancelOffline();void offlineStore.clear().catch(()=>setOfflineNotice('Could not clear offline copy. Retry deletion.'));}ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
+ function resetSources(){if(!readyRef.current)return;deleteOfflineCopy();ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
  return <Context.Provider value={{account,accountEnabled,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError('Private connection closed. Select a repository after verifying GitHub access.');}void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.logout();void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,refreshWithoutCache,saveOffline,openOffline,clearOffline,offlineNotice,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}

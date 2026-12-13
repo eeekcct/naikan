@@ -43,6 +43,7 @@ export async function restorePublicSnapshot(record:string,expected:Scope,signal:
   files.set(path,bytes);
  }
  if(!files.has('brain.json'))throw Error('Offline manifest unavailable');
+ signal.addEventListener('abort',()=>files.clear(),{once:true});
  const readBytes=async(path:string)=>{open(signal);const bytes=files.get(path);if(!bytes)throw Error('Content not downloaded for offline viewing');return bytes.slice();};
  const source:Source={key:'offline:'+name+'@'+commit,identity,label:name,reuseIndex:false,paths:[...files.keys()],async has(path){open(signal);if(files.has(path))return true;throw Error('Content not downloaded for offline viewing');},async listPaths(){throw Error('Full repository listing unavailable offline');},readBytes,async read(path){const value=decodeUtf8(await readBytes(path));if(value===undefined)throw Error('Invalid UTF-8');return value;}};
  const brain=await openBrain(source);open(signal);if(!brain)throw Error('Offline Brain unavailable');
@@ -66,7 +67,7 @@ export async function loadPublicSnapshot(store:SnapshotStore,expected:Scope,sign
 // No recursive listing, arbitrary file-browser content or remote downloads by URL.
 export async function offlinePaths(b:Brain,signal:AbortSignal){
  scope(b.source);open(signal);if(b.invalid)throw Error('Snapshot index invalid');
- const manifest=parse(await b.source.read('brain.json'));open(signal);
+ const manifest=parse(await b.source.read('brain.json'));open(signal);if(b.invalid)throw Error('Snapshot index invalid');
  const acquired=new Set(b.source.acquiredPaths?.()??[]),paths=new Set<string>(['brain.json']);
  if(manifest.index!==undefined){for(const row of list(dict(manifest.index).shards))paths.add(str(row.path));}
  else for(const id of [...b.objects.keys(),...b.redirects.keys()])paths.add('objects/'+id+'/object.json');
