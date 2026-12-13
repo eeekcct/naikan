@@ -1,10 +1,11 @@
-# Android Recents protection acceptance (S09)
-This change is separate from S01 foreground authorization protection. Do not use real private content or the daily-use phone. Build from the reviewed full commit using the standard Android preview workflow, verify unsigned APK digest and source, locally sign with the existing preview key, and update the MT07 without uninstalling or clearing data.
+# Android screen privacy acceptance (S09)
 
-- API 33+: open a synthetic private chapter with recognizable title/body, invoke Overview/Recents, and confirm no recognizable data in the card. Repeat after background/resume, rotation, cold start, and task recreation. Check public/login screens as well; protection applies to the whole activity.
-- API 24–32: repeat if a separate test device is available. FLAG_SECURE also blocks ordinary screenshots and recordings; this is an intentional compatibility trade-off. Record unavailable devices as untested.
-- API 33+: normal screenshots/recordings are intentionally not blocked by this change; verify that recording remains available for separate S01 testing.
-- Verify valid login, reader navigation, public offline behavior and same-signer update. Record build SHA, APK digest, API, ABI, and observed outcomes using synthetic data only.
-- Do not mark S01 fixed based on a blank task card or a blocked recording. Resume-frame verification is separate. Real nonpublic use remains no-go until remaining P0 checks pass.
+The application uses FLAG_SECURE on every supported Android version, regardless of repository visibility, including the connection screen and public offline views. API 33+ additionally disables stored Recents screenshots. The native resume cover and authorization rules remain independent.
 
-No daily-use device operations, signing keys, tokens, or real private content in evidence.
+- Use synthetic data only. Verify the candidate build identity, APK digest, Android version and signer continuity.
+- Check direct Overview from a chapter and Home → Overview independently, including the live launcher transition and the resulting task card. Repeat after rotation, screen lock, rapid background/resume and task recreation. Check private, public, offline and connection views.
+- Confirm Android screenshots, screenrecord and nonsecure screen sharing cannot capture application content. On devices where the capture is blocked entirely, record that outcome; do not treat a black recording alone as proof of safe Overview or resume behavior.
+- For S01 and S09, use a separately authorized external camera pointed at the synthetic test device (or direct observation where recording is unavailable). Review the actual display transition, including frames before authorization completes. Do not disable FLAG_SECURE or modify the candidate to obtain evidence.
+- Check normal authorized resume, revoked or unavailable authorization, login, reader navigation and public offline behavior. Record unsupported devices or unavailable evidence as unverified.
+
+This is Android activity protection, not a guarantee against external cameras, compromised OSes or every OEM implementation. Actual device acceptance remains separate from CI. The prior PR #45 result is historical; the earlier API 33 capture allowance no longer applies.
