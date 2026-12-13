@@ -1,4 +1,4 @@
-import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
+import {createContext,useContext,useState,type ReactNode} from 'react';
 import {router} from 'expo-router';
 import {canonical,type Brain} from './model';
 import {useLibrary} from './session';
@@ -11,7 +11,7 @@ export function TabHistoryProvider({children}:{children:ReactNode}){
  const brain=useLibrary().library?.brain;
  const [state,setState]=useState<{brain:Brain;history:History}|null>(null);
  const history=brain&&state?.brain===brain?state.history:EMPTY;
- useEffect(()=>{setState(v=>v?.brain===brain?v:null);},[brain]);
+ if(state&&state.brain!==brain)setState(null);
  return <Context.Provider value={{history,record(tab,id){if(!brain||brain.invalid||!canonical(brain,id))return;setState(v=>({brain,history:recordTabHistory(v?.brain===brain?v.history:EMPTY,tab,id)}));},clear(tab){if(!brain)return;setState(v=>{if(v?.brain!==brain)return v;const next=new Map(v.history);next.delete(tab);return {brain,history:next};});}}}>{children}</Context.Provider>;
 }
 export function useTabHistory(tab:string){const ctx=useContext(Context);return {ids:ctx?.history.get(tab)??[],clear:()=>ctx?.clear(tab)};}
