@@ -3,6 +3,13 @@ name: Android preview APK
 # Expensive native builds are intentionally opt-in. Do not build on push/PR.
 on:
   workflow_dispatch:
+    inputs:
+      signing:
+        description: 'Preview signing mode (stable requires configured secrets)'
+        required: true
+        default: disposable
+        type: choice
+        options: [disposable, stable]
 
 permissions:
   contents: read
@@ -20,6 +27,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
       NAIKAN_ANDROID_PREVIEW: '1'
+      NAIKAN_PREVIEW_VERSION_CODE: ${{ github.run_number }}
       EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID: ${{ vars.NAIKAN_GITHUB_CLIENT_ID }}
       ANDROID_BUILD_TOOLS: '37.0.0'
     defaults:
@@ -67,6 +75,11 @@ jobs:
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
             --no-daemon --max-workers=2 --console=plain
       - name: Sign and verify preview APK
+        env:
+          SIGNING_MODE: ${{ inputs.signing }}
+          PREVIEW_KEYSTORE_B64: ${{ secrets.NAIKAN_PREVIEW_KEYSTORE_B64 }}
+          PREVIEW_PASSWORD: ${{ secrets.NAIKAN_PREVIEW_KEYSTORE_PASSWORD }}
+          PREVIEW_CERT_SHA256: ${{ vars.NAIKAN_PREVIEW_CERT_SHA256 }}
         run: |
           set -euo pipefail
           umask 077
@@ -78,17 +91,31 @@ jobs:
           test -s "$raw"
           tmp=$(mktemp -d "$RUNNER_TEMP/naikan-preview.XXXXXX")
           trap 'rm -rf "$tmp"' EXIT
-          # Do not use a release/distribution key. This certificate is
-          # generated per run, so preview updates may require uninstalling.
-          keytool -genkeypair -keystore "$tmp/preview.p12" -storetype PKCS12 \
-            -storepass preview-only -keypass preview-only -alias preview \
-            -keyalg RSA -keysize 2048 -validity 365 \
-            -dname 'CN=Naikan Preview Only' >/dev/null 2>&1
+          # Use a separately managed preview-only key. Never use a production key.
+          if [[ "$SIGNING_MODE" == stable ]]; then
+            test -n "$PREVIEW_KEYSTORE_B64" && test -n "$PREVIEW_PASSWORD"
+            [[ "$PREVIEW_CERT_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]
+            printf '%s' "$PREVIEW_KEYSTORE_B64" | base64 --decode > "$tmp/preview.p12"
+            test -s "$tmp/preview.p12"
+          elif [[ "$SIGNING_MODE" == disposable ]]; then
+            PREVIEW_PASSWORD=preview-only
+            keytool -genkeypair -keystore "$tmp/preview.p12" -storetype PKCS12 \
+              -storepass preview-only -keypass preview-only -alias preview \
+              -keyalg RSA -keysize 2048 -validity 365 \
+              -dname 'CN=Naikan Preview Only' >/dev/null 2>&1
+          else
+            exit 1
+          fi
+          export PREVIEW_PASSWORD
           "$tools/zipalign" -f -P 16 4 "$raw" "$tmp/aligned.apk"
           "$tools/apksigner" sign --ks "$tmp/preview.p12" --ks-key-alias preview \
-            --ks-pass pass:preview-only --key-pass pass:preview-only \
+            --ks-pass env:PREVIEW_PASSWORD --key-pass env:PREVIEW_PASSWORD \
             --out "$tmp/naikan-preview.apk" "$tmp/aligned.apk"
           "$tools/apksigner" verify --verbose --print-certs "$tmp/naikan-preview.apk" > "$tmp/signature.txt"
+          if [[ "$SIGNING_MODE" == stable ]]; then
+            actual=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$tmp/signature.txt")
+            test "${actual,,}" = "${PREVIEW_CERT_SHA256,,}"
+          fi
           "$tools/zipalign" -c -P 16 4 "$tmp/naikan-preview.apk"
           "$tools/aapt" dump badging "$tmp/naikan-preview.apk" > "$tmp/badging.txt"
           grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$tmp/badging.txt"
