@@ -9,16 +9,17 @@ export async function exactBytes(s:Source,p:string){if(!s.readBytes)throw Error(
 export function decode(bytes:Uint8Array){const text=decodeUtf8(bytes);if(text===undefined)throw Error('Invalid UTF-8');return text;}
 export function descriptor(v:Dict):Descriptor{const hash=str(v.sha256),size=v.size;if(hash.length!==64||!/^[0-9a-f]{64}$/.test(hash)||typeof size!=='number'||!Number.isSafeInteger(size)||size<1||size>CAP)throw Error('Invalid or oversized descriptor');return {sha256:hash,size};}
 export function verifyBytes(bytes:Uint8Array,d:Descriptor){if(bytes.byteLength!==d.size||sha256(bytes)!==d.sha256)throw Error('Index integrity mismatch');}
-const cache=new Map<string,Uint8Array>();let used=0;
+const cache=new Map<string,Uint8Array>();let used=0,generation=0;
 function put(key:string,bytes:Uint8Array){if(cache.has(key))return;while(used+bytes.length>TOTAL&&cache.size){const first=cache.keys().next().value!;used-=cache.get(first)!.length;cache.delete(first);}cache.set(key,bytes);used+=bytes.length;}
-export const clearIndexCache=()=>{cache.clear();used=0;};
+export const clearIndexCache=()=>{cache.clear();used=0;generation++;};
 export async function readIndex(source:Source,m:Dict,members:string[]):Promise<Map<string,Entry>>{
+ const epoch=generation;
  if(!source.readBytes)throw Error('Indexed sources must provide exact bytes');
  const index=dict(m.index);if(index.version!==1)throw Error('Unsupported index version');
  const shards=arr(index.shards).map(dict);if(shards.length>32)throw Error('Index shard limit: 32');const ids=new Set(members),entries=new Map<string,Entry>(),paths=new Set<string>();let bytesTotal=0;
  for(const shard of shards){const d=descriptor(shard),path=str(shard.path);if(!/^index\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(path)||!path.endsWith('.json')||paths.has(path))throw Error('Invalid index path');paths.add(path);bytesTotal+=d.size;if(bytesTotal>TOTAL)throw Error('Index byte budget exceeded');
- const key=source.identity&&source.reuseIndex!==false?source.identity+':'+str(m.id)+':'+str(m.version)+':'+d.sha256:undefined;
- let bytes=key?cache.get(key):undefined;if(!bytes){bytes=await exactBytes(source,path);verifyBytes(bytes,d);if(key)put(key,bytes);}else verifyBytes(bytes,d);
+ const key=epoch===generation&&!source.private&&source.identity&&source.reuseIndex!==false?source.identity+':'+str(m.id)+':'+str(m.version)+':'+d.sha256:undefined;
+ let bytes=key?cache.get(key):undefined;if(!bytes){bytes=await exactBytes(source,path);verifyBytes(bytes,d);if(key&&epoch===generation)put(key,bytes);}else verifyBytes(bytes,d);
  const data=parse(decode(bytes));if(data.version!==1)throw Error('Unsupported shard version');const rows=arr(data.entries);if(rows.length!==shard.count||rows.length<1)throw Error('Index count mismatch');let last='';
  for(const row of rows){const e=dict(row),meta=dict(e.metadata),id=meta.id;if(!isId(id)||!ids.has(id)||entries.has(id)||id<=last)throw Error('Index membership or order mismatch');last=id;if(stable(metadata(meta))!==stable(meta))throw Error('Invalid index metadata projection');entries.set(id,{...descriptor(e),metadata:meta});}}
  if(entries.size!==ids.size)throw Error('Incomplete index');return entries;

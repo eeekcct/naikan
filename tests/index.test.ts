@@ -20,3 +20,16 @@ test('canonical mismatch invalidates snapshot',async()=>{const files=indexedFile
 test('indexed source requires exact bytes, not reconstructed text',async()=>{const src=fixtureSource(indexedFiles(fixture));delete src.readBytes;await expect(openBrain(src)).rejects.toThrow('exact bytes');});
 test('bounded full-object cache and verified data after eviction',async()=>{const files={...fixture},m=JSON.parse(files['brain.json']);for(let i=0;i<70;i++){const id='extra-'+i;m.objects.push(id);files['objects/'+id+'/object.json']=JSON.stringify({...JSON.parse(files['objects/notes/object.json']),id});}files['brain.json']=JSON.stringify(m);const b=(await openBrain(fixtureSource(indexedFiles(files),'cache-budget')))!;for(const o of b.objects.values())await fullObject(b,o);expect(b.full.size).toBeLessThanOrEqual(64);expect(b.fullBytes).toBeLessThanOrEqual(8*1024*1024);expect((await fullObject(b,b.objects.get('guide')!)).id).toBe('guide');});
 test('deeply nested metadata is rejected before recursive comparison',()=>{expect(()=>parse('{"a":'+ '['.repeat(70)+'0'+']'.repeat(70)+'}')).toThrow('complex');});
+
+test('clearing the index cache invalidates in-flight reuse writes',async()=>{
+ const files=indexedFiles(fixture),reads:string[]=[];
+ const source=fixtureSource(files,'repo-9','old');const read=source.readBytes!;
+ let release!:()=>void,started!:()=>void;
+ const gate=new Promise<void>(resolve=>{release=resolve;});
+ const entered=new Promise<void>(resolve=>{started=resolve;});
+ source.readBytes=async path=>{started();await gate;return read(path);};
+ const pending=openBrain(source);await entered;
+ clearIndexCache();release();await pending;
+ await openBrain(fixtureSource(files,'repo-9','new',p=>reads.push(p)));
+ expect(reads).toEqual(['brain.json','index/all.json']);
+});

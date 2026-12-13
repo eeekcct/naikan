@@ -23,6 +23,8 @@ export const messages:Readonly<Record<string,string>>={
   "Public repository": "公開リポジトリ",
   "Offline sample": "オフラインサンプル",
   "Refresh snapshot": "最新の内容に更新",
+  "Clear public cache and refresh": "公開Brainのキャッシュを消去して更新",
+  "Clears reusable in-memory content and index data, then fetches the selected public snapshot again. Registrations and reading positions are retained.": "メモリ上の再利用用データと索引を消去し、選択中の公開Brainを再取得します。接続登録と読書位置は保持されます。",
   "Open sample library": "サンプルを開く",
   "Open engineering sample": "技術サンプルを開く",
   "Registered repositories": "登録済みリポジトリ",
