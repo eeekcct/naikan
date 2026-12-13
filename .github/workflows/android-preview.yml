@@ -20,6 +20,8 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
       NAIKAN_ANDROID_PREVIEW: '1'
+      EXPO_PUBLIC_NAIKAN_BUILD_SHA: ${{ github.sha }}
+      NAIKAN_PREVIEW_VERSION_CODE: ${{ github.run_number }}
       EXPO_PUBLIC_NAIKAN_GITHUB_CLIENT_ID: ${{ vars.NAIKAN_GITHUB_CLIENT_ID }}
       ANDROID_BUILD_TOOLS: '37.0.0'
     defaults:
@@ -64,9 +66,9 @@ jobs:
         run: |
           set -euo pipefail
           unset ENTRY_FILE
-          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
-            --no-daemon --max-workers=2 --console=plain
-      - name: Sign and verify preview APK
+          ./gradlew --init-script "$GITHUB_WORKSPACE/scripts/unsigned-preview.init.gradle" :app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+            --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+      - name: Verify and package unsigned preview APK
         run: |
           set -euo pipefail
           umask 077
@@ -76,32 +78,23 @@ jobs:
           test "${#apks[@]}" = 1
           raw="${apks[0]}"
           test -s "$raw"
-          tmp=$(mktemp -d "$RUNNER_TEMP/naikan-preview.XXXXXX")
-          trap 'rm -rf "$tmp"' EXIT
-          # Do not use a release/distribution key. This certificate is
-          # generated per run, so preview updates may require uninstalling.
-          keytool -genkeypair -keystore "$tmp/preview.p12" -storetype PKCS12 \
-            -storepass preview-only -keypass preview-only -alias preview \
-            -keyalg RSA -keysize 2048 -validity 365 \
-            -dname 'CN=Naikan Preview Only' >/dev/null 2>&1
-          "$tools/zipalign" -f -P 16 4 "$raw" "$tmp/aligned.apk"
-          "$tools/apksigner" sign --ks "$tmp/preview.p12" --ks-key-alias preview \
-            --ks-pass pass:preview-only --key-pass pass:preview-only \
-            --out "$tmp/naikan-preview.apk" "$tmp/aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs "$tmp/naikan-preview.apk" > "$tmp/signature.txt"
-          "$tools/zipalign" -c -P 16 4 "$tmp/naikan-preview.apk"
-          "$tools/aapt" dump badging "$tmp/naikan-preview.apk" > "$tmp/badging.txt"
-          grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$tmp/badging.txt"
+          python3 scripts/check-unsigned-apk.py "$raw"
+          if "$tools/apksigner" verify "$raw"; then
+            echo 'Unexpected signed APK' >&2
+            exit 1
+          fi
           out="$RUNNER_TEMP/naikan-preview"
           mkdir -p "$out"
-          install -m 0444 "$tmp/naikan-preview.apk" "$out/naikan-preview.apk"
-          install -m 0444 "$tmp/signature.txt" "$out/signature.txt"
-          install -m 0444 "$tmp/badging.txt" "$out/badging.txt"
+          "$tools/zipalign" -f -P 16 4 "$raw" "$out/naikan-unsigned.apk"
+          "$tools/zipalign" -c -P 16 4 "$out/naikan-unsigned.apk"
+          python3 scripts/check-unsigned-apk.py "$out/naikan-unsigned.apk"
+          "$tools/aapt" dump badging "$out/naikan-unsigned.apk" > "$out/badging.txt"
+          grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$out/badging.txt"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"
-          (cd "$out" && sha256sum naikan-preview.apk > SHA256SUMS)
+          (cd "$out" && sha256sum naikan-unsigned.apk > SHA256SUMS)
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: naikan-preview-arm64-${{ github.run_id }}
+          name: naikan-unsigned-arm64-${{ github.run_id }}
           path: ${{ runner.temp }}/naikan-preview/
           if-no-files-found: error
           retention-days: 7

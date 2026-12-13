@@ -30,12 +30,13 @@ export const initialViewport:Viewport={zoom:1,panX:0,panY:0};
 export function geographicProjection(segments:Point[][],width:number,height:number,viewport:Viewport=initialViewport){
  const all=segments.flat();if(!all.length||!Number.isFinite(width)||!Number.isFinite(height)||width<=32||height<=32)return undefined;
  const lons=all.map(p=>(p.lon+360)%360).sort((a,b)=>a-b);
- let largest=-1,start=lons[0];for(let i=0;i<lons.length;i++){const next=i+1<lons.length?lons[i+1]:lons[0]+360,gap=next-lons[i];if(gap>largest){largest=gap;start=next%360;}}
+ let largest=-1,start=lons[0];for(let i=0;i<lons.length;i++){const next=i+1<lons.length?lons[i+1]:lons[0]+360,gap=next-lons[i];if(gap>largest){largest=gap;start=(lons[i]+gap/2)%360;}}
  const minLat=Math.min(...all.map(p=>p.lat)),maxLat=Math.max(...all.map(p=>p.lat)),cos=Math.max(.01,Math.cos((minLat+maxLat)*Math.PI/360));
- const x=(p:Point)=>(((p.lon+360)%360-start+360)%360)*cos;
+ const wrapped=(p:Point)=>((p.lon+360)%360-start+360)%360;
+ const x=(p:Point)=>wrapped(p)*cos;
  const xs=all.map(x),minX=Math.min(...xs),maxX=Math.max(...xs),dx=maxX-minX,dy=maxLat-minLat;
  const scale=Math.min((width-32)/Math.max(dx,0.0001),(height-32)/Math.max(dy,0.0001))*Math.min(8,Math.max(.125,viewport.zoom));
- return (p:Point)=>({...p,x:width/2+(x(p)-(minX+maxX)/2)*scale+viewport.panX*width,y:height/2+((minLat+maxLat)/2-p.lat)*scale+viewport.panY*height});
+ return (p:Point)=>({...p,wrappedLongitude:wrapped(p),x:width/2+(x(p)-(minX+maxX)/2)*scale+viewport.panX*width,y:height/2+((minLat+maxLat)/2-p.lat)*scale+viewport.panY*height});
 }
 
 export function geographicLayout(segments:Point[][],width:number,height:number,viewport:Viewport=initialViewport){
@@ -57,7 +58,7 @@ export function coastSegments(lines:readonly (readonly (readonly number[])[])[],
   const [x,y]=line[i-1],[u,v]=line[i];if(Math.abs(x-u)>180)continue;
   const a=project({lon:x,lat:y,row:0}),b=project({lon:u,lat:v,row:0});
   // Reject artificial lines crossing the projection seam.
-  if(Math.abs(a.x-b.x)>width*4&&Math.abs(x-u)>10)continue;
+  if(Math.abs(a.wrappedLongitude-b.wrappedLongitude)>180)continue;
   const pair=clipSegment(a,b,width,height);if(pair)result.push(pair);if(result.length>=1000)return {segments:result,limited:true};
  }
  return {segments:result,limited:false};

@@ -4,7 +4,7 @@ Baseline: main 096492a; Brain Protocol 99d6410 (0.1.0-draft). This is a proposed
 
 | Gate | Deliverable and acceptance | Status |
 | --- | --- | --- |
-| R1 Android preview | Manual CI, isolated app ID, standalone ARM64 APK, checksum, signing verification; install/launch on physical Android | Manual workflow proposed; native run/device pending |
+| R1 Android preview | Manual CI, isolated app ID, unsigned standalone ARM64 APK, checksum, local signing verification; install/launch on physical Android | Manual unsigned workflow candidate; local signing and native run/device pending |
 | R2 Public source | Pin commit; inspect real synthetic public Brain, retry/cancel/refresh, safe resource limits and rate-limit handling; no unexpected network requests | Adapter implemented; device pending |
 | R3 Private source | Selected-repository read-only authorization, credential lifecycle/SecureStore, fixed host, reject redirects, no token logging or forwarding, logout/revocation and removal; synthetic test account before real private data | Integrated Device Flow preview; Client ID/App registration and physical-device security acceptance pending |
 | R4 Brain management | Register, restore, switch and remove multiple sources; settings survive restart; source/identity isolation | Public source registry implemented; Web sample persistence tested; native acceptance pending |
@@ -34,4 +34,4 @@ Record device model/Android version, commit, APK digest, test date and pass/fail
 - [ ] Cancel connection, disconnect network, handle rate limits, invalid/missing manifests, corrupt index and oversized input without displaying misleading zero/empty results.
 - [ ] Confirm no crashes, unwanted external requests or credentials in diagnostics.
 
-No check is marked complete solely by CI. A test-signed preview is not a production release.
+No check is marked complete solely by CI. A locally preview-signed APK is not a production release. No signing key is stored in CI.
