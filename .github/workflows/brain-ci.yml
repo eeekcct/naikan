@@ -30,6 +30,12 @@ jobs:
           no-cache: true
           token: ''
       - run: bun --no-env-file install --frozen-lockfile
+      - name: Resolve SDK-compatible clipboard dependency for review (temporary)
+        env:
+          EXPO_OFFLINE: '0'
+        run: |
+          bun --no-env-file x --no-install expo install expo-clipboard --bun
+          git diff --no-color -- package.json bun.lock
       - run: bun --no-env-file x --no-install tsc --noEmit
       - run: bun --no-env-file run lint
       - run: bun --no-env-file test
