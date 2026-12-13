@@ -3,6 +3,6 @@
 import {fetch} from 'expo/fetch';
 import {githubSource} from './github-source';
 import type {Source} from './model';
-export async function privateSource(name:string,token:string,signal:AbortSignal,expectedIdentity?:string,expiresAt?:number,onClose?:()=>void):Promise<Source>{
- return githubSource(fetch,name,signal,{kind:'private',token,expiresAt,onClose,previewMedia:process.env.EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES==='1'},expectedIdentity);
+export async function privateSource(name:string,token:string,signal:AbortSignal,expectedIdentity?:string,expiresAt?:number,onClose?:()=>void,visibility:'public'|'private'='private'):Promise<Source>{
+ return githubSource(fetch,name,signal,{kind:'private',token,expiresAt,onClose,visibility,previewMedia:process.env.EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES==='1'},expectedIdentity);
 }

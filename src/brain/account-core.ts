@@ -3,7 +3,7 @@ import {repositoryName,checkRepositoryIdentity} from './source-registry';
 import {appAccessToken,type Credentials} from './device-flow-core';
 import type {GitHubFetch} from './github-source';
 import {decodeUtf8} from '../core/config-input';
-export type AuthorizedRepository={name:string;identity:string};
+export type AuthorizedRepository={name:string;identity:string;private:boolean};
 export type Account={version:1;clientId:string;credentials:Credentials};
 export function decodeAccount(raw:string|null,clientId:string):Account|null{
  if(raw===null||raw==='null')return null;
@@ -36,7 +36,7 @@ export async function authorizedRepositories(fetch:GitHubFetch,token:string,sign
  const result=new Map<string,AuthorizedRepository>();
  for(const id of ids){for(let page=1;page<=5;page++){
   const data=await get('/user/installations/'+id+'/repositories?per_page=100&page='+page),rows=list(data.repositories);
-  for(const r of rows){if(r.private!==true)continue;if(typeof r.full_name!=='string'||typeof r.id!=='number'||!Number.isSafeInteger(r.id)||r.id<1)throw Error('Invalid repository list');const identity=checkRepositoryIdentity(undefined,'repo-'+r.id),name=repositoryName(r.full_name);const old=result.get(identity);if(old&&old.name!==name)throw Error('Conflicting repository identity');result.set(identity,{identity,name});if(result.size>500)throw Error('Repository list limit exceeded');}
+  for(const r of rows){if(typeof r.private!=='boolean')throw Error('Invalid repository visibility');if(typeof r.full_name!=='string'||typeof r.id!=='number'||!Number.isSafeInteger(r.id)||r.id<1)throw Error('Invalid repository list');const identity=checkRepositoryIdentity(undefined,'repo-'+r.id),name=repositoryName(r.full_name);const old=result.get(identity);if(old&&(old.name!==name||old.private!==r.private))throw Error('Conflicting repository identity');result.set(identity,{identity,name,private:r.private});if(result.size>500)throw Error('Repository list limit exceeded');}
   if(rows.length<100)break;if(page===5)throw Error('Repository list limit exceeded');
  }}
  return [...result.values()].sort((a,b)=>a.name.localeCompare(b.name));

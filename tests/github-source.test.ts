@@ -58,3 +58,9 @@ test('public refresh reuses verified unchanged blobs only after repository metad
 test('same-size altered bytes fail the Git object identity check',async()=>{const m=mock(false,s=>s.startsWith('/git/blobs/')?{body:'HELLO'}:undefined);const a=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'public'});await expect(a.read('README.md')).rejects.toThrow('Git blob integrity mismatch');expect(gitBlobId(utf8('hello'))).toBe(blob);});
 
 test('session reuse still checks each declared blob size',async()=>{const m=mock(false,s=>s==='/git/trees/'+tree?{body:JSON.stringify({truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5},{path:'other.md',sha:blob,type:'blob',mode:'100644',size:4}]})}:undefined);const a=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'public'});expect(await a.read('README.md')).toBe('hello');await expect(a.read('other.md')).rejects.toThrow('Blob size mismatch');});
+
+test('authorized public repository uses bearer token and verifies visibility',async()=>{
+ const m=mock(false),c=new AbortController();const source=await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake,visibility:'public'},'repo-42');
+ expect(source.private).toBeUndefined();expect(source.reuseIndex).toBe(true);expect(await source.read('README.md')).toBe('hello');expect(m.calls.every(x=>x.request.headers.Authorization==='Bearer '+fake)).toBe(true);
+ const changed=mock(true);await expect(githubSource(changed.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake,visibility:'public'},'repo-42')).rejects.toThrow('visibility');expect(changed.calls.length).toBe(1);c.abort();await expect(source.read('README.md')).rejects.toThrow('closed');
+});
