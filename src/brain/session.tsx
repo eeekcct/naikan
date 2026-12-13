@@ -1,4 +1,5 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
 import {publicAvailable,publicSource} from './public-source';
@@ -8,7 +9,7 @@ import {publicBlobCache} from './blob-cache';
 import {clearIndexCache} from './index-cache';
 import {emptyRegistry,decodeRegistry,encodeRegistry,repositoryName,registerRepository,removeRepository,checkRepositoryIdentity,MAX_SOURCES,type Registry,type Selection} from './source-registry';
 import {readSources,writeSources} from './source-storage';
-type Library={source:Source;brain:Brain|null};
+type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus};
 type State={account:AccountView;accountEnabled:boolean;login():void;reloadAccount():void;cancelAccount():void;logout():void;openPrivate(identity:string):void;library?:Library;busy:boolean;error?:string;registry:Registry;storageWarning?:string;ready:boolean;connect(name:string):void;openSaved(identity:string):void;removeSaved(identity:string):void;resetSources():void;refreshWithoutCache():void;retrySaving():void;demo():void;engineering():void;cancel():void};
 const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
@@ -42,7 +43,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
    const brain=await openBrain(source);
    if(c.signal.aborted)return;
    if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Refresh the library.');c.abort();}};
-   setLibrary({source,brain});
+   setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});
    if(persist)save(next);
   }catch(e){if(!c.signal.aborted)setError(e instanceof Error?e.message:'Unable to open library');}
   finally{if(!c.signal.aborted)setBusy(false);}
@@ -59,7 +60,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   });
   return()=>{live=false;mounted.current=false;readyRef.current=false;ref.current?.abort();};
  },[load]);
- async function openPrivate(identity:string){if(!readyRef.current||!accountRef.current)return;ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setBusy(true);try{const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;const source=await privateSource(repo.name,token,c.signal,repo.identity,expiresAt,()=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('Private connection closed. Reopen from GitHub account.');c.abort();}});const brain=await openBrain(source);if(c.signal.aborted)return;if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');c.abort();}};setLibrary({source,brain});}catch{if(!c.signal.aborted){setError('Unable to open private Brain. Check GitHub access.');c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}}
+ async function openPrivate(identity:string){if(!readyRef.current||!accountRef.current)return;ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setBusy(true);try{const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;const source=await privateSource(repo.name,token,c.signal,repo.identity,expiresAt,()=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('Private connection closed. Reopen from GitHub account.');c.abort();}});const brain=await openBrain(source);if(c.signal.aborted)return;if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');c.abort();}};setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});}catch{if(!c.signal.aborted){setError('Unable to open private Brain. Check GitHub access.');c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}}
  function choose(selection:Selection,name?:string){if(readyRef.current)void load(selection,name);}
  function removeSaved(identity:string){
   if(!readyRef.current)return;
