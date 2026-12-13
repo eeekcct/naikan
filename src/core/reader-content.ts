@@ -24,7 +24,7 @@ export type DocumentModel = { kind: 'markdown' | 'text'; blocks: Block[]; headin
 export type DocumentResult = { status: 'ready'; document: DocumentModel } | { status: 'size' | 'format' | 'unsupported' };
 
 type Ast = { type: string; children?: readonly Ast[]; value?: string; url?: string; alt?: string | null;
-  depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string; align?: readonly ('left' | 'right' | 'center' | null)[] };
+  depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string; align?: readonly ('left' | 'right' | 'center' | null)[] | null };
 const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
 const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const lfsPointer = (text: string) => /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r\n|\n|\r|$)/.test(text);
