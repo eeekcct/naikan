@@ -1,26 +1,24 @@
-import {useCallback} from 'react';
+import {useCallback,useState} from 'react';
 import {useFocusEffect} from 'expo-router';
-import {AppState,View} from 'react-native';
+import {View} from 'react-native';
 import {Navigation} from '../brain/navigation';
 import {useLibrary} from '../brain/session';
+import {androidPrivacy} from '../brain/privacy-platform';
+import {PrivacyGate} from '../brain/privacy-gate';
+import type {PrivacyLease} from '../brain/privacy-core';
 
-// Only a focused nonprivate root screen may remove a
-// closed session's native cover. No network/abort callback can clear it.
+// A focused, nonprivate root marks safe native layout. The native module
+// decides whether its lease and epoch may be cleared after traversal.
 export default function Index(){
- const {privacy,library,busy}=useLibrary();
+ const {privacy,library,busy,ready}=useLibrary();
+ const [gate,setGate]=useState<{owner?:PrivacyLease;id:string}>();
  useFocusEffect(useCallback(()=>{
-  if(!privacy||library?.source.private||busy||!privacy.owner.aborted)return;
-  let live=true,first=0,second=0;
-  function cancel(){cancelAnimationFrame(first);cancelAnimationFrame(second);}
-  function attempt(){
-   cancel();if(!live||AppState.currentState!=='active')return;
-   first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>{
-    if(live&&AppState.currentState==='active'&&privacy?.owner.aborted)
-     void privacy.id.then(id=>live?privacy.bridge.clear(id):false).catch(()=>{});
-   });});
-  }
-  attempt();const sub=AppState.addEventListener('change',attempt);
-  return()=>{live=false;cancel();sub.remove();};
- },[privacy,library,busy]));
- return <View style={{flex:1}}><Navigation/></View>;
+  if(!androidPrivacy||!ready||library?.source.private||busy||(privacy&&!privacy.owner.aborted))return;
+  let live=true;
+  if(privacy)void privacy.id.then(id=>{if(live)setGate({owner:privacy,id});}).catch(()=>{});
+  else setGate({id:''});
+  return()=>{live=false;setGate(undefined);};
+ },[privacy,library,busy,ready]));
+ const safe=gate&&gate.owner===privacy&&ready&&!busy&&!library?.source.private&&(!privacy||privacy.owner.aborted);
+ return <View style={{flex:1}}><Navigation/>{safe?<PrivacyGate lease={gate.id}/>:null}</View>;
 }
