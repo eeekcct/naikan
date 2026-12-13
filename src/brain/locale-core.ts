@@ -2,6 +2,8 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Enable automatic position saving": "読書位置の自動保存を有効にする",
+  "Disable automatic position saving": "読書位置の自動保存を無効にする",
   "Offline copy · partial and possibly stale": "オフラインコピー・一部のみ、古い可能性があります",
   "Save one public copy on this device, replacing any previous copy. Previously public data may remain after visibility changes. Only acquired content and required metadata are included.": "公開Brainのコピーを端末に1件保存し、以前のコピーを置き換えます。公開設定が変わった後も保存済みデータは残る場合があります。取得済みコンテンツと必要なメタデータのみ含みます。",
   "Confirm offline save": "オフライン保存を確定",
