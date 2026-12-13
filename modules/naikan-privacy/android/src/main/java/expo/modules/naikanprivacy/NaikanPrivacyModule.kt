@@ -50,7 +50,8 @@ object PrivacyCover {
     revision++
     val active = interactive(a, s)
     if (!active || leaseId.isNotEmpty()) show(a, s) else hide(s)
-    observers.forEach { it(a, revision, active) }
+    // A tearing-down JS runtime must never prevent native shielding.
+    observers.forEach { observer -> runCatching { observer(a, revision, active) } }
   }
 
   private fun contentDescriptionFor(a: Activity) =
