@@ -5,7 +5,7 @@ export const messages:Readonly<Record<string,string>>={
   "Enable automatic position saving": "読書位置の自動保存を有効にする",
   "Disable automatic position saving": "読書位置の自動保存を無効にする",
   "Offline copy · partial and possibly stale": "オフラインコピー・一部のみ、古い可能性があります",
-  "Save a public copy on this device (up to four repositories). Updating replaces only this repository's copy. Previously public data may remain after visibility changes.": "公開Brainを最大4件保存できます。更新は対象のコピーのみ置き換えます。公開状態が変わっても保存済みデータが残る場合があります。",
+  "Save a public copy on this device (up to four repositories). Updating replaces only the copy for this repository. Previously public data may remain after visibility changes.": "公開Brainを最大4件保存できます。更新は対象のコピーのみ置き換えます。公開状態が変わっても保存済みデータが残る場合があります。",
   "Confirm offline save": "オフライン保存を確定",
   "Save offline copy": "オフラインコピーを保存",
   "Delete all offline copies": "全オフラインコピーを削除",
