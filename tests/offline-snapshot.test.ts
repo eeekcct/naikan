@@ -1,0 +1,36 @@
+import {expect,test} from 'bun:test';
+import {fixture,indexedFiles,fixtureSource} from '../src/brain/fixture';
+import {capturePublicSnapshot,restorePublicSnapshot,savePublicSnapshot,loadPublicSnapshot,type SnapshotStore} from '../src/brain/offline-snapshot';
+import {search} from '../src/brain/model';
+const name='owner/repo',identity='repo-42',commit='a'.repeat(40),files=indexedFiles(fixture),paths=['brain.json','index/all.json','objects/guide/body.md'];
+const online=()=>({...fixtureSource(files,identity,name+'@'+commit),label:name});
+test('restore exact acquired content offline and explicitly report missing files',async()=>{
+ const c=new AbortController(),raw=await capturePublicSnapshot(online(),paths,c.signal);
+ const restored=await restorePublicSnapshot(raw,{name,identity},c.signal);
+ expect(restored.commit).toBe(commit);expect(restored.partial).toBe(true);
+ expect(search(restored.brain,'garden')[0].id).toBe('guide');
+ expect(await restored.source.read('objects/guide/body.md')).toBe(files['objects/guide/body.md']);
+ await expect(restored.source.read('objects/notes/body.md')).rejects.toThrow('not downloaded');
+ await expect(restored.source.listPaths!()).rejects.toThrow();
+ c.abort();await expect(restored.source.read('brain.json')).rejects.toThrow('closed');
+});
+test('reject private, incomplete, tampered and wrong-scope snapshots',async()=>{
+ const signal=new AbortController().signal,src=online();
+ await expect(capturePublicSnapshot({...src,private:true},paths,signal)).rejects.toThrow('public');
+ await expect(capturePublicSnapshot(src,['brain.json'],signal)).rejects.toThrow();
+ const raw=await capturePublicSnapshot(src,paths,signal);
+ await expect(restorePublicSnapshot(raw,{name,identity:'repo-43'},signal)).rejects.toThrow();
+ const corrupted=JSON.parse(raw);corrupted.payload+=' ';
+ await expect(restorePublicSnapshot(JSON.stringify(corrupted),{name,identity},signal)).rejects.toThrow('checksum');
+});
+test('storage boundary only replaces after a complete valid capture',async()=>{
+ const data=new Map<string,string>(),store:SnapshotStore={async read(k){return data.get(k)??null;},async replace(k,v){data.set(k,v);},async remove(k){data.delete(k);}};
+ const signal=new AbortController().signal;
+ expect(await loadPublicSnapshot(store,{name,identity},signal)).toBeNull();
+ await savePublicSnapshot(store,online(),paths,signal);
+ const previous=data.get(identity);
+ await expect(savePublicSnapshot(store,online(),['brain.json'],signal)).rejects.toThrow();
+ expect(data.get(identity)).toBe(previous);
+ expect((await loadPublicSnapshot(store,{name,identity},signal))?.commit).toBe(commit);
+ await store.remove(identity);expect(await loadPublicSnapshot(store,{name,identity},signal)).toBeNull();
+});
