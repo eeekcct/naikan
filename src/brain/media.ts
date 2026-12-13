@@ -62,12 +62,74 @@ export function pngPreview(bytes:Uint8Array){
  for(const part of kept){sanitized.set(part,at);at+=part.length;}
  return {uri:'data:image/png;base64,'+base64(sanitized),width,height};
 }
-export async function loadPng(b:Brain,o:Obj,c:Content){
+// Baseline, single-scan JPEG only. Metadata is removed before native decoding.
+// Reject other frame types, multiple images/scans and unsupported coding modes.
+export function jpegPreview(bytes:Uint8Array){
+ const invalid=()=>Error('Invalid or unsupported JPEG.');
+ if(bytes.length<12||bytes.length>LIMIT||bytes[0]!==255||bytes[1]!==216)throw invalid();
+ const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ const parts:Uint8Array[]=[bytes.subarray(0,2)];
+ let at=2,width=0,height=0,components=0,segments=0;
+ const ids=new Set<number>();
+ while(at<bytes.length){
+  const start=at;
+  if(++segments>1024||bytes[at++]!==255)throw invalid();
+  while(bytes[at]===255)at++;
+  const marker=bytes[at++];
+  if(at+2>bytes.length)throw invalid();
+  const len=view.getUint16(at),p=at+2,end=at+len;
+  if(len<2||end>bytes.length)throw invalid();
+  if(marker===0xc0){
+   if(width||len<11||bytes[p]!==8)throw invalid();
+   height=view.getUint16(p+1);width=view.getUint16(p+3);components=bytes[p+5];
+   if(!width||!height||width>4096||height>4096||width*height>PIXELS||![1,3].includes(components)||len!==8+3*components)throw invalid();
+   for(let i=0;i<components;i++){
+    const id=bytes[p+6+3*i],sampling=bytes[p+7+3*i],q=bytes[p+8+3*i];
+    if(ids.has(id)||![1,2,3,4].includes(sampling>>>4)||![1,2,3,4].includes(sampling&15)||q>3)throw invalid();
+    ids.add(id);
+   }
+  }else if(marker===0xda){
+   if(!width||len!==6+2*components||bytes[p]!==components)throw invalid();
+   const scan=new Set<number>();
+   for(let i=0;i<components;i++){
+    const id=bytes[p+1+2*i],tables=bytes[p+2+2*i];
+    if(!ids.has(id)||scan.has(id)||(tables>>>4)>3||(tables&15)>3)throw invalid();
+    scan.add(id);
+   }
+   if(bytes[end-3]!==0||bytes[end-2]!==63||bytes[end-1]!==0)throw invalid();
+   let i=end;
+   while(i<bytes.length){
+    if(bytes[i++]!==255)continue;
+    while(bytes[i]===255)i++;
+    const m=bytes[i++];
+    if(m===0||m>=0xd0&&m<=0xd7)continue;
+    if(m!==0xd9||i!==bytes.length||i<=end+2)throw invalid();
+    parts.push(bytes.subarray(start,i));
+    const result=new Uint8Array(parts.reduce((n,v)=>n+v.length,0));let pos=0;
+    for(const part of parts){result.set(part,pos);pos+=part.length;}
+    return {uri:'data:image/jpeg;base64,'+base64(result),width,height};
+   }
+   throw invalid();
+  }else if(marker===0xc4||marker===0xdb||marker===0xdd){
+   if(marker===0xdd&&len!==4)throw invalid();
+  }else if(marker>=0xe0&&marker<=0xef||marker===0xfe){
+   // Reject Adobe color transforms rather than silently misrepresent CMYK/RGB.
+   if(marker===0xee)throw invalid();
+   at=end;continue;
+  }else throw invalid();
+  parts.push(bytes.subarray(start,end));at=end;
+ }
+ throw invalid();
+}
+export const imageMediaType=(type:string)=>type==='image/png'||type==='image/jpeg';
+export async function loadImage(b:Brain,o:Obj,c:Content){
  // Private media is deliberately gated until native cache/lifecycle acceptance.
- if(b.source.private||b.invalid||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||c.media_type!=='image/png'||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
+ if(b.source.private||b.invalid||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!imageMediaType(c.media_type)||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
  const verified=await fullObject(b,o);
  if(b.invalid||!verified.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Image preview unavailable.');
  const bytes=await b.source.readBytes('objects/'+o.id+'/'+c.path);
  if(b.invalid)throw Error('Image preview unavailable.');
- return pngPreview(bytes);
+ return c.media_type==='image/png'?pngPreview(bytes):jpegPreview(bytes);
 }
+
+export async function loadPng(b:Brain,o:Obj,c:Content){if(c.media_type!=='image/png')throw Error('Image preview unavailable.');return loadImage(b,o,c);}
