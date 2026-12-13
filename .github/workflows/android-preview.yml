@@ -20,6 +20,7 @@ jobs:
       EXPO_NO_TELEMETRY: '1'
       EXPO_NO_DOTENV: '1'
       NAIKAN_ANDROID_PREVIEW: '1'
+      EXPO_PUBLIC_NAIKAN_PRIVATE_CACHE_TEST: ${{ vars.NAIKAN_PRIVATE_CACHE_TEST }}
       EXPO_PUBLIC_NAIKAN_TAB_STACKS: ${{ vars.NAIKAN_TAB_STACKS }}
       EXPO_PUBLIC_NAIKAN_PDF_PREVIEW: ${{ vars.NAIKAN_PDF_PREVIEW }}
       EXPO_PUBLIC_NAIKAN_BUILD_SHA: ${{ github.sha }}
@@ -65,6 +66,10 @@ jobs:
           if [[ "$EXPO_PUBLIC_NAIKAN_PDF_PREVIEW" == '1' ]]; then
             mkdir -p modules
             cp -R experimental/native-modules/naikan-pdf modules/
+          fi
+          if [[ "$EXPO_PUBLIC_NAIKAN_PRIVATE_CACHE_TEST" == '1' ]]; then
+            mkdir -p modules
+            cp -R experimental/native-modules/naikan-cipher modules/
           fi
           bun --no-env-file x --no-install expo prebuild --platform android --no-install
           git diff --exit-code -- bun.lock
