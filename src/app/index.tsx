@@ -4,12 +4,12 @@ import {AppState,View} from 'react-native';
 import {Navigation} from '../brain/navigation';
 import {useLibrary} from '../brain/session';
 
-// Only a focused connection screen with no published library may remove a
+// Only a focused nonprivate root screen may remove a
 // closed session's native cover. No network/abort callback can clear it.
 export default function Index(){
  const {privacy,library,busy}=useLibrary();
  useFocusEffect(useCallback(()=>{
-  if(!privacy||library||busy||!privacy.owner.aborted)return;
+  if(!privacy||library?.source.private||busy||!privacy.owner.aborted)return;
   let live=true,first=0,second=0;
   function cancel(){cancelAnimationFrame(first);cancelAnimationFrame(second);}
   function attempt(){
