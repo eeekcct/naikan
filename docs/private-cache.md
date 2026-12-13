@@ -7,3 +7,7 @@ Next gates: install the supported Expo Crypto package using Expo install and reg
 References: https://docs.expo.dev/versions/v58.0.0/sdk/crypto/ and https://docs.expo.dev/versions/v58.0.0/sdk/securestore/
 
 Review hardening: cleanup failure leaves the session closed and allows explicit retry; successful key destruction is not repeated. A native caller must surface failed cleanup rather than claim deletion.
+
+## Android provider candidate
+
+Local Expo module uses Android JCA AES/GCM/NoPadding and a process-memory AES-256 key, provider-generated 12-byte nonce and 16-byte tag. A single opaque session handle protects stale operations. The TypeScript adapter implements the existing PrivateCipher contract, requires an explicit synthetic-test flag, and has no application call site or file storage. Destroy removes the active reference, not a guarantee of managed/native memory zeroization. The key cannot decrypt after process death. No Expo dependency or lock change. Native interoperability, lifecycle and device vectors remain untested; do not enable private caching or real private data. A durable key/authorization policy and storage adapter remain separate release gates.
