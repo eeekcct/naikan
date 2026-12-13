@@ -2,7 +2,7 @@ import {hierarchy} from './hierarchy';
 import {paragraphImages} from './markdown-media';
 import {galleryEntries,type GalleryEntry} from './gallery';
 import {Image} from 'expo-image';
-import {loadImage,imageMediaType} from './media';
+import {loadImage,imageMediaType,canPreviewImage} from './media';
 import {useLanguage,LocalText} from './language';
 import { Component,useEffect,useMemo,useState,useRef,type ReactNode } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions } from 'react-native';
@@ -30,16 +30,21 @@ function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=use
  },[key]);return result.key===key?result:{key};}
 function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
  const {t}=useLanguage();const [failed,setFailed]=useState(false);
- const r=useLoad(b.source.key+':image:'+o.id+':'+o.revision+':'+c.path,()=>loadImage(b,o,c));
- if(b.invalid||failed||r.error)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
- if(!r.value)return <Copy muted>{t("Loading…")}</Copy>;
- return <><Image source={{uri:r.value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*r.value.height/r.value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{r.value.width} × {r.value.height}</Copy></>;
+ const [result,setValue]=useState<{source:Brain;object:Obj;file:Content;value:Awaited<ReturnType<typeof loadImage>>}>();
+ const value=result?.source===b&&result.object===o&&result.file===c?result.value:undefined;
+ useEffect(()=>{let live=true;const signal=b.source.mediaSession;const close=()=>{live=false;setValue(undefined);setFailed(true);};signal?.addEventListener('abort',close,{once:true});
+ if(canPreviewImage(b))void loadImage(b,o,c).then(v=>{if(live&&canPreviewImage(b))setValue({source:b,object:o,file:c,value:v});},()=>{if(live)setFailed(true);});else close();
+ return()=>{live=false;signal?.removeEventListener('abort',close);};
+ },[b,o,c]);
+ if(!canPreviewImage(b)||failed)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
+ if(!value)return <Copy muted>{t("Loading…")}</Copy>;
+ return <><Image source={{uri:value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*value.height/value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{value.width} × {value.height}</Copy></>;
 }
 function MediaPanel({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage();const [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(20);
  const images=o.content.filter(c=>imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role));
  if(!images.length||b.invalid||!current(b,o))return null;
- if(b.source.private||!b.source.readBytes)return <Card><SectionTitle>{t("Image previews")}</SectionTitle><Copy muted>{t("Image preview unavailable for this source.")}</Copy></Card>;
+ if(!canPreviewImage(b))return <Card><SectionTitle>{t("Image previews")}</SectionTitle><Copy muted>{t("Image preview unavailable for this source.")}</Copy></Card>;
  const active=images.find(c=>c.path===selected);
  return <Card><SectionTitle>{t("Image previews")}</SectionTitle>{images.slice(0,limit).map(c=><Action key={c.path} label={(selected===c.path?t("Hide image: "):t("Preview image: "))+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{images.length>limit?<Action label={t("Show more · ")+limit+' / '+images.length} onPress={()=>setLimit(v=>v+20)}/>:null}{active?<PngImage key={active.path} b={b} o={o} c={active}/>:null}</Card>;
 }
@@ -48,7 +53,7 @@ type MediaContext={b:Brain;o:Obj;c:Content};
 type InlineMedia=MediaContext&{selected:string|null;select:(key:string)=>void};
 function ParagraphImages({media,block}:{media:InlineMedia;block:Extract<Block,{kind:'paragraph'}>}){
  const {t}=useLanguage();
- if(media.b.source.private||!media.b.source.readBytes||media.b.invalid)return null;
+ if(!canPreviewImage(media.b))return null;
  return <>{paragraphImages(media.o,media.c,block.inlines).map(({file,alt})=>{
   const key=JSON.stringify([block.paragraphIndex,file.path]),active=media.selected===key;
   return <View key={key} style={{gap:6}}><Action label={(active?t("Hide image: "):t("Preview image: "))+(alt||file.path)} onPress={()=>media.select(key)}/>{active?<PngImage key={key} b={media.b} o={media.o} c={file}/>:null}</View>;
@@ -123,7 +128,7 @@ function Gallery({b,items}:{b:Brain;items:Obj[]}){
  const visible=entries.slice(at*20,(at+1)*20),key=(e:GalleryEntry)=>JSON.stringify([e.object.id,e.file.path]);
  const active=visible.find(e=>key(e)===selected);
  if(!entries.length)return <><Copy muted>{t("No supported images in this view.")}</Copy><Objects items={items}/></>;
- return <><Copy muted size={12}>{t("Image previews")} · {entries.length}{limited?'+':''}</Copy>{limited?<Copy muted>{t("Gallery entry limit reached.")}</Copy>:null}{b.source.private||!b.source.readBytes?<Copy muted>{t("Image preview unavailable for this source.")}</Copy>:null}{visible.map(e=><View key={key(e)} style={{gap:6}}><ObjectLink o={e.object} compact/><Copy muted size={12}>{e.file.path}</Copy>{!b.source.private&&b.source.readBytes?<Action label={key(e)===selected?t("Hide image: ")+e.file.path:t("Preview image: ")+e.file.path} onPress={()=>setSelected(v=>v===key(e)?null:key(e))}/>:null}{active===e?<PngImage key={key(e)} b={b} o={e.object} c={e.file}/>:null}</View>)}{pages>1?<View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{at>0?<Action label={t("Previous images")} onPress={()=>{setPage(at-1);setSelected(null);}}/>:null}{at+1<pages?<Action label={t("Next images")} onPress={()=>{setPage(at+1);setSelected(null);}}/>:null}<Copy muted size={12}>{at+1} / {pages}</Copy></View>:null}</>;
+ return <><Copy muted size={12}>{t("Image previews")} · {entries.length}{limited?'+':''}</Copy>{limited?<Copy muted>{t("Gallery entry limit reached.")}</Copy>:null}{!canPreviewImage(b)?<Copy muted>{t("Image preview unavailable for this source.")}</Copy>:null}{visible.map(e=><View key={key(e)} style={{gap:6}}><ObjectLink o={e.object} compact/><Copy muted size={12}>{e.file.path}</Copy>{canPreviewImage(b)?<Action label={key(e)===selected?t("Hide image: ")+e.file.path:t("Preview image: ")+e.file.path} onPress={()=>setSelected(v=>v===key(e)?null:key(e))}/>:null}{active===e?<PngImage key={key(e)} b={b} o={e.object} c={e.file}/>:null}</View>)}{pages>1?<View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{at>0?<Action label={t("Previous images")} onPress={()=>{setPage(at-1);setSelected(null);}}/>:null}{at+1<pages?<Action label={t("Next images")} onPress={()=>{setPage(at+1);setSelected(null);}}/>:null}<Copy muted size={12}>{at+1} / {pages}</Copy></View>:null}</>;
 }
 export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;projectionId?:string}){const {t}=useLanguage();const raw=projectionId?projectionView(o,projectionId):views(o)[index];const v=raw?expandView(o,raw):undefined;const resolved=v?projectionItems(b,o,v):{items:collection(b,o),groups:undefined},items=resolved.items;if(!current(b,o))return <Copy muted>{t("Derived collection is stale.")}</Copy>;if(!v)return <Objects items={items}/>;if(['table','comparison','chart','metric','rollup-chart'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Shelf b={b} items={items}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='summary'||v.kind==='list')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Objects items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
 function Collection({b,o}:{b:Brain;o:Obj}){const vs=views(o),[i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));return <><ScrollView horizontal contentContainerStyle={{gap:8}}>{vs.map((v,j)=><Action key={j} label={(i===j?'✓ ':'')+(typeof v.label==='string'?v.label:v.kind)} onPress={()=>setI(j)}/>)}</ScrollView><ViewBoundary key={i}><ViewPanel b={b} o={o} index={i}/></ViewBoundary></>;}

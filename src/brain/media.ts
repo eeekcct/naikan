@@ -151,13 +151,14 @@ export function jpegPreview(bytes:Uint8Array){
  throw invalid();
 }
 export const imageMediaType=(type:string)=>type==='image/png'||type==='image/jpeg';
+export function canPreviewImage(b:Brain){return !b.invalid&&!!b.source.readBytes&&(!b.source.private||!!b.source.mediaSession&&!b.source.mediaSession.aborted);}
 export async function loadImage(b:Brain,o:Obj,c:Content){
- // Private media is deliberately gated until native cache/lifecycle acceptance.
- if(b.source.private||b.invalid||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!imageMediaType(c.media_type)||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
+ // Private previews require an explicitly enabled, live native session.
+ if(!canPreviewImage(b)||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!imageMediaType(c.media_type)||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
  const verified=await fullObject(b,o);
- if(b.invalid||!verified.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Image preview unavailable.');
+ if(!canPreviewImage(b)||!verified.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Image preview unavailable.');
  const bytes=await b.source.readBytes('objects/'+o.id+'/'+c.path);
- if(b.invalid)throw Error('Image preview unavailable.');
+ if(!canPreviewImage(b))throw Error('Image preview unavailable.');
  return c.media_type==='image/png'?pngPreview(bytes):jpegPreview(bytes);
 }
 
