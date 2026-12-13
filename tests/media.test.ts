@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {Buffer} from 'node:buffer';
 import {fixture} from '../src/brain/fixture';
 import {openBrain,utf8,type Source} from '../src/brain/model';
 import {loadPng,pngPreview} from '../src/brain/media';
@@ -19,7 +20,7 @@ test('reject animated, oversized, corrupt, truncated and trailing bytes',()=>{
 async function library(isPrivate=false){
  const p='objects/guide/object.json',obj=JSON.parse(fixture[p]);
  obj.content.push({role:'attachment',path:'pic.png',media_type:'image/png'});
- const files={...fixture,[p]:JSON.stringify(obj)},reads:string[]=[];
+ const files:Record<string,string>={...fixture,[p]:JSON.stringify(obj)},reads:string[]=[];
  const source:Source={key:'test',label:'test',private:isPrivate,paths:Object.keys(files),async read(path){return files[path];},async readBytes(path){reads.push(path);return bytes(plain);}};
  const b=(await openBrain(source))!,o=b.objects.get('guide')!,c=o.content[1];
  return {b,o,c,reads};
