@@ -1,6 +1,7 @@
 import {expect,test,beforeEach} from 'bun:test';
 import {publicBlobCache,gitBlobId} from '../src/brain/blob-cache';
 beforeEach(()=>publicBlobCache.clear());
+import {ConnectionFailure,pendingConnection} from '../src/brain/connection-error';
 import {githubSource,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
 import {appAccessToken} from '../src/brain/device-flow-core';
 import {clearIndexCache} from '../src/brain/index-cache';
@@ -63,4 +64,21 @@ test('authorized public repository uses bearer token and verifies visibility',as
  const m=mock(false),c=new AbortController();const source=await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake,visibility:'public'},'repo-42');
  expect(source.private).toBeUndefined();expect(source.reuseIndex).toBe(true);expect(await source.read('README.md')).toBe('hello');expect(m.calls.every(x=>x.request.headers.Authorization==='Bearer '+fake)).toBe(true);
  const changed=mock(true);await expect(githubSource(changed.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake,visibility:'public'},'repo-42')).rejects.toThrow('visibility');expect(changed.calls.length).toBe(1);c.abort();await expect(source.read('README.md')).rejects.toThrow('closed');
+});
+
+test('initial HTTP denial reports the actual request stage/status without prematurely closing the visible library',async()=>{
+ const m=mock(true,s=>s==='/commits?per_page=1'?{status:403,body:fake+' test/brain'}:undefined),c=new AbortController();
+ const visible:{stage:string;status?:number}[]=[],gate=pendingConnection(issue=>{visible.push(issue);c.abort();});
+ let error:unknown;try{await githubSource(m.fetch,'test/brain',c.signal,{kind:'private',token:fake,onClose:gate.close},'repo-42');}catch(e){error=e;}
+ expect(error).toBeInstanceOf(ConnectionFailure);expect(c.signal.aborted).toBe(false);expect(visible).toEqual([]);
+ const issue=gate.failure(error,'repository');expect(issue).toEqual({stage:'commit',reason:'GitHub rate limit or denied',status:403});expect(JSON.stringify(issue)).not.toContain(fake);expect(JSON.stringify(issue)).not.toContain('test/brain');expect(()=>gate.publish()).toThrow('GitHub rate limit or denied');
+});
+test('malformed setup and blob failures expose only allowlisted diagnostics',async()=>{
+ const bad=mock(true,s=>s==='/git/trees/'+tree?{body:JSON.stringify({truncated:false,tree:[{path:fake+'/',sha:blob,type:'blob',mode:'100644'}]})}:undefined);
+ let error:unknown;try{await githubSource(bad.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake});}catch(e){error=e;}
+ expect(error).toBeInstanceOf(ConnectionFailure);expect((error as ConnectionFailure).issue).toEqual({stage:'tree',reason:'Invalid directory entry'});
+ const m=mock(true,s=>s.startsWith('/git/blobs/')?{status:404,body:fake}:undefined),closed:unknown[]=[],gate=pendingConnection(issue=>closed.push(issue));
+ const source=await githubSource(m.fetch,'test/brain',new AbortController().signal,{kind:'private',token:fake,onClose:gate.close});gate.publish();
+ await expect(source.read('README.md')).rejects.toThrow('Repository or content unavailable');expect(closed).toEqual([{stage:'blob',reason:'Repository or content unavailable',status:404}]);
+ await expect(source.read('README.md')).rejects.toThrow('closed');
 });
