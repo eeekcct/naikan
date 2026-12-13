@@ -1,3 +1,4 @@
+import {imageMediaType} from './media';
 import {safePath,type Content,type Obj} from './model';
 import type {Inline} from '../core/reader-content';
 // Paths are resolved within the object's own directory. No URL decoding,
@@ -13,7 +14,7 @@ export function markdownImage(o:Obj,document:Content,href:string):Content|undefi
  }
  const path=parts.join('/');
  if(!safePath(path))return undefined;
- return o.content.find(c=>c.path===path&&c.media_type==='image/png'&&['primary','attachment','cover'].includes(c.role));
+ return o.content.find(c=>c.path===path&&imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role));
 }
 export function paragraphImages(o:Obj,document:Content,inlines:Inline[]){
  const result:{file:Content;alt:string}[]=[],seen=new Set<string>(),stack=[...inlines].reverse();
