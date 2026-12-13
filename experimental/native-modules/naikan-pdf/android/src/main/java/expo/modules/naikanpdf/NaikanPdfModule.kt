@@ -27,8 +27,10 @@ class NaikanPdfModule : Module() {
         val file = File.createTempFile("naikan-pdf-", ".pdf", cache)
         try {
           file.writeBytes(bytes)
-          ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
-            PdfRenderer(fd).use { renderer ->
+          val fd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+          val renderer = try { PdfRenderer(fd) } catch (failure: Throwable) { fd.close(); throw failure }
+          // PdfRenderer owns the descriptor after construction.
+          renderer.use { renderer ->
               val count = renderer.pageCount
               require(count in 1..200 && index < count) { "PDF page limit exceeded" }
               renderer.openPage(index).use { page ->
@@ -47,7 +49,6 @@ class NaikanPdfModule : Module() {
                   mapOf("base64" to Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP), "width" to width, "height" to height, "count" to count)
                 } finally { bitmap.recycle() }
               }
-            }
           }
         } finally { bytes.fill(0); file.delete() }
       }

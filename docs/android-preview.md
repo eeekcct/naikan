@@ -1,20 +1,39 @@
 # Android preview (not a release)
 
-This workflow is for physical-device acceptance using the current Expo SDK 58 application. It uses Expo Continuous Native Generation, locked dependencies, JDK 17 and Gradle on a standard GitHub-hosted Linux runner. No EAS account, production key, private repository token or additional paid runner is required by the workflow.
+The workflow builds a **genuinely unsigned** standalone arm64 APK using Expo SDK 58, CNG, JDK 17 and Gradle. GitHub Actions receives no signing key or password, and does not sign even with a disposable key. The isolated package is `io.github.eeekcct.naikan.preview`, with increasing versionCode based on the workflow run number. No EAS account or local Android Studio is required.
 
 ## Build
-1. Merge the reviewed workflow into the default branch before dispatch.
-2. Open Actions > Android preview APK > Run workflow on main. Select main and run the workflow. It checks out the commit selected by GitHub for that run; the artifact records the source commit. Other branches are not built.
-3. On successful completion download the `naikan-preview-arm64-<run-id>` artifact ZIP and extract `naikan-preview.apk`. The artifact also contains the source commit, SHA256SUMS, manifest badging and certificate verification output.
-4. Check SHA-256 against SHA256SUMS, then install the extracted APK on an ARM64 Android test device (Android 7+ is the SDK minimum; actual device compatibility must be tested).
-5. Record evidence in the acceptance checklist without credentials or personal data.
+1. Merge the reviewed workflow into main, then manually dispatch Actions > Android preview APK on main.
+2. Check the workflow's source commit and review the code/build provenance. Download the `naikan-unsigned-arm64-<run-id>` artifact ZIP and extract into a local directory.
+3. The artifact contains `naikan-unsigned.apk`, `SHA256SUMS`, `source-commit.txt` and `badging.txt`. It cannot be installed until signed locally. CI checks for absence of standard signing metadata and verifies package ID; neither these checks nor the artifact checksum prove that the APK is trustworthy.
+4. Only the trusted local signing script and key should be used on the signer machine. Do not execute scripts supplied by the artifact.
 
-This is a release-mode JavaScript bundle with a **disposable preview signing certificate** and package `io.github.eeekcct.naikan.preview`, not the production package. It does not need Metro, Expo Go, a PC at runtime or an emulator. It is not uploaded to GitHub Releases or a store. Every build has a new certificate; uninstalling an earlier preview may be necessary, which deletes its app data. Use only synthetic or explicitly approved public test data. Do not enter private credentials in a preview. The workflow uses Gradle and standard Android SDK tools for signing, signature verification and package identification, not a custom verifier. A successful build proves neither launch success nor native transport behavior.
+## One-time local setup (Linux / WSL)
 
-Only explicit dispatch triggers the native build; pushes and PRs retain the lightweight existing CI. The APK artifact is retained for seven days, no signing keys are uploaded, and no production distribution is performed. Standard runner billing depends on repository/account configuration; do not enable larger or paid runners without approval.
+Install JDK and Android SDK command-line tools plus Build Tools 37.0.0 using the SDK manager. Set ANDROID_SDK_ROOT to the SDK directory (or ANDROID_BUILD_TOOLS_DIR to the trusted Build Tools directory). Python 3, Bash and coreutils are required. No emulator, Android Studio or Gradle is needed locally.
 
-## Local tooling references
-- [Expo SDK 58](https://docs.expo.dev/versions/v58.0.0/)
-- [Expo app configuration](https://docs.expo.dev/versions/v58.0.0/config/app/)
-- [Local release builds](https://docs.expo.dev/guides/local-app-production/)
-- [SDK 58 build environment](https://docs.expo.dev/build-reference/infrastructure/)
+Create a preview-only key **outside** the repository; never upload it to GitHub or store it in Actions Secrets. Use an encrypted backup and keep the password separately in a password manager.
+
+```sh
+umask 077
+mkdir -p ~/.keystores
+chmod 700 ~/.keystores
+keytool -genkeypair -keystore ~/.keystores/naikan-preview.p12 \
+  -storetype PKCS12 -alias preview -keyalg RSA -keysize 2048 \
+  -validity 3650 -dname 'CN=Naikan Preview Only'
+chmod 600 ~/.keystores/naikan-preview.p12
+```
+
+## Sign locally
+
+From a trusted, reviewed checkout, pass the extracted artifact directory and full commit SHA independently verified from the workflow run:
+
+```sh
+bash scripts/sign-apk.sh ~/Downloads/naikan-unsigned-arm64-123 <reviewed-full-commit-sha>
+```
+
+The script verifies SHA-256, source commit, unsigned structure and preview package, asks for confirmation, aligns the APK, prompts for the local key password, signs and verifies the result using Android Build Tools. It produces `naikan-preview.apk` beside the original unsigned APK. Transfer only the signed APK to the Android device. Retain the same key to update in place; changing keys requires uninstalling and loses app data. Never reuse a production signing key for this preview.
+
+**Security:** CI compromise can still result in a malicious APK, even without access to the key. Independently verify provenance/review inputs before signing; a malicious CI can change its own checksum and source-commit file. Do not enter real private credentials or use personal data before security acceptance. No secrets, private keys or signing passwords are configured in Actions. No production distribution or native acceptance is implied. Artifacts expire after seven days.
+
+References: https://developer.android.com/tools/apksigner and https://developer.android.com/tools/zipalign.
