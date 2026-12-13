@@ -5,3 +5,5 @@ This PR implements an unwired lifecycle and ciphertext-only storage boundary, no
 Next gates: install the supported Expo Crypto package using Expo install and regenerate the Bun lock; choose session-key storage policy (prefer nonpersistent key for first preview); authenticate live repo access before every restore; abort on expiry/logout/source switch; ensure deletion failures are visible and retryable, no automatic fallback after revoked access; test device backup, crash recovery, process death, key invalidation, ciphertext file permissions, decoder caches and native AEAD vectors. A session key held only in memory cannot restore across restart. Do not enable persistent private caching until these are verified. Erasure of managed JS strings/native copies is not guaranteed. No real private data in test artifacts.
 
 References: https://docs.expo.dev/versions/v58.0.0/sdk/crypto/ and https://docs.expo.dev/versions/v58.0.0/sdk/securestore/
+
+Review hardening: cleanup failure leaves the session closed and allows explicit retry; successful key destruction is not repeated. A native caller must surface failed cleanup rather than claim deletion.

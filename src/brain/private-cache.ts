@@ -16,19 +16,20 @@ function live(signal:AbortSignal){if(signal.aborted)throw Error('Private cache s
 // No app wiring: caller must create a session-scoped cipher only after live
 // authorization. Store receives ciphertext only. No key derivation from token.
 export function privateCacheSession(scope:PrivateCacheScope,signal:AbortSignal,cipher:PrivateCipher,store:PrivateCiphertextStore){
- live(signal);const aad=context(scope);let queue:Promise<unknown>=Promise.resolve(),closed=false,closing:Promise<void>|undefined;
+ live(signal);const aad=context(scope);let queue:Promise<unknown>=Promise.resolve(),closed=false,destroyed=false,closing:Promise<void>|undefined;
  function check(){if(closed)throw Error('Private cache session closed');live(signal);}
  function serial<T>(f:()=>Promise<T>){const next=queue.catch(()=>{}).then(f);queue=next;return next;}
  function close(){
   if(closing)return closing;closed=true;signal.removeEventListener('abort',abort);
-  closing=serial(async()=>{try{await cipher.destroy();}finally{await store.clear();}});return closing;
+  const attempt=serial(async()=>{try{if(!destroyed){await cipher.destroy();destroyed=true;}}finally{await store.clear();}});
+  closing=attempt;void attempt.catch(()=>{if(closing===attempt)closing=undefined;});return attempt;
  }
  const abort=()=>{void close().catch(()=>{/* explicit close must report deletion failure */});};
  signal.addEventListener('abort',abort,{once:true});
  return {
   async save(value:string){
-   check();const bytes=utf8(value);if(bytes.length>MAX)throw Error('Private cache size limit');
-   return serial(async()=>{try{check();const encrypted=await cipher.seal(bytes,aad);check();if(encrypted.length<28||encrypted.length>MAX+28)throw Error('Invalid private ciphertext');await store.replace(encrypted);check();}finally{bytes.fill(0);}});
+   check();if(value.length>MAX)throw Error('Private cache size limit');
+   return serial(async()=>{check();const bytes=utf8(value);try{if(bytes.length>MAX)throw Error('Private cache size limit');const encrypted=await cipher.seal(bytes,aad);check();if(encrypted.length<28||encrypted.length>MAX+28)throw Error('Invalid private ciphertext');await store.replace(encrypted);check();}finally{bytes.fill(0);}});
   },
   async read(){
    check();return serial(async()=>{check();const raw=await store.read();check();if(raw===null)return null;if(raw.length<28||raw.length>MAX+28)throw Error('Invalid private ciphertext');const plain=await cipher.open(raw,aad);try{check();if(plain.length>MAX)throw Error('Private cache size limit');const value=decodeUtf8(plain);if(value===undefined)throw Error('Invalid private cache text');return value;}finally{plain.fill(0);}});

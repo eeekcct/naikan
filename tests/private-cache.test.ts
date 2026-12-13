@@ -21,3 +21,10 @@ test('abort prevents publication and queues erasure after in-flight encryption',
  h.cipher.seal=async(d,a)=>{entered();await gate;return seal(d,a);};
  const s=privateCacheSession(scope,ctrl.signal,h.cipher,h.store),pending=s.save('secret');await started;ctrl.abort();release();await expect(pending).rejects.toThrow();await s.close();expect(h.raw()).toBeNull();expect(h.destroyed()).toBe(true);
 });
+
+test('failed erasure remains retryable without reopening the closed session',async()=>{
+ const h=harness(),ctrl=new AbortController(),s=privateCacheSession(scope,ctrl.signal,h.cipher,h.store);await s.save('secret');
+ const clear=h.store.clear;let fail=true;h.store.clear=async()=>{if(fail)throw Error('disk deletion failed');await clear();};
+ await expect(s.close()).rejects.toThrow('disk deletion failed');expect(h.destroyed()).toBe(true);
+ await expect(s.read()).rejects.toThrow('closed');fail=false;await s.close();expect(h.raw()).toBeNull();
+});
