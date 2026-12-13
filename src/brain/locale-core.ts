@@ -2,6 +2,15 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Repository access or visibility changed.": "リポジトリへのアクセス権または公開設定が変更されました。",
+  "Could not verify GitHub access. Check your connection and retry.": "GitHubのアクセス権を確認できませんでした。通信状況を確認して再試行してください。",
+  "Repository access could not be verified. Check your connection and reload.": "リポジトリのアクセス権を確認できませんでした。通信状況を確認して再取得してください。",
+  "Could not record the session position.": "セッション内の読書位置を記録できませんでした。",
+  "No matching metadata. Try a shorter or different search term.": "一致する項目がありません。短い語句や別のキーワードで検索してください。",
+  "Featured collections": "主なコレクション",
+  "Other collections": "その他のコレクション",
+  "Show fewer collections": "表示を減らす",
+  "Show all collections": "すべてのコレクションを表示",
   "Timeline date field unavailable. Showing the collection instead.": "タイムラインの日付項目が未指定または無効です。一覧を表示します。",
   "Enable session position tracking": "セッション内で読書位置を自動記録する",
   "Disable session position tracking": "セッション内の自動記録を停止する",

@@ -1,4 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
+import {AppState} from 'react-native';
+import {watchAuthorization} from './authorization-monitor';
+import {bindPrivateReading} from './private-reading-session';
 import {offlineAvailable,offlineStore} from './offline-store';
 import {updatePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
 import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
@@ -70,9 +73,26 @@ export function LibraryProvider({children}:{children:ReactNode}){
     const prior=saved.current;const existing=prior.repositories.some(r=>r.identity===repo.identity);
     if(existing||prior.repositories.length<MAX_SOURCES){try{save(registerRepository(prior,repo.name,checkRepositoryIdentity(repo.identity,source.identity)));}catch{/* A local preference conflict does not authorize a different repository. */}}
    }
-   gate.publish();setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});
+   gate.publish();if(brain&&source.private)bindPrivateReading(brain,c.signal);setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});
   }catch(e){if(!c.signal.aborted){setError('Unable to open authorized Brain. Check GitHub access.');setConnectionIssue(gate.failure(e,stage));c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
+ // Live sources (both visibilities) recheck selected-installation membership
+ // once per minute and on foreground resume. An explicitly opened public
+ // offline copy retains its existing offline/expiry contract.
+ useEffect(()=>{
+  if(!accountAvailable||!library||library.offline||!library.source.identity||!accountRef.current)return;
+  const c=ref.current,a=accountRef.current;if(!c||c.signal.aborted)return;
+  const expected={identity:library.source.identity,name:library.source.label,private:!!library.source.private};
+  const monitor=watchAuthorization(c.signal,signal=>a.revalidate(expected,signal),result=>{
+   if(c.signal.aborted||ref.current!==c)return;
+   if(result==='unavailable')a.invalidateInventory();
+   c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();publicBlobCache.clear();
+   setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
+   setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
+  },undefined,undefined,AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
+  return()=>{sub.remove();monitor.stop();};
+ },[library]);
  function cancelOffline(){offlineJob.current?.abort();offlineJob.current=null;}
  function saveOffline(){
   if(!offlineAvailable||busy||offlineDeleting.current||offlineJob.current||!library?.brain||library.source.private||library.offline||!library.snapshot||!account.signedIn||!account.repositories.some(r=>r.identity===library.source.identity&&!r.private)||!saved.current.repositories.some(r=>r.identity===library.source.identity))return;
