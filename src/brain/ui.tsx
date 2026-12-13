@@ -30,9 +30,10 @@ function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=use
  },[key]);return result.key===key?result:{key};}
 function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
  const {t}=useLanguage();const [failed,setFailed]=useState(false);
- const [value,setValue]=useState<Awaited<ReturnType<typeof loadImage>>>();
+ const [result,setValue]=useState<{source:Brain;object:Obj;file:Content;value:Awaited<ReturnType<typeof loadImage>>}>();
+ const value=result?.source===b&&result.object===o&&result.file===c?result.value:undefined;
  useEffect(()=>{let live=true;const signal=b.source.mediaSession;const close=()=>{live=false;setValue(undefined);setFailed(true);};signal?.addEventListener('abort',close,{once:true});
- if(canPreviewImage(b))void loadImage(b,o,c).then(v=>{if(live&&canPreviewImage(b))setValue(v);},()=>{if(live)setFailed(true);});else close();
+ if(canPreviewImage(b))void loadImage(b,o,c).then(v=>{if(live&&canPreviewImage(b))setValue({source:b,object:o,file:c,value:v});},()=>{if(live)setFailed(true);});else close();
  return()=>{live=false;signal?.removeEventListener('abort',close);};
  },[b,o,c]);
  if(!canPreviewImage(b)||failed)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
