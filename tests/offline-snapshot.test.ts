@@ -1,3 +1,5 @@
+import {gitBlobId} from '../src/brain/blob-cache';
+import {utf8} from '../src/brain/model';
 import {expect,test} from 'bun:test';
 import {fixture,indexedFiles,fixtureSource} from '../src/brain/fixture';
 import {offlinePaths,capturePublicSnapshot,restorePublicSnapshot,savePublicSnapshot,loadPublicSnapshot,type SnapshotStore} from '../src/brain/offline-snapshot';
@@ -41,4 +43,13 @@ test('offline selection includes canonical metadata and only acquired declared c
  const src=online();src.acquiredPaths=()=>['objects/guide/body.md','objects/notes/object.json','README.md','objects/guide/undeclared.txt'];
  const signal=new AbortController().signal,b=(await openBrain(src))!;
  expect(await offlinePaths(b,signal)).toEqual(['brain.json','index/all.json','objects/guide/object.json','objects/guide/body.md','objects/notes/object.json']);
+});
+
+test('reuse previously stored bytes only when current Git blob ID and size match',async()=>{
+ const signal=new AbortController().signal,old=await restorePublicSnapshot(await capturePublicSnapshot(online(),paths,signal),{name,identity},signal);
+ const changed={...files,'objects/guide/body.md':'updated text'},reads:string[]=[];
+ const next={...fixtureSource(changed,identity,name+'@'+'b'.repeat(40),p=>reads.push(p)),label:name,async blobInfo(path:string){const bytes=utf8(changed[path as keyof typeof changed]);return {sha:gitBlobId(bytes),size:bytes.length};}};
+ const raw=await capturePublicSnapshot(next,paths,signal,old.source);
+ expect(reads).toEqual(['objects/guide/body.md']);
+ expect(await (await restorePublicSnapshot(raw,{name,identity},signal)).source.read('objects/guide/body.md')).toBe('updated text');
 });

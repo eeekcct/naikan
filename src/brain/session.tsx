@@ -1,6 +1,6 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {offlineAvailable,offlineStore} from './offline-store';
-import {offlinePaths,savePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
+import {updatePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
 import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
@@ -69,7 +69,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   if(!offlineAvailable||busy||offlineDeleting.current||offlineJob.current||!library?.brain||library.source.private||library.offline||!library.snapshot)return;
   const b=library.brain,c=new AbortController(),active=ref.current;if(!active||active.signal.aborted)return;
   offlineJob.current=c;const abort=()=>{c.abort();if(offlineJob.current===c){offlineJob.current=null;setOfflineNotice(undefined);}};active.signal.addEventListener('abort',abort,{once:true});setOfflineNotice('Saving offline copy…');
-  void offlinePaths(b,c.signal).then(paths=>savePublicSnapshot(offlineStore,b.source,paths,c.signal)).then(()=>{if(!c.signal.aborted)setOfflineNotice('Offline copy saved.');},e=>{if(!c.signal.aborted)setOfflineNotice(e instanceof Error&&e.message==='Offline copy limit reached'?e.message:'Could not save offline copy.');}).finally(()=>{active.signal.removeEventListener('abort',abort);if(offlineJob.current===c)offlineJob.current=null;});
+  void updatePublicSnapshot(offlineStore,b,c.signal).then(()=>{if(!c.signal.aborted)setOfflineNotice('Offline copy saved.');},e=>{if(!c.signal.aborted)setOfflineNotice(e instanceof Error&&e.message==='Offline copy limit reached'?e.message:'Could not save offline copy.');}).finally(()=>{active.signal.removeEventListener('abort',abort);if(offlineJob.current===c)offlineJob.current=null;});
  }
  function openOffline(identity:string){
   if(!offlineAvailable||!readyRef.current||busy||offlineDeleting.current)return;
