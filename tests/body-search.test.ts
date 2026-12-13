@@ -1,0 +1,10 @@
+import {expect,test} from 'bun:test';
+import {bodySearch} from '../src/brain/body-search';
+import {openBrain} from '../src/brain/model';
+import {demoSource} from '../src/brain/fixture';
+test('matches text rather than metadata and reports coverage',async()=>{
+ const b=(await openBrain(demoSource()))!,signal=new AbortController().signal;
+ const r=await bodySearch(b,'lanterns',signal);expect(r.items.map(x=>x.id)).toContain('chapter');expect(r.checked).toBeGreaterThan(0);
+ b.source.acquiredPaths=()=>[];const partial=await bodySearch(b,'lanterns',signal);expect(partial.items).toEqual([]);expect(partial.partial).toBe(true);
+});
+test('canceled search fails without returning results',async()=>{const b=(await openBrain(demoSource()))!,c=new AbortController();c.abort();await expect(bodySearch(b,'note',c.signal)).rejects.toThrow('canceled');});

@@ -2,6 +2,12 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Search downloaded text": "取得済み本文を検索",
+  "Searching text…": "本文を検索中…",
+  "Body search unavailable.": "本文検索を利用できません。",
+  "Body search results": "本文検索結果",
+  "Partial text coverage. Unopened, unavailable or oversized files may not be searched.": "一部の本文のみ検索しました。未取得・取得不能・上限超過のファイルは対象外の場合があります。",
+  "Body search is not enabled for private sources.": "非公開ソースの本文検索は無効です。",
   "Tab history": "タブの閲覧履歴",
   "Hide tab history": "タブの閲覧履歴を隠す",
   "Clear tab history": "タブの閲覧履歴を消去",
