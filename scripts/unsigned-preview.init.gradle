@@ -7,8 +7,17 @@ gradle.beforeProject { project ->
                 if (System.getenv('NAIKAN_ANDROID_PREVIEW') != '1') {
                     throw new GradleException('Unsigned preview init script requires NAIKAN_ANDROID_PREVIEW=1')
                 }
-                dsl.defaultConfig.signingConfig = null
-                dsl.buildTypes.getByName('release').signingConfig = null
+                [dsl.defaultConfig, dsl.buildTypes.getByName('release')].each { dimension ->
+                    // Resolve the public AGP DSL overload explicitly: a Groovy null
+                    // assignment is ambiguous on AGP's decorated implementation.
+                    def loader = dimension.getClass().getClassLoader()
+                    def api = loader.loadClass('com.android.build.api.dsl.ApplicationVariantDimension')
+                    def config = loader.loadClass('com.android.build.api.dsl.ApkSigningConfig')
+                    api.getMethod('setSigningConfig', config).invoke(dimension, [null] as Object[])
+                    if (api.getMethod('getSigningConfig').invoke(dimension) != null) {
+                        throw new GradleException('Could not clear release signing configuration')
+                    }
+                }
             }
         }
     }

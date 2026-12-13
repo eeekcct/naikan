@@ -10,7 +10,7 @@ fi
 dir=$(realpath -- "$1")
 expected="$2"
 keystore=$(realpath -- "${3:-$HOME/.keystores/naikan-preview.p12}")
-[[ "$expected" =~ ^[a-f0-9]{40}$ ]] || { echo "Expected full Git commit SHA" >&2; exit 2; }
+[[ "$expected" =~ ^([a-f0-9]{40}|[a-f0-9]{64})$ ]] || { echo "Expected full Git commit SHA" >&2; exit 2; }
 [[ -f "$keystore" ]] || { echo "Preview keystore missing" >&2; exit 2; }
 sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
 tools="${ANDROID_BUILD_TOOLS_DIR:-$sdk/build-tools/37.0.0}"
