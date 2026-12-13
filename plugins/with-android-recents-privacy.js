@@ -19,7 +19,7 @@ function protectRecents(source) {
 function installLifecycle(source) {
   const marker = '// naikan: privacy lifecycle';
   if (source.includes(marker)) return source;
-  if (/override fun (onPause|onResume|onDestroy)\s*\(/.test(source)) throw new Error('Naikan: existing activity lifecycle needs review');
+  if (/override fun (onPause|onResume|onDestroy|onWindowFocusChanged|onTopResumedActivityChanged)\s*\(/.test(source)) throw new Error('Naikan: existing activity lifecycle needs review');
   const anchor = /override fun onCreate\(savedInstanceState: Bundle\?\)\s*\{/g;
   if ([...source.matchAll(anchor)].length !== 1) throw new Error('Naikan: activity lifecycle anchor missing');
   return source.replace(anchor, match => `
@@ -31,6 +31,14 @@ function installLifecycle(source) {
   override fun onPause() {
     expo.modules.naikanprivacy.PrivacyCover.paused(this)
     super.onPause()
+  }
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    expo.modules.naikanprivacy.PrivacyCover.windowFocus(this, hasFocus)
+    super.onWindowFocusChanged(hasFocus)
+  }
+  override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+    expo.modules.naikanprivacy.PrivacyCover.topResumed(this, isTopResumedActivity)
+    super.onTopResumedActivityChanged(isTopResumedActivity)
   }
   override fun onDestroy() {
     expo.modules.naikanprivacy.PrivacyCover.destroyed(this)
