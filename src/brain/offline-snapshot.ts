@@ -1,13 +1,13 @@
 import {decodeUtf8} from '../core/config-input';
 import {sha256} from './hash';
 import {checkRepositoryIdentity,repositoryName} from './source-registry';
-import {dict,list,str,safePath,utf8,openBrain,type Source} from './model';
+import {dict,list,str,safePath,utf8,openBrain,parse,type Brain,type Source} from './model';
 const FILE_LIMIT=512*1024, TOTAL=4*1024*1024, COUNT=256, RECORD_LIMIT=2*TOTAL+256*1024;
 const SHA=/^[a-f0-9]{40}$/;
 const hex=(bytes:Uint8Array)=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
 function unhex(text:string){if(text.length>FILE_LIMIT*2||text.length%2||/[^0-9a-f]/.test(text))throw Error('Invalid offline file');const out=new Uint8Array(text.length/2);for(let i=0;i<out.length;i++)out[i]=parseInt(text.slice(i*2,i*2+2),16);return out;}
 function open(signal:AbortSignal){if(signal.aborted)throw Error('Snapshot connection closed');}
-type Scope={name:string;identity:string};
+export type Scope={name:string;identity:string};
 type StoredFile={path:string;hex:string;sha256:string};
 function scope(source:Source){
  if(source.private||source.reuseIndex===false||!source.readBytes)throw Error('Offline snapshots require a public online source');
@@ -60,4 +60,21 @@ export async function loadPublicSnapshot(store:SnapshotStore,expected:Scope,sign
  open(signal);checkRepositoryIdentity(undefined,expected.identity);
  const raw=await store.read(expected.identity);open(signal);
  return raw===null?null:restorePublicSnapshot(raw,expected,signal);
+}
+
+// Capture only mandatory metadata and previously fetched declared object files.
+// No recursive listing, arbitrary file-browser content or remote downloads by URL.
+export async function offlinePaths(b:Brain,signal:AbortSignal){
+ scope(b.source);open(signal);if(b.invalid)throw Error('Snapshot index invalid');
+ const manifest=parse(await b.source.read('brain.json'));open(signal);
+ const acquired=new Set(b.source.acquiredPaths?.()??[]),paths=new Set<string>(['brain.json']);
+ if(manifest.index!==undefined){for(const row of list(dict(manifest.index).shards))paths.add(str(row.path));}
+ else for(const id of [...b.objects.keys(),...b.redirects.keys()])paths.add('objects/'+id+'/object.json');
+ for(const obj of b.objects.values()){
+  const meta='objects/'+obj.id+'/object.json';
+  if(acquired.has(meta))paths.add(meta);
+  for(const c of obj.content){const path='objects/'+obj.id+'/'+c.path;if(acquired.has(path)){paths.add(meta);paths.add(path);}}
+ }
+ if(paths.size>COUNT)throw Error('Offline file count limit');
+ return [...paths];
 }

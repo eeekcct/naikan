@@ -2,7 +2,7 @@ import { scanJson } from '../core/config-input';
 import {readIndex,exactBytes,decode,verifyBytes,verifyMetadata,type Entry} from './index-cache';
 import {Taxonomy,TAXONOMY_FEATURE} from './taxonomy';
 export const VERSION='0.1.0-draft';
-export type Source={key:string;identity?:string;reuseIndex?:boolean;private?:boolean;label:string;paths:readonly string[];has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
+export type Source={key:string;identity?:string;reuseIndex?:boolean;private?:boolean;label:string;paths:readonly string[];has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;acquiredPaths?():readonly string[];readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
