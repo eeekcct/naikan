@@ -23,7 +23,7 @@ const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState(true),[error,setError]=useState<string>(),[registry,setRegistry]=useState<Registry>(emptyRegistry),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState(false);
  const [privacy,setPrivacy]=useState<PrivacyLease>();
- const privacyRef=useRef<PrivacyLease>();
+ const privacyRef=useRef<PrivacyLease|undefined>(undefined);
  const [connectionIssue,setConnectionIssue]=useState<ConnectionIssue>();
  const [offlineNotice,setOfflineNotice]=useState<string>();const offlineJob=useRef<AbortController|null>(null),offlineDeleting=useRef(0);
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
