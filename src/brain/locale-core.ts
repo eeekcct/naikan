@@ -2,6 +2,17 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Zoom in": "拡大",
+  "Zoom out": "縮小",
+  "Map left": "左へ移動",
+  "Map right": "右へ移動",
+  "Map up": "上へ移動",
+  "Map down": "下へ移動",
+  "Fit route": "全体を表示",
+  "Hide coastline": "海岸線を隠す",
+  "Show coastline": "海岸線を表示",
+  "Natural Earth coastline · low detail, offline": "Natural Earth 海岸線・低精細・オフライン",
+  "Coastline display limited.": "海岸線の描画上限に達しました。",
   "Device diagnostics": "端末の診断情報",
   "Hide diagnostics": "診断情報を隠す",
   "App version: ": "アプリバージョン：",
