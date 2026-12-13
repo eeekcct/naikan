@@ -1,6 +1,6 @@
 import {hierarchy} from './hierarchy';
 import {Image} from 'expo-image';
-import {loadPng} from './media';
+import {loadImage,imageMediaType} from './media';
 import {useLanguage,LocalText} from './language';
 import { Component,useEffect,useMemo,useState,useRef,type ReactNode } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions } from 'react-native';
@@ -28,14 +28,14 @@ function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=use
  },[key]);return result.key===key?result:{key};}
 function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
  const {t}=useLanguage();const [failed,setFailed]=useState(false);
- const r=useLoad(b.source.key+':png:'+o.id+':'+o.revision+':'+c.path,()=>loadPng(b,o,c));
+ const r=useLoad(b.source.key+':image:'+o.id+':'+o.revision+':'+c.path,()=>loadImage(b,o,c));
  if(b.invalid||failed||r.error)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
  if(!r.value)return <Copy muted>{t("Loading…")}</Copy>;
  return <><Image source={{uri:r.value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*r.value.height/r.value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{r.value.width} × {r.value.height}</Copy></>;
 }
 function MediaPanel({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage();const [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(20);
- const images=o.content.filter(c=>c.media_type==='image/png'&&['primary','attachment','cover'].includes(c.role));
+ const images=o.content.filter(c=>imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role));
  if(!images.length||b.invalid||!current(b,o))return null;
  if(b.source.private||!b.source.readBytes)return <Card><SectionTitle>{t("Image previews")}</SectionTitle><Copy muted>{t("Image preview unavailable for this source.")}</Copy></Card>;
  const active=images.find(c=>c.path===selected);
