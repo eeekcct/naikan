@@ -3,7 +3,6 @@ export interface PrivacyBridge {
  ticket(lease:string):Promise<number>;
  release(lease:string,epoch:number):Promise<boolean>;
  seal(lease:string):Promise<void>;
- clear(lease:string):Promise<boolean>;
 }
 export type PrivacyLease={bridge:PrivacyBridge;id:Promise<string>;owner:AbortSignal};
 export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal):PrivacyLease {
