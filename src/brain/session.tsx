@@ -88,7 +88,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
    if(expiresAt<=Date.now()){close();return;}const expiry=setTimeout(close,expiresAt-Date.now());c.signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true});
    result.brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Offline copy is invalid.');c.abort();setBusy(false);}};
    setLibrary({source:result.source,brain:result.brain,offline:{commit:result.commit,capturedAt:result.capturedAt}});
-  })().catch(()=>{if(!c.signal.aborted)setError('Offline copy unavailable. Verify GitHub access online first.');}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
+  })().catch(()=>{if(!c.signal.aborted){setError('Offline copy unavailable. Verify GitHub access online first.');c.abort();setBusy(false);}}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
  }
  function deleteOfflineCopy(identity?:string){
   if(!offlineAvailable)return;
