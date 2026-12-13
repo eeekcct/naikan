@@ -2,6 +2,18 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Edit home": "ホームを編集",
+  "Knowledge statistics": "知識の統計",
+  "Search and Brain selection always stay visible.": "検索とBrain選択は常に表示されます。",
+  "Move up": "上へ移動",
+  "Move down": "下へ移動",
+  "Hide section": "項目を隠す",
+  "Show section: ": "項目を表示：",
+  "Restore home defaults": "ホームを既定の表示に戻す",
+  "Save home": "ホームを保存",
+  "Could not save home preferences.": "ホームの設定を保存できませんでした。",
+  "Could not load home preferences.": "ホームの設定を読み込めませんでした。",
+  "Saved home preferences are invalid; using defaults.": "ホームの設定が無効なため既定値を使用します。",
   "More": "その他",
   "Brain": "Brain",
   "Browse": "閲覧",

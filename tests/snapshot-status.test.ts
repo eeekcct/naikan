@@ -7,6 +7,7 @@ test('snapshot status distinguishes a pinned remote snapshot from an offline sam
  expect(snapshotStatus(s,123)).toEqual({commit,openedAt:123,visibility:'public'});
  expect(snapshotStatus({...s,private:true},123)?.visibility).toBe('private');
  expect(snapshotStatus(sample,123)).toBeUndefined();
+ expect(snapshotStatus({...s,key:'offline:'+s.key},123)).toBeUndefined();
  expect(snapshotStatus(s,NaN)).toBeUndefined();
  expect(snapshotStatus({...s,key:'owner/repo@abc'},123)).toBeUndefined();
 });
