@@ -11,3 +11,10 @@ export function timelineRows(items:readonly Obj[],view:View){
  rows.sort((a,b)=>a.instant-b.instant||cmp(a.object.id,b.object.id));
  return {rows,total:items.length};
 }
+
+// Preserve date-only values and disclose the UTC display timezone for instants.
+export function formatTimelineDate(value:string,language:'ja'|'en'){
+ const date=new Date(value);if(!Number.isFinite(date.getTime()))return value;
+ const dateOnly=/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value);
+ try{return new Intl.DateTimeFormat(language==='ja'?'ja-JP':'en-GB',{timeZone:'UTC',year:'numeric',month:'short',day:'numeric',...(dateOnly?{}:{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'short'})}).format(date);}catch{return value;}
+}
