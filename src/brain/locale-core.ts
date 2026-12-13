@@ -2,6 +2,15 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Recorded route": "記録されたルート",
+  "Recorded coordinates": "記録された座標",
+  "Coordinate plot · no basemap or external service": "座標プロット・背景地図や外部サービスは使用しません",
+  "No valid coordinates.": "有効な座標がありません。",
+  "valid points": "有効な地点",
+  "Missing/invalid coordinates: ": "欠損・無効な座標：",
+  "Missing/invalid times: ": "欠損・無効な日時：",
+  "Unsupported geographic columns": "地理データの列が未対応です",
+  "Geographic view row limit exceeded": "地理データの行数が上限を超えました",
   "Enable automatic position saving": "読書位置の自動保存を有効にする",
   "Disable automatic position saving": "読書位置の自動保存を無効にする",
   "Offline copy · partial and possibly stale": "オフラインコピー・一部のみ、古い可能性があります",
