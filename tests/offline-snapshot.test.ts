@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {fixture,indexedFiles,fixtureSource} from '../src/brain/fixture';
-import {capturePublicSnapshot,restorePublicSnapshot,savePublicSnapshot,loadPublicSnapshot,type SnapshotStore} from '../src/brain/offline-snapshot';
-import {search,content,canonical} from '../src/brain/model';
+import {offlinePaths,capturePublicSnapshot,restorePublicSnapshot,savePublicSnapshot,loadPublicSnapshot,type SnapshotStore} from '../src/brain/offline-snapshot';
+import {search,content,canonical,openBrain} from '../src/brain/model';
 const name='owner/repo',identity='repo-42',commit='a'.repeat(40),files=indexedFiles(fixture),paths=['brain.json','index/all.json','objects/guide/object.json','objects/guide/body.md'];
 const online=()=>({...fixtureSource(files,identity,name+'@'+commit),label:name});
 test('restore exact acquired content offline and explicitly report missing files',async()=>{
@@ -35,4 +35,10 @@ test('storage boundary only replaces after a complete valid capture',async()=>{
  expect(data.get(identity)).toBe(previous);
  expect((await loadPublicSnapshot(store,{name,identity},signal))?.commit).toBe(commit);
  await store.remove(identity);expect(await loadPublicSnapshot(store,{name,identity},signal)).toBeNull();
+});
+
+test('offline selection includes canonical metadata and only acquired declared content',async()=>{
+ const src=online();src.acquiredPaths=()=>['objects/guide/body.md','objects/notes/object.json','README.md','objects/guide/undeclared.txt'];
+ const signal=new AbortController().signal,b=(await openBrain(src))!;
+ expect(await offlinePaths(b,signal)).toEqual(['brain.json','index/all.json','objects/guide/object.json','objects/guide/body.md','objects/notes/object.json']);
 });
