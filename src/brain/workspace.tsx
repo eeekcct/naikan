@@ -1,6 +1,5 @@
 import {createContext,useContext,useEffect,useState,type ReactNode} from 'react';
 import {Tabs,Stack,router} from 'expo-router';
-import {View} from 'react-native';
 import {useLibrary} from './session';
 import {defaultTabs,decodeTabs,resolveTab,scope,tabId,type Tab} from './tabs';
 import {readTabs} from './tab-storage';
@@ -32,7 +31,7 @@ function WorkspaceTabs({b}:{b:Brain}){
  const {t}=useLanguage(),c=useColors(),[cfg,setCfg]=useState<Config>();
  useEffect(()=>{let live=true;void Promise.all([readTabs(scope(b)).catch(()=>null),readHome(scope(b)).catch(()=>null)]).then(([tabs,home])=>{if(live)setCfg({brain:b,tabs:decodeTabs(tabs)??defaultTabs(b),home:decodeHome(home)??defaultHome()});});return()=>{live=false;};},[b]);
  if(!cfg||cfg.brain!==b)return <Screen><Copy muted>{t('Loading…')}</Copy></Screen>;
- return <Context.Provider value={cfg}><Tabs initialRouteName="home" screenOptions={{headerShown:false,tabBarActiveTintColor:c.fg,tabBarInactiveTintColor:c.muted,tabBarStyle:{backgroundColor:c.bg,borderTopColor:c.line}}}><Tabs.Screen name="home" options={{title:t('Home')}}/><Tabs.Screen name="one" options={{title:cfg.tabs[0]?.label??'',href:cfg.tabs[0]?'/workspace/one':null}}/><Tabs.Screen name="two" options={{title:cfg.tabs[1]?.label??'',href:cfg.tabs[1]?'/workspace/two':null}}/><Tabs.Screen name="three" options={{title:cfg.tabs[2]?.label??'',href:cfg.tabs[2]?'/workspace/three':null}}/><Tabs.Screen name="more" options={{title:t('More')}}/></Tabs></Context.Provider>;
+ return <Context.Provider value={cfg}><Tabs screenOptions={{headerShown:false,tabBarActiveTintColor:c.fg,tabBarInactiveTintColor:c.muted,tabBarStyle:{backgroundColor:c.bg,borderTopColor:c.line}}}><Tabs.Screen name="home" options={{title:t('Home')}}/><Tabs.Screen name="one" options={{title:cfg.tabs[0]?.label??'',href:cfg.tabs[0]?'/workspace/one':null}}/><Tabs.Screen name="two" options={{title:cfg.tabs[1]?.label??'',href:cfg.tabs[1]?'/workspace/two':null}}/><Tabs.Screen name="three" options={{title:cfg.tabs[2]?.label??'',href:cfg.tabs[2]?'/workspace/three':null}}/><Tabs.Screen name="more" options={{title:t('More')}}/></Tabs></Context.Provider>;
 }
 export function WorkspaceStack(){
  const c=useColors();return <Stack screenOptions={{headerStyle:{backgroundColor:c.bg},headerTintColor:c.fg,contentStyle:{backgroundColor:c.bg}}}><Stack.Screen name="index" options={{headerShown:false}}/><Stack.Screen name="object/[id]" options={{title:''}}/></Stack>;
