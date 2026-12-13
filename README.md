@@ -57,3 +57,7 @@ Set the public GitHub App Client ID in the repository Actions variable `NAIKAN_G
 Japanese and English app UI with System (runtime locale), Japanese or English preference in More; persisted using native SecureStore or Web localStorage. Canonical Brain titles, text, entry labels and user-defined tab names are unchanged. Unknown diagnostics retain their original English message. Native system-locale detection and layout require device acceptance.
 
 Branding uses the same concentric open-ring mark across launcher, Android adaptive/themed icon, iOS, web favicon and light/dark splash. PNG assets are committed, with no build-time generator dependency. Native mask and splash appearance require device acceptance.
+
+## Bounded image preview candidate
+
+Object details offer explicit, single-image previews of declared static 8-bit non-interlaced PNG primary files, attachments and covers from public sources. Files are bounded to 512 KiB and 4 Mi pixels, PNG chunks and checksums are checked, ancillary metadata is removed, and the renderer receives an in-memory data URI with caching disabled. Other formats, animation, private sources, inline Markdown images and gallery/automatic cover rendering are not supported by this candidate. Native decoding and lifecycle acceptance remain pending.
