@@ -116,10 +116,10 @@ export function LibraryProvider({children}:{children:ReactNode}){
  }
  function resetSources(){if(!readyRef.current)return;deleteOfflineCopy();ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();save(emptyRegistry(),true);void load({kind:'sample'},undefined,false);}
  function configureAccount(value:string){
-  if(!accountAvailable||!account.configurationReady||account.working)return;
+  if(!accountAvailable||!account.configurationReady||account.working||busy)return;
   let id:string;try{id=value.trim()?normalizeClientId(value):'';}catch{void accountRef.current?.configure(value);return;}
   if(id===account.clientId&&!account.configurationBlocked&&id)return;
-  if(library?.source.private||busy){ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);}
+  if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);}
   void accountRef.current?.configure(id);
  }
  return <Context.Provider value={{account,accountAvailable,accountEnabled:!!account.clientId&&!account.configurationBlocked,configureAccount,login:()=>{void accountRef.current?.login();},reloadAccount:()=>{if(library?.source.private){ref.current?.abort();setLibrary(undefined);setBusy(false);setError('Private connection closed. Select a repository after verifying GitHub access.');}void accountRef.current?.reload();},cancelAccount:()=>accountRef.current?.cancel(),logout:()=>{ref.current?.abort();setLibrary(undefined);clearIndexCache();publicBlobCache.clear();void accountRef.current?.logout();void load({kind:'sample'},undefined,false);},openPrivate:identity=>{void openPrivate(identity);},library,busy,error,registry,storageWarning,ready,connect:name=>choose({kind:'public',identity:''},name),openSaved:identity=>choose({kind:'public',identity}),removeSaved,resetSources,refreshWithoutCache,saveOffline,openOffline,clearOffline,removeOffline,offlineNotice,retrySaving:()=>{if(readyRef.current)save(saved.current);},demo:()=>choose({kind:'sample'}),engineering:()=>choose({kind:'engineering'}),cancel:()=>{if(!readyRef.current)return;ref.current?.abort();setBusy(false);setError('Connection canceled');}}}>{children}</Context.Provider>;

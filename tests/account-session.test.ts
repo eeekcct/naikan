@@ -30,10 +30,16 @@ test('user-supplied Client ID is stored, restored, and old credentials are erase
  await a.configure(clientId);await a.login();expect(view.signedIn).toBe(true);expect(ids).toEqual([clientId]);expect(decodeAccount(raw,clientId)?.credentials).toEqual(tokens);
  writes.length=0;await a.configure('Iv1.otherSynthetic');expect(writes).toEqual(['account:null','id:Iv1.otherSynthetic']);expect(view.signedIn).toBe(false);expect(view.repositories).toEqual([]);
  const b=new AccountSession(v=>{view=v;},io);await b.restore();expect(view.clientId).toBe('Iv1.otherSynthetic');expect(view.signedIn).toBe(false);await b.login();expect(ids.at(-1)).toBe('Iv1.otherSynthetic');
- await b.configure('');expect(id).toBeNull();expect(raw).toBe('null');expect(view.signedIn).toBe(false);
+ await b.configure('');expect(await io.readClient()).toBeNull();expect(await io.read()).toBe('null');expect(view.signedIn).toBe(false);
 });
 test('failed erasure blocks authorization until configuration is retried',async()=>{
  let id=clientId,raw:string|null=encodeAccount({version:1,clientId,credentials:tokens}),fail=true,view:AccountView={signedIn:false,working:false,repositories:[]};let begins=0;
  const io={clientId:'',readClient:async()=>id,writeClient:async(v:string)=>{id=v;},read:async()=>raw,write:async(v:string)=>{if(fail)throw Error('write failed');raw=v;},begin:async()=>{begins++;return code;},finish:async()=>tokens,renew:async()=>next,list:async()=>[repo],now:()=>now};
  const a=new AccountSession(v=>{view=v;},io);await a.restore();await a.configure('Iv1.otherSynthetic');expect(view.configurationBlocked).toBe(true);expect(id).toBe(clientId);await a.login();expect(begins).toBe(0);fail=false;await a.configure('Iv1.otherSynthetic');expect(view.configurationBlocked).toBe(false);await a.login();expect(begins).toBe(1);
+});
+
+test('invalid input does not erase login or persist a PAT as a client ID',async()=>{
+ let id=clientId,writes=0,view:AccountView={signedIn:false,working:false,repositories:[]};
+ const io={clientId:'',readClient:async()=>id,writeClient:async(v:string)=>{id=v;},read:async()=>encodeAccount({version:1,clientId,credentials:tokens}),write:async()=>{writes++;},begin:async()=>code,finish:async()=>tokens,renew:async()=>next,list:async()=>[repo],now:()=>now};
+ const a=new AccountSession(v=>{view=v;},io);await a.restore();await a.configure('ghp_'+'A'.repeat(36));expect(view.signedIn).toBe(true);expect(view.error).toBe('Invalid GitHub App Client ID');expect(writes).toBe(0);expect(id).toBe(clientId);
 });
