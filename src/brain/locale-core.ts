@@ -2,6 +2,9 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Independent tab preview": "独立タブの試験表示",
+  "Return to regular navigation": "通常の画面に戻る",
+  "Tab stacks remain separate in this preview. Edit connections and tab settings in the regular navigation.": "試験表示ではタブごとに画面履歴を保持します。接続・タブ設定の編集は通常画面で行ってください。",
   "Tab history": "タブの閲覧履歴",
   "Hide tab history": "タブの閲覧履歴を隠す",
   "Clear tab history": "タブの閲覧履歴を消去",
