@@ -18,7 +18,8 @@
         "monochromeImage": "./assets/images/naikan-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "io.github.eeekcct.naikan"
+      "package": "io.github.eeekcct.naikan",
+      "allowBackup": false
     },
     "web": {
       "output": "single",
@@ -37,7 +38,8 @@
             "image": "./assets/images/naikan-splash-dark.png"
           }
         }
-      ]
+      ],
+      "./plugins/with-android-recents-privacy.js"
     ],
     "experiments": {
       "typedRoutes": true,

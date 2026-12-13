@@ -1,0 +1,81 @@
+name: Android native validation
+
+# Explicit opt-in only. No APK publishing or signing.
+on:
+  pull_request:
+    types: [labeled, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-validation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: ${{ github.repository == 'eeekcct/naikan' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'android-native-check') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      NAIKAN_ANDROID_PREVIEW: '1'
+      ANDROID_BUILD_TOOLS: '37.0.0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '26.12.1'
+          package-manager-cache: false
+          token: ''
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: '1.4.5'
+          no-cache: true
+          token: ''
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+          overwrite-settings: false
+          token: ''
+      - name: Install and generate native project
+        run: |
+          set -euo pipefail
+          bun --no-env-file install --frozen-lockfile
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-37.0' "build-tools;$ANDROID_BUILD_TOOLS" 'ndk;27.1.12297006'
+          bun --no-env-file x --no-install expo prebuild --platform android --no-install
+          git diff --exit-code -- bun.lock
+          grep -R -F 'PrivacyCover.paused(this)' android/app/src/main/java
+      - name: Compile release Android sources and merge manifest
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+      - name: Check effective backup configuration
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          ns = '{http://schemas.android.com/apk/res/android}'
+          files = list(pathlib.Path('android/app/build/intermediates/merged_manifest').rglob('AndroidManifest.xml'))
+          assert files, 'Merged Android manifest unavailable'
+          domains = {'root','file','database','sharedpref','external','device_root','device_file','device_database','device_sharedpref'}
+          for f in files:
+              app = ET.parse(f).getroot().find('application')
+              assert app is not None
+              assert app.attrib.get(ns+'allowBackup') == 'false', str(f)
+              assert app.attrib.get(ns+'fullBackupContent') == '@xml/naikan_no_backup', str(f)
+              assert app.attrib.get(ns+'dataExtractionRules') == '@xml/naikan_no_transfer', str(f)
+          xml = pathlib.Path('android/app/src/main/res/xml')
+          def check(el):
+              assert el is not None
+              assert {x.attrib['domain'] for x in el.findall('exclude') if x.attrib.get('path') == '.'} == domains
+          check(ET.parse(xml/'naikan_no_backup.xml').getroot())
+          rules = ET.parse(xml/'naikan_no_transfer.xml').getroot()
+          check(rules.find('cloud-backup'))
+          check(rules.find('device-transfer'))
+          PY
