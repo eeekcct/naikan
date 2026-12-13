@@ -1,4 +1,5 @@
 import {decodeUtf8} from '../core/config-input';
+import {gitBlobId} from './blob-cache';
 import {sha256} from './hash';
 import {checkRepositoryIdentity,repositoryName} from './source-registry';
 import {dict,list,str,safePath,utf8,openBrain,parse,type Brain,type Source} from './model';
@@ -15,12 +16,18 @@ function scope(source:Source){
  if(!SHA.test(commit)||source.key!==name+'@'+commit)throw Error('Invalid pinned source');
  return {identity,name,commit};
 }
-export async function capturePublicSnapshot(source:Source,paths:readonly string[],signal:AbortSignal){
+export async function capturePublicSnapshot(source:Source,paths:readonly string[],signal:AbortSignal,previous?:Source){
  const info=scope(source);open(signal);
  if(paths.length>COUNT||new Set(paths).size!==paths.length||!paths.includes('brain.json')||paths.some(p=>!safePath(p)))throw Error('Invalid offline file selection');
  const files:StoredFile[]=[];let total=0;
+ const reusable=previous&&!previous.private&&previous.key.startsWith('offline:')&&previous.identity===info.identity&&previous.label===info.name&&previous.readBytes&&source.blobInfo?previous:undefined;
  for(const path of paths){
-  open(signal);const bytes=await source.readBytes!(path);open(signal);
+  open(signal);let bytes:Uint8Array|undefined;
+  if(reusable&&reusable.paths.includes(path)){
+   const descriptor=await source.blobInfo!(path);open(signal);
+   if(descriptor){const old=await reusable.readBytes!(path);open(signal);if(old.length===descriptor.size&&gitBlobId(old)===descriptor.sha)bytes=old;}
+  }
+  bytes??=await source.readBytes!(path);open(signal);
   total+=bytes.length;if(bytes.length>FILE_LIMIT||total>TOTAL)throw Error('Offline snapshot size limit');
   files.push({path,hex:hex(bytes),sha256:sha256(bytes)});
  }
@@ -52,8 +59,8 @@ export async function restorePublicSnapshot(record:string,expected:Scope,signal:
 // Storage is injected by the platform integration. Checksums detect corruption,
 // not malicious rewriting or proof that a repository remains public.
 export type SnapshotStore={read(key:string):Promise<string|null>;replace(key:string,record:string):Promise<void>;remove(key:string):Promise<void>};
-export async function savePublicSnapshot(store:SnapshotStore,source:Source,paths:readonly string[],signal:AbortSignal){
- const info=scope(source),record=await capturePublicSnapshot(source,paths,signal);open(signal);
+export async function savePublicSnapshot(store:SnapshotStore,source:Source,paths:readonly string[],signal:AbortSignal,previous?:Source){
+ const info=scope(source),record=await capturePublicSnapshot(source,paths,signal,previous);open(signal);
  // replace must be atomic; callers must serialize save/remove operations.
  await store.replace(info.identity,record);
 }
@@ -65,10 +72,11 @@ export async function loadPublicSnapshot(store:SnapshotStore,expected:Scope,sign
 
 // Capture only mandatory metadata and previously fetched declared object files.
 // No recursive listing, arbitrary file-browser content or remote downloads by URL.
-export async function offlinePaths(b:Brain,signal:AbortSignal){
+export async function offlinePaths(b:Brain,signal:AbortSignal,previous?:Source){
  scope(b.source);open(signal);if(b.invalid)throw Error('Snapshot index invalid');
  const manifest=parse(await b.source.read('brain.json'));open(signal);if(b.invalid)throw Error('Snapshot index invalid');
  const acquired=new Set(b.source.acquiredPaths?.()??[]),paths=new Set<string>(['brain.json']);
+ if(previous&&!previous.private&&previous.identity===b.source.identity&&previous.label===b.source.label&&previous.key.startsWith('offline:'))for(const path of previous.paths)acquired.add(path);
  if(manifest.index!==undefined){for(const row of list(dict(manifest.index).shards))paths.add(str(row.path));}
  else for(const id of [...b.objects.keys(),...b.redirects.keys()])paths.add('objects/'+id+'/object.json');
  for(const obj of b.objects.values()){
@@ -78,4 +86,15 @@ export async function offlinePaths(b:Brain,signal:AbortSignal){
  }
  if(paths.size>COUNT)throw Error('Offline file count limit');
  return [...paths];
+}
+
+// Explicit update only: resolve current live metadata first, never use an offline
+// copy as proof of current public authorization or silently substitute old content.
+export async function updatePublicSnapshot(store:SnapshotStore,b:Brain,signal:AbortSignal){
+ const info=scope(b.source);open(signal);
+ let previous:Awaited<ReturnType<typeof loadPublicSnapshot>>=null;
+ try{previous=await loadPublicSnapshot(store,info,signal);}catch{/* invalid copy is never reused */}
+ open(signal);
+ const paths=await offlinePaths(b,signal,previous?.source);
+ await savePublicSnapshot(store,b.source,paths,signal,previous?.source);
 }
