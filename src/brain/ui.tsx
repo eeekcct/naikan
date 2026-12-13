@@ -1,3 +1,4 @@
+import {PdfPreview,pdfPreviewEnabled} from './pdf-view';
 import {GeographicView} from './geographic-view';
 import {hierarchy} from './hierarchy';
 import {paragraphImages} from './markdown-media';
@@ -53,6 +54,14 @@ function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
  if(!canPreviewImage(b)||failed)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
  if(!value)return <Copy muted>{t("Loading…")}</Copy>;
  return <><Image source={{uri:value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*value.height/value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{value.width} × {value.height}</Copy></>;
+}
+function PdfPanel({b,o}:{b:Brain;o:Obj}){
+ const {t}=useLanguage(),[selected,setSelected]=useState<string|null>(null);
+ const files=o.content.filter(c=>c.media_type==='application/pdf'&&['primary','attachment'].includes(c.role));
+ if(!files.length||b.invalid||!current(b,o))return null;
+ if(b.source.private||!pdfPreviewEnabled||!b.source.readBytes)return <Card><Copy muted>{t('PDF preview unavailable.')}</Copy></Card>;
+ const active=files.find(c=>c.path===selected);
+ return <Card><SectionTitle>{t('PDF previews')}</SectionTitle><Copy muted size={12}>{t('Experimental PDF preview · trusted test documents only.')}</Copy>{files.slice(0,20).map(c=><Action key={c.path} label={t(selected===c.path?'Close PDF: ':'Open PDF: ')+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{active?<PdfPreview key={active.path} b={b} o={o} c={active}/>:null}</Card>;
 }
 function MediaPanel({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage();const [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(20);
@@ -151,7 +160,7 @@ export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;p
 function Collection({b,o}:{b:Brain;o:Obj}){const vs=views(o),[i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));return <><ScrollView horizontal contentContainerStyle={{gap:8}}>{vs.map((v,j)=><Action key={j} label={(i===j?'✓ ':'')+(typeof v.label==='string'?v.label:v.kind)} onPress={()=>setI(j)}/>)}</ScrollView><ViewBoundary key={i}><ViewPanel b={b} o={o} index={i}/></ViewBoundary></>;}
 export function Page({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();return <>{list(o.data.sections).map(sec=><Card key={str(sec.id)}><SectionTitle>{str(sec.label)}</SectionTitle><ViewBoundary>{typeof sec.object==='string'?(()=>{const target=canonical(b,sec.object);return target&&!['collection','page'].includes(target.type)?<><ObjectLink o={target}/></>:<Copy muted>{t("Unavailable section.")}</Copy>;})():(()=>{const target=canonical(b,str(sec.collection));if(!target||target.type!=='collection')return <Copy muted>{t("Unavailable collection.")}</Copy>;const i=views(target).findIndex(v=>v.id===sec.view);return i<0?<Copy muted>{t("Unavailable view.")}</Copy>:<ViewPanel b={b} o={target} index={i}/>;})()}</ViewBoundary></Card>)}</>;}
 function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':full:'+o.id,()=>fullObject(b,o));return <Card><Copy muted size={13}>{o.id} · {o.type} · revision {o.revision} · {o.status}</Copy>{r.error?<Copy muted>{t(r.error)}</Copy>:r.value?.raw.provenance!==undefined?<Copy size={13}>{JSON.stringify(r.value.raw.provenance,null,2)}</Copy>:!r.value?<Copy muted>{t("Loading metadata…")}</Copy>:null}</Card>;}
-function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const footer=<><MediaPanel b={b} o={o}/><CategoryLinks b={b} o={o}/>{o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).length?<Card><SectionTitle>{t("Related knowledge")}</SectionTitle>{o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).map((r,i)=>{const target=canonical(b,r.target);return <View key={i}><Copy muted size={12}>{r.type}</Copy>{target?<ObjectLink o={target}/>:<Copy muted>{t("Unavailable reference")}</Copy>}</View>;})}</Card>:null}<Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
+function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const footer=<><MediaPanel b={b} o={o}/><PdfPanel b={b} o={o}/><CategoryLinks b={b} o={o}/>{o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).length?<Card><SectionTitle>{t("Related knowledge")}</SectionTitle>{o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).map((r,i)=>{const target=canonical(b,r.target);return <View key={i}><Copy muted size={12}>{r.type}</Copy>{target?<ObjectLink o={target}/>:<Copy muted>{t("Unavailable reference")}</Copy>}</View>;})}</Card>:null}<Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
  return <><Heading>{o.title}</Heading>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}

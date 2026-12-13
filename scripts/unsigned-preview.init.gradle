@@ -1,0 +1,15 @@
+// Applies only to the generated :app project in the explicitly dispatched preview build.
+// AGP finalizeDsl runs after the Expo/RN template has configured release signing.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.pluginManager.withPlugin('com.android.application') {
+            project.extensions.getByName('androidComponents').finalizeDsl { dsl ->
+                if (System.getenv('NAIKAN_ANDROID_PREVIEW') != '1') {
+                    throw new GradleException('Unsigned preview init script requires NAIKAN_ANDROID_PREVIEW=1')
+                }
+                dsl.defaultConfig.signingConfig = null
+                dsl.buildTypes.getByName('release').signingConfig = null
+            }
+        }
+    }
+}
