@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.TextView
+import android.view.Gravity
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -18,21 +20,34 @@ object PrivacyCover {
     var lease = ""
     var epoch = 0
     var cover: View? = null
+    val accessibility = mutableMapOf<View, Int>()
   }
   private val states = WeakHashMap<Activity, State>()
   private var nextLease = 0L
   private fun state(a: Activity) = states.getOrPut(a) { State() }
 
+  private fun contentDescriptionFor(a: Activity) =
+    if (a.resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
   private fun show(a: Activity, s: State) {
     if (s.cover != null) return
     val decor = a.window.decorView as ViewGroup
-    val cover = View(a).apply {
+    for (i in 0 until decor.childCount) {
+      val child = decor.getChildAt(i)
+      s.accessibility[child] = child.importantForAccessibility
+      child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+    val cover = FrameLayout(a).apply {
       setBackgroundColor(Color.BLACK)
       isClickable = true
       isFocusable = true
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-      contentDescription = "Checking access"
+      contentDescription = if (resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
       elevation = 10000f
+      addView(TextView(a).apply {
+        text = contentDescriptionFor(a)
+        setTextColor(Color.WHITE)
+        gravity = Gravity.CENTER
+      }, FrameLayout.LayoutParams(-1, -1))
     }
     decor.addView(cover, FrameLayout.LayoutParams(-1, -1))
     cover.bringToFront()
@@ -42,6 +57,8 @@ object PrivacyCover {
     val cover = s.cover ?: return
     (cover.parent as? ViewGroup)?.removeView(cover)
     s.cover = null
+    s.accessibility.forEach { (view, value) -> view.importantForAccessibility = value }
+    s.accessibility.clear()
   }
   fun resumed(a: Activity) { state(a).resumed = true }
   fun paused(a: Activity) {
@@ -55,6 +72,8 @@ object PrivacyCover {
     val s = state(a)
     check(s.resumed) { "Activity is not active" }
     s.lease = (++nextLease).toString()
+    s.epoch++
+    show(a, s)
     return s.lease
   }
   fun ticket(a: Activity, lease: String): Int {
@@ -66,6 +85,12 @@ object PrivacyCover {
     if (!s.resumed || s.lease != lease || s.epoch != epoch) return false
     hide(s)
     return true
+  }
+  fun seal(a: Activity, lease: String) {
+    val s = state(a)
+    if (s.lease != lease) return
+    s.epoch++
+    show(a, s)
   }
   // Called only by the focused, laid-out connection gate, never on abort alone.
   fun clear(a: Activity, lease: String): Boolean {
@@ -84,6 +109,7 @@ class NaikanPrivacyModule : Module() {
     AsyncFunction("arm") { PrivacyCover.arm(activity()) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("seal") { lease: String -> PrivacyCover.seal(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("clear") { lease: String -> PrivacyCover.clear(activity(), lease) }.runOnQueue(Queues.MAIN)
   }
 }
