@@ -1,6 +1,6 @@
 import {hierarchy} from './hierarchy';
 import {Image} from 'expo-image';
-import {loadPng} from './media';
+import {loadImage,imageMediaType} from './media';
 import {useLanguage,LocalText} from './language';
 import { Component,useEffect,useMemo,useState,useRef,type ReactNode } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions } from 'react-native';
@@ -26,20 +26,20 @@ export function Objects({items,compact=false}:{items:Obj[];compact?:boolean}){co
 export class ViewBoundary extends Component<{children:ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true};}render(){return this.state.failed?<Copy muted><LocalText message="Invalid or unsupported content. Return to the list."/></Copy>:this.props.children;}}
 function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=useState<{key:string;value?:T;error?:string}>({key:''});useEffect(()=>{let live=true;load().then(value=>{if(live)setResult({key,value});},e=>{if(live)setResult({key,error:e instanceof Error?e.message:'Unavailable'});});return()=>{live=false;};/* key identifies immutable snapshot and request */ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key]);return result.key===key?result:{key};}
-function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
+function DeclaredImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
  const {t}=useLanguage();const [failed,setFailed]=useState(false);
- const r=useLoad(b.source.key+':png:'+o.id+':'+o.revision+':'+c.path,()=>loadPng(b,o,c));
+ const r=useLoad(b.source.key+':image:'+o.id+':'+o.revision+':'+c.path,()=>loadImage(b,o,c));
  if(b.invalid||failed||r.error)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
  if(!r.value)return <Copy muted>{t("Loading…")}</Copy>;
  return <><Image source={{uri:r.value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*r.value.height/r.value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{r.value.width} × {r.value.height}</Copy></>;
 }
 function MediaPanel({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage();const [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(20);
- const images=o.content.filter(c=>c.media_type==='image/png'&&['primary','attachment','cover'].includes(c.role));
+ const images=o.content.filter(c=>imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role));
  if(!images.length||b.invalid||!current(b,o))return null;
  if(b.source.private||!b.source.readBytes)return <Card><SectionTitle>{t("Image previews")}</SectionTitle><Copy muted>{t("Image preview unavailable for this source.")}</Copy></Card>;
  const active=images.find(c=>c.path===selected);
- return <Card><SectionTitle>{t("Image previews")}</SectionTitle>{images.slice(0,limit).map(c=><Action key={c.path} label={(selected===c.path?t("Hide image: "):t("Preview image: "))+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{images.length>limit?<Action label={t("Show more · ")+limit+' / '+images.length} onPress={()=>setLimit(v=>v+20)}/>:null}{active?<PngImage key={active.path} b={b} o={o} c={active}/>:null}</Card>;
+ return <Card><SectionTitle>{t("Image previews")}</SectionTitle>{images.slice(0,limit).map(c=><Action key={c.path} label={(selected===c.path?t("Hide image: "):t("Preview image: "))+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{images.length>limit?<Action label={t("Show more · ")+limit+' / '+images.length} onPress={()=>setLimit(v=>v+20)}/>:null}{active?<DeclaredImage key={active.path} b={b} o={o} c={active}/>:null}</Card>;
 }
 function Inlines({items}:{items:Inline[]}){const {t}=useLanguage();return <>{items.map((a,i)=>a.kind==='text'||a.kind==='code'?<Text key={i}>{a.text}</Text>:a.kind==='break'?<Text key={i}>{'\n'}</Text>:a.kind==='image'?<Text key={i}>{a.alt?'['+t('Image: ')+a.alt+']':'['+t('Image')+']'}</Text>:<Text key={i} style={a.kind==='strong'?{fontWeight:'bold'}:a.kind==='emphasis'?{fontStyle:'italic'}:undefined}><Inlines items={'children' in a?a.children:[]}/></Text>)}</>;}
 function Blocks({blocks,scale=1}:{blocks:Block[];scale?:number}){const c=useColors();return <View style={{gap:15}}>{blocks.map((b,i)=>{if(b.kind==='heading')return <Text key={i} accessibilityRole="header" style={{color:c.fg,fontSize:(b.heading.level===1?26:20)*scale,fontWeight:'600',lineHeight:(b.heading.level===1?33:27)*scale}}><Inlines items={b.inlines}/></Text>;if(b.kind==='paragraph')return <Text key={i} selectable style={{color:c.fg,fontSize:17*scale,lineHeight:29*scale}}><Inlines items={b.inlines}/></Text>;if(b.kind==='code')return <View key={i} style={{backgroundColor:c.fill,padding:14,borderRadius:8}}><Copy size={14*scale}>{b.text}</Copy></View>;if(b.kind==='quote')return <View key={i} style={{borderLeftWidth:3,borderColor:c.line,paddingLeft:12}}><Blocks blocks={b.blocks} scale={scale}/></View>;if(b.kind==='list')return <View key={i} style={{gap:6}}>{b.items.map((item,j)=><View key={j} style={{flexDirection:'row',gap:8}}><Copy>{b.ordered?String(b.start+j)+'.':'•'}</Copy><View style={{flex:1}}><Blocks blocks={item} scale={scale}/></View></View>)}</View>;return <View key={i} style={{height:1,backgroundColor:c.line}}/>;})}</View>;}
