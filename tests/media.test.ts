@@ -41,3 +41,14 @@ test('private source never reads image bytes',async()=>{
  await expect(loadPng(b,o,c)).rejects.toThrow();
  expect(reads).toEqual([]);
 });
+
+test('opt-in private preview is only available during the live session',async()=>{
+ const {b,o,c,reads}=await library(true);const session=new AbortController();b.source.mediaSession=session.signal;
+ expect((await loadPng(b,o,c)).width).toBe(1);
+ session.abort();await expect(loadPng(b,o,c)).rejects.toThrow();expect(reads.length).toBe(1);
+});
+test('private session closing during byte read discards the result',async()=>{
+ const {b,o,c}=await library(true);const session=new AbortController();b.source.mediaSession=session.signal;
+ const read=b.source.readBytes!;b.source.readBytes=async path=>{const v=await read(path);session.abort();return v;};
+ await expect(loadPng(b,o,c)).rejects.toThrow();
+});
