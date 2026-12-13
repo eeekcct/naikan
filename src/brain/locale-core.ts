@@ -260,7 +260,13 @@ export const messages:Readonly<Record<string,string>>={
   "day": "日",
   "week": "週",
   "month": "月",
-  "year": "年"
+  "year": "年",
+  "Tree objects": "件の項目",
+  "Tree roots": "件のルート",
+  "Tree contains detached or cyclic components.": "ルートを持たない項目または循環参照があります。",
+  "Tree coverage is limited by depth or row budget.": "深さまたは行数の上限により、一部のみ表示しています。",
+  "Cycle link": "循環参照",
+  "Repeated link": "別の親からの参照"
 };
 export function resolveLanguage(preference:LanguagePreference,locale:string):Language{return preference==='system'?(/^ja(?:[-_]|$)/i.test(locale)?'ja':'en'):preference;}
 export function parseLanguage(value:unknown):LanguagePreference{return value==='ja'||value==='en'?value:'system';}
