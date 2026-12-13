@@ -2,6 +2,10 @@ export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
   "Home": "ホーム",
+  "Tab history": "タブの閲覧履歴",
+  "Hide tab history": "タブの閲覧履歴を隠す",
+  "Clear tab history": "タブの閲覧履歴を消去",
+  "Recently opened in this tab · this session only": "このタブで最近開いた項目・セッション内のみ",
   "Recorded route": "記録されたルート",
   "Recorded coordinates": "記録された座標",
   "Coordinate plot · no basemap or external service": "座標プロット・背景地図や外部サービスは使用しません",
