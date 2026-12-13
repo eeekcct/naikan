@@ -1,4 +1,6 @@
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
+import { gfmTable } from 'micromark-extension-gfm-table';
 import { decodeUtf8 } from './config-input';
 
 export type Inline =
@@ -16,12 +18,13 @@ export type Block =
   | { kind: 'code'; text: string; language?: string }
   | { kind: 'quote'; blocks: Block[] }
   | { kind: 'list'; ordered: boolean; start: number; items: Block[][] }
+  | { kind: 'table'; align: ('left' | 'right' | 'center' | null)[]; rows: Inline[][][] }
   | { kind: 'rule' };
 export type DocumentModel = { kind: 'markdown' | 'text'; blocks: Block[]; headings: Heading[]; paragraphs: Paragraph[] };
 export type DocumentResult = { status: 'ready'; document: DocumentModel } | { status: 'size' | 'format' | 'unsupported' };
 
 type Ast = { type: string; children?: readonly Ast[]; value?: string; url?: string; alt?: string | null;
-  depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string };
+  depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string; align?: readonly ('left' | 'right' | 'center' | null)[] };
 const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
 const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const lfsPointer = (text: string) => /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r\n|\n|\r|$)/.test(text);
@@ -74,7 +77,7 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): D
     return { status: 'ready', document };
   }
   let root: Ast;
-  try { root = fromMarkdown(source); } catch { return { status: 'format' }; }
+  try { root = fromMarkdown(source,{extensions:[gfmTable()],mdastExtensions:[gfmTableFromMarkdown()]}); } catch { return { status: 'format' }; }
   const definitions = new Map<string, string>();
   const stack = [root];
   while (stack.length) {
@@ -82,7 +85,7 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): D
     if (node.type === 'definition' && node.identifier !== undefined && node.url !== undefined && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
     if (node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
-  let nestingExceeded = false;
+  let nestingExceeded = false, tableCells = 0;
   function inlineNodes(nodes: readonly Ast[] = [], depth = 0): Inline[] {
     if (depth > maxNesting) { nestingExceeded = true; return []; }
     return nodes.flatMap((node): Inline[] => {
@@ -130,6 +133,14 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): D
         case 'blockquote': return [{ kind: 'quote', blocks: blockNodes(node.children, depth + 1) }];
         case 'list': return [{ kind: 'list', ordered: !!node.ordered, start: node.start ?? 1,
           items: (node.children ?? []).map(item => blockNodes(item.children, depth + 1)) }];
+        case 'table': {
+          const align = [...(node.align ?? [])], rows = node.children ?? [];
+          // Bound rendered cell count across the document; never silently truncate.
+          if (!align.length || align.length > 32 || rows.length > 200 || (tableCells += rows.length * align.length) > 4000) {
+            nestingExceeded = true; return [];
+          }
+          return [{ kind: 'table', align, rows: rows.map(row => Array.from({length:align.length},(_,i)=>inlineNodes(row.children?.[i]?.children))) }];
+        }
         case 'thematicBreak': return [{ kind: 'rule' }];
         default: return []; // includes definitions and raw HTML
       }
