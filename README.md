@@ -60,7 +60,7 @@ Create a read-only GitHub App, enable Device Flow, install it only on selected r
 ## Language
 Japanese and English app UI with System (runtime locale), Japanese or English preference in More; persisted using native SecureStore or Web localStorage. Canonical Brain titles, text, entry labels and user-defined tab names are unchanged. Unknown diagnostics retain their original English message. Native system-locale detection and layout require device acceptance.
 
-Branding uses the same concentric open-ring mark across launcher, Android adaptive/themed icon, iOS, web favicon and light/dark splash. PNG assets are committed, with no build-time generator dependency. Native mask and splash appearance require device acceptance.
+The app icon and web favicon use a black geometric mark based on 内 on a white background. Android themed icons use the system palette. The splash screen inverts the mark in dark mode. PNG assets are committed, with no build-time generator dependency. Native mask and splash appearance require device acceptance.
 
 ## Bounded image preview candidate
 

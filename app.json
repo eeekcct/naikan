@@ -13,7 +13,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#202321",
+        "backgroundColor": "#ffffff",
         "foregroundImage": "./assets/images/naikan-adaptive.png",
         "monochromeImage": "./assets/images/naikan-monochrome.png"
       },
@@ -30,11 +30,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#f0f1eb",
+          "backgroundColor": "#ffffff",
           "image": "./assets/images/naikan-splash.png",
           "imageWidth": 160,
           "dark": {
-            "backgroundColor": "#202321",
+            "backgroundColor": "#000000",
             "image": "./assets/images/naikan-splash-dark.png"
           }
         }
