@@ -3,6 +3,8 @@ package expo.modules.naikanprivacy
 import android.app.Activity
 import android.content.Context
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.ViewTreeObserver
 import android.graphics.Color
 import android.view.View
@@ -17,22 +19,30 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.WeakHashMap
 import java.util.UUID
+import java.util.concurrent.CopyOnWriteArraySet
 
 // All state and view operations run on Android's main thread. Activity lifecycle
 // hooks are installed by the config plugin, independently of the JS scheduler.
 object PrivacyCover {
-  private class State {
-    var resumed = false
+  private class State(val generation: Long) {
     var cover: View? = null
     val accessibility = mutableMapOf<View, Int>()
   }
   private val states = WeakHashMap<Activity, State>()
-  private var nextLease = 0L
-  // A recreated Activity must inherit the outstanding cover, not an unlocked state.
-  private var leaseId = ""
-  private var leaseOwner = ""
-  private var epoch = 0
-  private fun state(a: Activity) = states.getOrPut(a) { State() }
+  private var nextGeneration = 0L
+  private val leases = PrivacyLeaseState()
+  private val handler = Handler(Looper.getMainLooper())
+  val observers = CopyOnWriteArraySet<(Map<String, Any>) -> Unit>()
+  private fun state(a: Activity) = states.getOrPut(a) { State(++nextGeneration) }
+  fun activityState(): Map<String, Any> = mapOf("revision" to leases.revision, "active" to leases.active)
+  // Dispatch after the native lifecycle callback returns so React can attach
+  // its current Activity. Coalescing is safe: every revision invalidates tickets.
+  private fun notifyChanged() {
+    handler.post {
+      val snapshot = activityState()
+      observers.forEach { observer -> runCatching { observer(snapshot) } }
+    }
+  }
 
   private fun contentDescriptionFor(a: Activity) =
     if (a.resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
@@ -70,56 +80,43 @@ object PrivacyCover {
   }
   fun resumed(a: Activity) {
     val s = state(a)
-    s.resumed = true
-    if (leaseId.isNotEmpty()) show(a, s)
+    val changed = leases.resume(s.generation)
+    if (leases.hasLease) show(a, s)
+    if (changed) notifyChanged()
   }
   fun paused(a: Activity) {
     val s = state(a)
-    s.resumed = false
-    epoch++
-    if (leaseId.isNotEmpty()) show(a, s)
+    val changed = leases.pause(s.generation)
+    if (leases.hasLease) show(a, s)
+    if (changed) notifyChanged()
   }
-  fun destroyed(a: Activity) { states.remove(a)?.let { hide(it) } }
+  fun destroyed(a: Activity) {
+    states.remove(a)?.let { s ->
+      if (leases.pause(s.generation)) notifyChanged()
+      hide(s)
+    }
+  }
   fun arm(a: Activity, owner: String): String {
     val s = state(a)
-    check(s.resumed) { "Activity is not active" }
-    leaseId = (++nextLease).toString()
-    leaseOwner = owner
-    epoch++
+    val id = leases.arm(s.generation, owner)
     show(a, s)
-    return leaseId
+    return id
   }
-  fun ticket(a: Activity, lease: String): Int {
-    val s = state(a)
-    return if (s.resumed && leaseId == lease) epoch else -1
-  }
+  fun ticket(a: Activity, lease: String): Int = leases.ticket(state(a).generation, lease)
   fun release(a: Activity, lease: String, epoch: Int): Boolean {
     val s = state(a)
-    if (!s.resumed || leaseId != lease || this.epoch != epoch) return false
+    if (!leases.release(s.generation, lease, epoch)) return false
     hide(s)
     return true
   }
   fun seal(a: Activity, lease: String) {
-    val s = state(a)
-    if (leaseId != lease) return
-    epoch++
-    show(a, s)
+    if (leases.seal(lease)) show(a, state(a))
   }
-  // A native marker in the focused safe root is the only route for clearing
-  // a closed lease. Empty lease may recover a previous JS runtime, never the
-  // currently active runtime's lease. Match the epoch again after traversal.
-  fun gateTicket(a: Activity, lease: String, owner: String): Int {
-    val s = state(a)
-    val matches = if (lease.isEmpty()) leaseId.isNotEmpty() && leaseOwner != owner
-                  else leaseId == lease && leaseOwner == owner
-    return if (s.resumed && matches) epoch else -1
-  }
+  fun gateTicket(a: Activity, lease: String, owner: String): Int =
+    leases.gateTicket(state(a).generation, lease, owner)
   fun clearAtGate(a: Activity, lease: String, owner: String, ticket: Int) {
-    if (ticket < 0 || gateTicket(a, lease, owner) != ticket) return
-    leaseId = ""
-    leaseOwner = ""
-    epoch++
-    hide(state(a))
+    val s = state(a)
+    if (leases.clearAtGate(s.generation, lease, owner, ticket)) hide(s)
   }
 }
 
@@ -130,19 +127,19 @@ class PrivacyGateView(context: Context, private val host: AppContext) : ExpoView
   private var owner = ""
   private var pending = false
   private var observer: ViewTreeObserver? = null
-  private fun eligible() = isAttachedToWindow && isShown && width > 0 && height > 0 &&
-    windowVisibility == View.VISIBLE && getGlobalVisibleRect(Rect())
+  private fun eligible(activity: Activity) = isAttachedToWindow && isShown && width > 0 && height > 0 &&
+    rootView === activity.window.decorView && windowVisibility == View.VISIBLE && getGlobalVisibleRect(Rect())
   private val listener = ViewTreeObserver.OnPreDrawListener {
     val id = lease
     val activity = host.currentActivity
     val runtime = owner
-    if (!pending && id != null && activity != null && eligible()) {
+    if (!pending && id != null && activity != null && eligible(activity)) {
       val ticket = PrivacyCover.gateTicket(activity, id, runtime)
       if (ticket >= 0) {
         pending = true
         postOnAnimation {
           pending = false
-          if (lease == id && owner == runtime && eligible() && host.currentActivity === activity)
+          if (lease == id && owner == runtime && eligible(activity) && host.currentActivity === activity)
             PrivacyCover.clearAtGate(activity, id, runtime, ticket)
         }
       }
@@ -167,9 +164,15 @@ class PrivacyGateView(context: Context, private val host: AppContext) : ExpoView
 
 class NaikanPrivacyModule : Module() {
   private val runtimeId = UUID.randomUUID().toString()
+  private val observer: (Map<String, Any>) -> Unit = { snapshot -> sendEvent("onPrivacyActivityChanged", snapshot) }
   private fun activity() = appContext.currentActivity ?: error("Activity unavailable")
   override fun definition() = ModuleDefinition {
     Name("NaikanPrivacy")
+    Events("onPrivacyActivityChanged")
+    OnStartObserving("onPrivacyActivityChanged") { PrivacyCover.observers.add(observer) }
+    OnStopObserving("onPrivacyActivityChanged") { PrivacyCover.observers.remove(observer) }
+    OnDestroy { PrivacyCover.observers.remove(observer) }
+    AsyncFunction("activityState") { PrivacyCover.activityState() }.runOnQueue(Queues.MAIN)
     AsyncFunction("arm") { PrivacyCover.arm(activity(), runtimeId) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
