@@ -56,7 +56,24 @@ jobs:
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest :naikan-privacy:testReleaseUnitTest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+          ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+      # AGP 9 creates unit tests only for the tested build type (debug by default).
+      - name: Run native lease policy JVM tests
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :naikan-privacy:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path('../modules/naikan-privacy/android/build/test-results').rglob('TEST-*PrivacyLeaseStateTest.xml'))
+          assert reports, 'Native lease test report missing'
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              assert int(suite.attrib['tests']) >= 5
+              assert int(suite.attrib['failures']) == 0
+              assert int(suite.attrib['errors']) == 0
+              assert int(suite.attrib['skipped']) == 0
+          PY
       - name: Check effective backup configuration
         run: |
           python3 - <<'PY'
