@@ -5,3 +5,5 @@ plugins {
 group = 'expo.modules.naikanprivacy'
 version = '0.1.0'
 android { namespace 'expo.modules.naikanprivacy' }
+
+dependencies { testImplementation 'junit:junit:4.13.2' }

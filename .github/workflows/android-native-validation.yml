@@ -51,11 +51,29 @@ jobs:
           bun --no-env-file x --no-install expo prebuild --platform android --no-install
           git diff --exit-code -- bun.lock
           grep -R -F 'PrivacyCover.paused(this)' android/app/src/main/java
+          if grep -R -E 'FLAG_SECURE|setRecentsScreenshotEnabled\(false\)' android/app/src/main/java; then exit 1; fi
       - name: Compile release Android sources and merge manifest
         working-directory: android
         run: |
           set -euo pipefail
           ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+      # AGP 9 creates unit tests only for the tested build type (debug by default).
+      - name: Run native lease policy JVM tests
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew :naikan-privacy:testDebugUnitTest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          reports = list(pathlib.Path('../modules/naikan-privacy/android/build/test-results').rglob('TEST-*PrivacyLeaseStateTest.xml'))
+          assert reports, 'Native lease test report missing'
+          for report in reports:
+              suite = ET.parse(report).getroot()
+              assert int(suite.attrib['tests']) >= 5
+              assert int(suite.attrib['failures']) == 0
+              assert int(suite.attrib['errors']) == 0
+              assert int(suite.attrib['skipped']) == 0
+          PY
       - name: Check effective backup configuration
         run: |
           python3 - <<'PY'

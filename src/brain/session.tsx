@@ -2,7 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
 import {AppState} from 'react-native';
 import {watchAuthorization} from './authorization-monitor';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
-import {armPrivacy,privacyTicket,releasePrivacy,type PrivacyLease} from './privacy-core';
+import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,type PrivacyLease} from './privacy-core';
 import {bindPrivateReading} from './private-reading-session';
 import {offlineAvailable,offlineStore} from './offline-store';
 import {updatePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
@@ -10,7 +10,7 @@ import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
 import {AccountSession,accountAvailable,type AccountView} from './account-session';
-import {pendingConnection,type ConnectionIssue,type ConnectionStage} from './connection-error';
+import {pendingConnection,openingFailureMessage,type ConnectionIssue,type ConnectionStage} from './connection-error';
 import {normalizeClientId} from './client-id';
 import {privateSource} from './private-source';
 import {publicBlobCache} from './blob-cache';
@@ -84,7 +84,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
     if(existing||prior.repositories.length<MAX_SOURCES){try{save(registerRepository(prior,repo.name,checkRepositoryIdentity(repo.identity,source.identity)));}catch{/* A local preference conflict does not authorize a different repository. */}}
    }
    gate.publish();if(brain&&source.private)bindPrivateReading(brain,c.signal);setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});
-  }catch(e){if(!c.signal.aborted){setError('Unable to open authorized Brain. Check GitHub access.');setConnectionIssue(gate.failure(e,stage));c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
+  }catch(e){if(!c.signal.aborted){const issue=gate.failure(e,stage);setError(openingFailureMessage(issue));setConnectionIssue(issue);c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
  // Live sources (both visibilities) recheck selected-installation membership
  // once per minute and on foreground resume. An explicitly opened public
@@ -94,20 +94,34 @@ export function LibraryProvider({children}:{children:ReactNode}){
   const c=ref.current,a=accountRef.current;if(!c||c.signal.aborted)return;
   const expected={identity:library.source.identity,name:library.source.label,private:!!library.source.private};
   const lease=expected.private&&androidPrivacy?privacyRef.current:undefined;
-  const monitor=watchAuthorization(c.signal,async signal=>{
-   if(expected.private&&androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
-   const epoch=lease?await privacyTicket(lease,signal):-1;
-   if(lease&&epoch<0)return 'unavailable';
-   const result=await a.revalidate(expected,signal);
-   if(result!=='valid'||!lease)return result;
-   return await releasePrivacy(lease,epoch,signal)?'valid':'unavailable';
-  },result=>{
+  let activity:ReturnType<typeof observePrivacyActivity>|undefined;
+  const close=(result:'removed'|'unavailable')=>{
    if(c.signal.aborted||ref.current!==c)return;
    if(result==='unavailable')a.invalidateInventory();
    c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();publicBlobCache.clear();
    setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
    setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
-  },undefined,undefined,lease?AppState.currentState==='active':AppState.currentState!=='background'&&AppState.currentState!=='inactive',!!lease);
+  };
+  const monitor=watchAuthorization(c.signal,async signal=>{
+   if(expected.private&&androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
+   const epoch=lease?await privacyTicket(lease,signal):-1;
+   if(lease&&epoch<0){await activity?.refresh();return 'unavailable';}
+   const result=await a.revalidate(expected,signal);
+   if(result!=='valid'||!lease)return result;
+   if(await releasePrivacy(lease,epoch,signal))return 'valid';
+   // A lifecycle transition may invalidate the ticket before JS receives its
+   // event. Refresh the revision and cancel that check rather than releasing.
+   if(!signal.aborted)await activity?.refresh();
+   return 'unavailable';
+  },close,undefined,undefined,!lease&&AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  if(lease){
+   try{
+    activity=observePrivacyActivity(privacyBridge(),state=>{
+     monitor.setActive(false);monitor.setActive(state.active);
+    },()=>close('unavailable'));
+   }catch{close('unavailable');}
+   return()=>{activity?.stop();monitor.stop();};
+  }
   const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
   return()=>{sub.remove();monitor.stop();};
  },[library]);
