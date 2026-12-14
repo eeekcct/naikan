@@ -5,11 +5,11 @@ type Store={signal:AbortSignal;entries:Map<string,Position>};
 const sessions=new WeakMap<Brain,Store>();
 // One map per live Brain instance. It is never serialized or written to disk.
 export function bindPrivateReading(brain:Brain,signal:AbortSignal){
- if(!brain.source.private||signal.aborted||sessions.has(brain))return;
+ if(!brain.source.sessionOnly||signal.aborted||sessions.has(brain))return;
  const entries=new Map<string,Position>(),store={signal,entries};sessions.set(brain,store);
  signal.addEventListener('abort',()=>{entries.clear();sessions.delete(brain);},{once:true});
 }
-function store(brain:Brain){const s=sessions.get(brain);return brain.source.private&&!brain.invalid&&s&&!s.signal.aborted?s.entries:undefined;}
+function store(brain:Brain){const s=sessions.get(brain);return brain.source.sessionOnly&&!brain.invalid&&s&&!s.signal.aborted?s.entries:undefined;}
 export function privatePosition(brain:Brain,work:Obj):Position|null{
  const p=store(brain)?.get(work.id);return p?decodePosition(JSON.stringify(p)):null;
 }

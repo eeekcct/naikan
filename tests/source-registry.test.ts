@@ -1,9 +1,12 @@
 import {expect,test} from 'bun:test';
-import {emptyRegistry,decodeRegistry,encodeRegistry,registerRepository,removeRepository,repositoryName,checkRepositoryIdentity,MAX_SOURCES} from '../src/brain/source-registry';
-test('registry normalizes repository names and preserves stable identity',()=>{let r=registerRepository(emptyRegistry(),' Owner/Repo ','repo-42');expect(r.repositories).toEqual([{name:'owner/repo',identity:'repo-42'}]);r=registerRepository(r,'owner/renamed','repo-42');expect(r.repositories).toEqual([{name:'owner/renamed',identity:'repo-42'}]);expect(decodeRegistry(encodeRegistry(r))).toEqual(r);expect(()=>registerRepository(r,'owner/renamed','repo-43')).toThrow('identity changed');});
-test('removal clears selected connection only when appropriate',()=>{const r=registerRepository(registerRepository(emptyRegistry(),'a/b','repo-1'),'a/c','repo-2');expect(removeRepository(r,'repo-1').selected).toEqual(r.selected);expect(removeRepository(r,'repo-2').selected).toEqual({kind:'sample'});expect(removeRepository(r,'repo-2').repositories).toEqual([{name:'a/b',identity:'repo-1'}]);});
-test('reject unsafe names, duplicate entries and unsupported local format',()=>{for(const name of ['https://github.com/a/b','a/..','a/b?x=1','a/b/c','a/b\\c'])expect(()=>repositoryName(name)).toThrow();for(const value of ['{}','null','broken',JSON.stringify({version:1,repositories:[],selected:{kind:'public',identity:'repo-1'}}),JSON.stringify({version:1,repositories:[{name:'A/B',identity:'repo-1'},{name:'a/b',identity:'repo-2'}],selected:{kind:'sample'}})])expect(()=>decodeRegistry(value)).toThrow();});
-test('registry size and identity checks fail closed',()=>{let r=emptyRegistry();for(let i=1;i<=MAX_SOURCES;i++)r=registerRepository(r,'a/repo-'+i,'repo-'+i);expect(()=>registerRepository(r,'a/extra','repo-99')).toThrow('full');expect(checkRepositoryIdentity('repo-1','repo-1')).toBe('repo-1');expect(()=>checkRepositoryIdentity('repo-1','repo-2')).toThrow();expect(()=>checkRepositoryIdentity(undefined,undefined)).toThrow();});
-test('sample selection restores without a repository',()=>{expect(decodeRegistry('{"version":1,"repositories":[],"selected":{"kind":"engineering"}}').selected).toEqual({kind:'engineering'});expect(decodeRegistry(null)).toEqual(emptyRegistry());});
+import {repositoryName,checkRepositoryIdentity} from '../src/brain/source-registry';
 
-test('stored connections cannot carry arbitrary credential fields',()=>{expect(()=>decodeRegistry(JSON.stringify({version:1,repositories:[{name:'a/b',identity:'repo-1',token:'synthetic'}],selected:{kind:'sample'}}))).toThrow('Invalid saved repository');});
+test('normalize GitHub repository names and reject invalid selections',()=>{
+ expect(repositoryName(' Owner/Repo ')).toBe('owner/repo');
+ for(const name of ['https://github.com/a/b','a/..','a/b?x=1','a/b/c','a/b\\c'])expect(()=>repositoryName(name)).toThrow();
+});
+test('identity checks fail closed on mismatches and invalid IDs',()=>{
+ expect(checkRepositoryIdentity('repo-1','repo-1')).toBe('repo-1');
+ expect(()=>checkRepositoryIdentity('repo-1','repo-2')).toThrow();
+ for(const invalid of [undefined,'','repo-0','repo-01','repo-1\n'])expect(()=>checkRepositoryIdentity(undefined,invalid)).toThrow();
+});

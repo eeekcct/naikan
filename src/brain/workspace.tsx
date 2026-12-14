@@ -24,7 +24,7 @@ function openDetail(slot:WorkspaceSlot,id:string){
 }
 export function WorkspaceLayout(){
  const b=useLibrary().library?.brain;
- if(!workspaceEnabled||!b||b.invalid||b.source.private)return <Screen><Copy muted>Independent tab preview unavailable.</Copy><Action label="Return" onPress={()=>router.dismissTo('/')}/></Screen>;
+ if(!workspaceEnabled||!b||b.invalid||b.source.sessionOnly)return <Screen><Copy muted>Independent tab preview unavailable.</Copy><Action label="Return" onPress={()=>router.dismissTo('/')}/></Screen>;
  return <WorkspaceTabs key={scope(b)+':'+b.source.key} b={b}/>;
 }
 function WorkspaceTabs({b}:{b:Brain}){

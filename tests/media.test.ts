@@ -21,7 +21,7 @@ async function library(isPrivate=false){
  const p='objects/guide/object.json',obj=JSON.parse(fixture[p]);
  obj.content.push({role:'attachment',path:'pic.png',media_type:'image/png'});
  const files:Record<string,string>={...fixture,[p]:JSON.stringify(obj)},reads:string[]=[];
- const source:Source={key:'test',label:'test',private:isPrivate,paths:Object.keys(files),async read(path){return files[path];},async readBytes(path){reads.push(path);return bytes(plain);}};
+ const source:Source={key:'test',label:'test',sessionOnly:isPrivate,paths:Object.keys(files),async read(path){return files[path];},async readBytes(path){reads.push(path);return bytes(plain);}};
  const b=(await openBrain(source))!,o=b.objects.get('guide')!,c=o.content[1];
  return {b,o,c,reads};
 }
