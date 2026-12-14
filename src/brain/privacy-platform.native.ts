@@ -1,5 +1,5 @@
 import {Platform} from 'react-native';
 import {requireNativeModule} from 'expo';
-import type {PrivacyBridge} from './privacy-core';
+import type {PrivacyActivityBridge} from './privacy-core';
 export const androidPrivacy=Platform.OS==='android';
-export function privacyBridge():PrivacyBridge{return requireNativeModule<PrivacyBridge>('NaikanPrivacy');}
+export function privacyBridge():PrivacyActivityBridge{return requireNativeModule<PrivacyActivityBridge>('NaikanPrivacy');}
