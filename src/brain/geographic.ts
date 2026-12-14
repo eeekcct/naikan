@@ -1,3 +1,4 @@
+import {compareInstants} from './instant';
 import type {Column} from './dataset';
 import type {View} from './model';
 export type Point={lat:number;lon:number;row:number};
@@ -14,7 +15,7 @@ export function geographicRows(rows:string[][],columns:Column[],v:View){
   const t=/(?:Z|[+-]\d\d:\d\d)$/.test(s)?Date.parse(s):NaN;
   if(!Number.isFinite(t)){invalidTime++;return [];}
   return [{r,row,t}];
- }).sort((a,b)=>a.t-b.t||a.row-b.row);
+ }).sort((a,b)=>(route?compareInstants(a.r[time],b.r[time]):0)||a.row-b.row);
  const segments:Point[][]=[];let segment:Point[]=[];
  for(const {r,row} of ordered){
   const y=number(r[lat]),x=number(r[lon]);

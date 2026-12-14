@@ -1,3 +1,4 @@
+import {chapterTexts} from './chapters';
 import {canonical,current,dict,isId,list,safePath,utf8,type Brain,type Obj} from './model';
 import {sha256} from './hash';
 import type {DocumentModel,ParagraphAnchor} from '../core/reader-content';
@@ -21,16 +22,21 @@ export function chapterPosition(b:Brain,o:Obj,editionId:string,chapterId:string)
  if(editions.length!==1)return null;
  const chapters=list(editions[0].chapters).filter(c=>c.id===chapterId);
  if(chapters.length!==1)return null;
- const c=chapters[0];if(!isId(c.object))return null;
- const target=canonical(b,c.object);
- if(!target||!current(b,target)||!target.content.some(c=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)))return null;
+ const c=chapters[0];
+ const target=typeof c.path==='string'?o:isId(c.object)?canonical(b,c.object):undefined;
+ if(!target||!current(b,target)||!chapterTexts(target,c).length)return null;
  return {version:1,edition:editionId,chapter:chapterId,object:target.id,revision:target.revision};
 }
 export function resolvePosition(b:Brain,o:Obj,p:Position){
  const target=chapterPosition(b,o,p.edition,p.chapter);
- if(!target||target.object!==p.object)return {kind:'unavailable'} as const;
+ if(!target)return {kind:'unavailable'} as const;
+ const ch=list(list(o.data.editions).find(e=>e.id===p.edition)?.chapters).find(c=>c.id===p.chapter)!;
+ if(target.object!==p.object) {
+  if(ch.path!==undefined && b.tombstones.has(p.object))return {kind:'changed',position:target} as const;
+  return {kind:'unavailable'} as const;
+ }
  if(target.revision!==p.revision)return {kind:'changed',position:target} as const;
- const primary=b.objects.get(p.object)?.content.filter(c=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type))??[];
+ const primary=chapterTexts(ch.path!==undefined?o:b.objects.get(p.object)!,ch);
  if(p.anchor&&(primary.length!==1||primary[0].path!==p.anchor.path))return {kind:'changed',position:target} as const;
  return {kind:'ready',position:p} as const;
 }

@@ -1,6 +1,7 @@
 // Fictional display fixture. Keep the compact protocol conformance fixture unchanged.
 import {fixture,indexedFiles,fixtureSource} from './fixture';
-import type {Source} from './model';
+import {utf8,type Source} from './model';
+import {sha256} from './hash';
 export function showcaseSource(engineering=false):Source {
  const files={...fixture},manifest=JSON.parse(files['brain.json']);
  const time='2026-06-01T09:00:00Z';
@@ -11,7 +12,19 @@ export function showcaseSource(engineering=false):Source {
  }
  files['objects/guide/body.md']+='\n\n| Item | Value |\n| --- | ---: |\n| Test table | 13 |\n';
  files['objects/chapter/body.md']='# The observatory\n\nThe sky was quiet when the lanterns came on.\n\nShe opened her notebook and began to draw. On the far side of the valley, the windows of the observatory shone like small squares of amber.\n\nFor a while she listened to the wind moving through the trees. There was no need to hurry. The notes she had gathered over the summer were waiting on the desk, arranged in careful stacks.\n\nWhen the first star appeared above the ridge, she turned to a fresh page and wrote down the date.\n\nSome things were worth remembering simply because they had happened.';
- const book=JSON.parse(files['objects/book/object.json']);book.data.shelf='Fiction';files['objects/book/object.json']=JSON.stringify(book);
+ const book=JSON.parse(files['objects/book/object.json']);book.data.shelf='Fiction';
+ book.tags=['source-work:Night Atlas','lead:Mira'];
+ const second='Mira followed the trail of lanterns down to the harbour.\n';
+ const third='The ferry was waiting under a pale moon.\n';
+ const block=utf8(second+third),path='chapters/harbour.md';
+ book.content=[{role:'chapter',path,media_type:'text/markdown',size:block.length,sha256:sha256(block)}];
+ book.data.editions[0].chapters.push(
+  {id:'two',title:'Harbour lights',path,offset:0,length:utf8(second).length},
+  {id:'three',title:'Across the water',path,offset:utf8(second).length,length:utf8(third).length});
+ delete files['objects/book/object.json'];
+ files['works/book/object.json']=JSON.stringify(book);
+ files['works/book/'+path]=second+third;
+ manifest.object_roots={book:'works'};
  const stories=[
   ['quiet-sea','The quiet sea','Fiction','A small town at the edge of the ocean.'],
   ['winter-light','Winter light','Fiction','A journey through a quiet northern landscape.'],
@@ -40,7 +53,7 @@ export function showcaseSource(engineering=false):Source {
   const o=JSON.parse(files['objects/'+id+'/object.json']);o.tags=[tag];files['objects/'+id+'/object.json']=JSON.stringify(o);
  }
  for(const [id,title,summary] of [['project-garden','Knowledge garden','Organizing a fictional collection of notes.'],['project-lab','Systems lab','Small experiments in distributed systems.'],['project-reader','Reading room','A quiet space for long-form reading.']])add(id,'project',title,summary,undefined,'# '+title+'\n\n'+summary,2);
- manifest.required_features=['brain:taxonomy-v1'];
+ manifest.required_features=['brain:taxonomy-v1','brain:object-roots-v1','brain:local-chapters-v1'];
  const categories=[['technology','Technology',[]],['operations','Operations',[]],['infrastructure-category','Infrastructure',['technology','operations']],['database-category','Database',['technology']],['linux-category','Linux',['technology']],['network-category','Network',['technology','operations']],['architecture-category','Architecture',['technology']]] as const;
  for(const [id,title,parents] of categories){add(id,'concept',title,'Synthetic category');const o=JSON.parse(files['objects/'+id+'/object.json']);o.profiles={'brain:taxonomy':{version:1,data:{kind:'category'}}};o.provenance={assertion:'statement',review:'unreviewed',sources:[{locator:'Synthetic showcase'}]};o.relations=parents.map(target=>({type:'part_of',target}));files['objects/'+id+'/object.json']=JSON.stringify(o);}
  for(const [id,,,tag] of concepts){const o=JSON.parse(files['objects/'+id+'/object.json']);o.classifications=[tag.toLowerCase()+'-category',...(id==='storage'?['database-category']:[])];files['objects/'+id+'/object.json']=JSON.stringify(o);}

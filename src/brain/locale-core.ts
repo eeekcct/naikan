@@ -1,6 +1,11 @@
 export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
+  "Previous rows": "前の行",
+  "Next rows": "次の行",
+  "Tags": "タグ",
+  "Lead characters": "中心人物",
+  "Source work": "原作",
   "Could not save sample selection.": "サンプルの選択を保存できませんでした。",
   "Clearing saved data…": "保存データを削除中…",
   "Remove old registrations and offline copies from this device? GitHub data is unchanged.": "旧版の登録情報とオフラインコピーをこの端末から削除しますか？GitHub上のデータには影響しません。",

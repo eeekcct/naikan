@@ -20,7 +20,7 @@ export const fixture:Record<string,string>={
 };
 export function indexedFiles(input:Record<string,string>,partitions=1){
  const files={...input},m=JSON.parse(files['brain.json']);const buckets:Record<string,unknown[]>={};
- for(const id of [...m.objects].sort()){const raw=files['objects/'+id+'/object.json'],bytes=utf8(raw),key=partitions===1?'all':sha256(utf8(id)).slice(0,1);
+ for(const id of [...m.objects].sort()){const raw=files[(m.object_roots?.[id]??'objects')+'/'+id+'/object.json'],bytes=utf8(raw),key=partitions===1?'all':sha256(utf8(id)).slice(0,1);
  (buckets[key]??=[]).push({sha256:sha256(bytes),size:bytes.length,metadata:metadata(JSON.parse(raw))});}
  m.index={version:1,shards:Object.entries(buckets).sort(([a],[b])=>a.localeCompare(b)).map(([key,entries])=>{const path='index/'+key+'.json',text=JSON.stringify({version:1,entries}),bytes=utf8(text);files[path]=text;return {path,sha256:sha256(bytes),size:bytes.length,count:entries.length};})};
  files['brain.json']=JSON.stringify(m);return files;

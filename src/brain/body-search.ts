@@ -1,3 +1,4 @@
+import {objectPath} from './storage';
 import {active,content,current,utf8,type Brain,type Obj,type Content} from './model';
 export const SEARCH_FILES=20,SEARCH_BYTES=2*1024*1024;
 const normalized=(s:string)=>s.normalize('NFKC').toLowerCase();
@@ -9,7 +10,7 @@ export async function bodySearch(b:Brain,query:string,signal:AbortSignal){
  if(!words.length||query.length>200||words.length>20)throw Error('Invalid search query');
  const acquired=b.source.acquiredPaths?new Set(b.source.acquiredPaths()):null;
  const eligible:{o:Obj;c:Content}[]=[];let total=0;
- for(const o of active(b)){check();for(const c of o.content){if(!['primary','attachment'].includes(c.role)||!['text/plain','text/markdown'].includes(c.media_type))continue;total++;if(eligible.length<SEARCH_FILES&&(!acquired||acquired.has('objects/'+o.id+'/'+c.path))&&current(b,o))eligible.push({o,c});}}
+ for(const o of active(b)){check();for(const c of o.content){if(!['primary','attachment'].includes(c.role)||!['text/plain','text/markdown'].includes(c.media_type))continue;total++;if(eligible.length<SEARCH_FILES&&(!acquired||acquired.has(objectPath(b,o.id,c.path)))&&current(b,o))eligible.push({o,c});}}
  let checked=0,unavailable=0,bytes=0,attempted=0;const matches=new Map<string,Obj>();
  for(const {o,c} of eligible.slice(0,SEARCH_FILES)){
   check();if(bytes>=SEARCH_BYTES)break;attempted++;

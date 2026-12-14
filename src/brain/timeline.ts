@@ -1,3 +1,4 @@
+import {compareInstants} from './instant';
 import {dict,cmp,type Obj,type View} from './model';
 // Brain Protocol presentation.md: date_field, never storage modification time.
 export function timelineRows(items:readonly Obj[],view:View){
@@ -8,7 +9,7 @@ export function timelineRows(items:readonly Obj[],view:View){
   if(typeof raw!=='string')return [];
   const instant=Date.parse(raw);return Number.isFinite(instant)?[{object,date:raw,instant}]:[];
  });
- rows.sort((a,b)=>a.instant-b.instant||cmp(a.object.id,b.object.id));
+ rows.sort((a,b)=>compareInstants(a.date,b.date)||cmp(a.object.id,b.object.id));
  return {rows,total:items.length};
 }
 
