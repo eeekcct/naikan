@@ -1,5 +1,6 @@
+import {watchAuthorization} from '../src/brain/authorization-monitor';
 import {test,expect} from 'bun:test';
-import {armPrivacy,privacyTicket,releasePrivacy,type PrivacyBridge} from '../src/brain/privacy-core';
+import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,type PrivacyActivityBridge,type PrivacyActivityState,type PrivacyBridge} from '../src/brain/privacy-core';
 function native(){
  let id=0,epoch=0,active='',covered=false;
  const bridge:PrivacyBridge={
@@ -30,4 +31,49 @@ test('aborted checks and sessions cannot request release; old clear cannot remov
  await next.id;
  expect(n.clear(await lease.id)).toBe(false);
  expect(n.covered()).toBe(true);
+});
+
+test('native lifecycle snapshots cannot overwrite newer recreation events',async()=>{
+ const n=native();
+ let initial!:(state:PrivacyActivityState)=>void;
+ let listener:((state:PrivacyActivityState)=>void)|undefined;
+ const bridge:PrivacyActivityBridge={...n.bridge,
+  activityState:()=>new Promise(resolve=>{initial=resolve;}),
+  addListener(_event,fn){listener=fn;return {remove(){listener=undefined;}};}
+ };
+ const seen:PrivacyActivityState[]=[];
+ const watch=observePrivacyActivity(bridge,state=>seen.push(state),()=>{throw Error('unexpected lifecycle error');});
+ listener?.({revision:2,active:false});
+ listener?.({revision:3,active:true});
+ initial({revision:1,active:true});
+ await Promise.resolve();
+ listener?.({revision:3,active:true});
+ listener?.({revision:4,active:true});
+ expect(seen).toEqual([{revision:2,active:false},{revision:3,active:true},{revision:4,active:true}]);
+ watch.stop();
+ listener?.({revision:5,active:false});
+ expect(seen).toHaveLength(3);
+});
+test('coalesced Activity recreation cancels pending authorization and starts a new check',async()=>{
+ const n=native(),owner=new AbortController(),requests:{signal:AbortSignal;finish:(value:'valid'|'removed')=>void}[]=[];
+ let listener:((state:PrivacyActivityState)=>void)|undefined;
+ const bridge:PrivacyActivityBridge={...n.bridge,
+  activityState:async()=>({revision:1,active:true}),
+  addListener(_event,fn){listener=fn;return {remove(){listener=undefined;}};}
+ };
+ const failures:string[]=[];
+ const monitor=watchAuthorization(owner.signal,signal=>new Promise(resolve=>requests.push({signal,finish:resolve})),result=>failures.push(result),1000,100,false);
+ const watch=observePrivacyActivity(bridge,state=>{monitor.setActive(false);monitor.setActive(state.active);},()=>{throw Error('unexpected lifecycle error');});
+ await Promise.resolve();await Promise.resolve();
+ expect(requests).toHaveLength(1);
+ listener?.({revision:3,active:true});
+ await Promise.resolve();
+ expect(requests[0].signal.aborted).toBe(true);
+ expect(requests).toHaveLength(2);
+ requests[0].finish('removed');
+ await Promise.resolve();await Promise.resolve();
+ expect(failures).toEqual([]);
+ requests[1].finish('valid');
+ await Promise.resolve();await Promise.resolve();
+ watch.stop();monitor.stop();
 });
