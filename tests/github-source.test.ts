@@ -134,11 +134,13 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
  expect(utf8(objectResponse).length).toBeLessThan(8*1024*1024);
  // Use a canonical object with direct, existing textual content; book
  // itself may be a metadata-only work, so use the guide's verified body.
- const guideTree='1'.repeat(40);
+ const guideTree='1'.repeat(40),chapterTree='2'.repeat(40);
  const guide=JSON.parse(indexed['objects/guide/object.json']);
+ obj.tree.find((entry:{path:string})=>entry.path==='chapter')!.sha=chapterTree;
  obj.tree.find((entry:{path:string})=>entry.path==='guide')!.sha=guideTree;
  const guideFiles=Object.entries(indexed).filter(([p])=>p.startsWith('objects/guide/')&&!p.slice('objects/guide/'.length).includes('/')).map(([p,v])=>blobEntry(p.slice('objects/guide/'.length),v));
- const directories=new Map([[tree,JSON.stringify(root)],[indexTree,JSON.stringify(index)],[objectTree,JSON.stringify(obj,null,2)],[guideTree,JSON.stringify({truncated:false,tree:guideFiles})]]);
+ const objectFiles=(id:string)=>Object.entries(indexed).filter(([p])=>p.startsWith('objects/'+id+'/')&&!p.slice(('objects/'+id+'/').length).includes('/')).map(([p,v])=>blobEntry(p.slice(('objects/'+id+'/').length),v));
+ const directories=new Map([[tree,JSON.stringify(root)],[indexTree,JSON.stringify(index)],[objectTree,JSON.stringify(obj,null,2)],[guideTree,JSON.stringify({truncated:false,tree:guideFiles})],[bookTree,JSON.stringify({truncated:false,tree:objectFiles('book')})],[chapterTree,JSON.stringify({truncated:false,tree:objectFiles('chapter')})]]);
  const calls:string[]=[];
  const fetch:GitHubFetch=async(url,request)=>{
   calls.push(url);expect(request.headers['Cache-Control']).toBe('no-store');
@@ -153,7 +155,7 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
  const owner=new AbortController();
  const source=await githubSource(fetch,'test/brain',owner.signal,{kind:'private',token:fake},'repo-42');
  const brain=(await openBrain(source))!;
- expect(brain.objects.size).toBe(10000);
+ expect(brain.objects.size+brain.redirects.size).toBe(10000);
  expect(calls).not.toContain(base+'/git/trees/'+objectTree);
  const o=brain.objects.get('guide')!;
  expect((await fullObject(brain,o)).id).toBe('guide');
@@ -161,8 +163,16 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
  expect(body).toBeDefined();
  const declaration=o.content.find(c=>c.path===body.path)!;
  expect(await content(brain,o,declaration)).toBe(indexed['objects/guide/'+body.path]);
+ expect((await fullObject(brain,brain.objects.get('book')!)).data.editions).toBeDefined();
+ const chapter=brain.objects.get('chapter')!;
+ expect(await content(brain,chapter,chapter.content[0])).toBe(indexed['objects/chapter/body.md']);
  expect(calls.filter(x=>x===base+'/git/trees/'+objectTree)).toHaveLength(1);
  owner.abort();
+ // Above the object-count ceiling, reject before requesting any index/tree.
+ const over=JSON.parse(indexed['brain.json']);over.objects.push('one-too-many');
+ const reads:string[]=[];
+ await expect(openBrain(fixtureSource({...indexed,'brain.json':JSON.stringify(over)},'over','over',p=>reads.push(p)))).rejects.toThrow('Object budget exceeded');
+ expect(reads).toEqual(['brain.json']);
 },30000);
 test('larger allowance applies only to objects tree, and still rejects oversized or incomplete listings',async()=>{
  const objectTree='c'.repeat(40),otherTree='d'.repeat(40);
