@@ -10,7 +10,7 @@ import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
 import {AccountSession,accountAvailable,type AccountView} from './account-session';
-import {pendingConnection,type ConnectionIssue,type ConnectionStage} from './connection-error';
+import {pendingConnection,openingFailureMessage,type ConnectionIssue,type ConnectionStage} from './connection-error';
 import {normalizeClientId} from './client-id';
 import {privateSource} from './private-source';
 import {publicBlobCache} from './blob-cache';
@@ -84,7 +84,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
     if(existing||prior.repositories.length<MAX_SOURCES){try{save(registerRepository(prior,repo.name,checkRepositoryIdentity(repo.identity,source.identity)));}catch{/* A local preference conflict does not authorize a different repository. */}}
    }
    gate.publish();if(brain&&source.private)bindPrivateReading(brain,c.signal);setLibrary({source,brain,snapshot:snapshotStatus(source,Date.now())});
-  }catch(e){if(!c.signal.aborted){setError('Unable to open authorized Brain. Check GitHub access.');setConnectionIssue(gate.failure(e,stage));c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
+  }catch(e){if(!c.signal.aborted){const issue=gate.failure(e,stage);setError(openingFailureMessage(issue));setConnectionIssue(issue);c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
  // Live sources (both visibilities) recheck selected-installation membership
  // once per minute and on foreground resume. An explicitly opened public
