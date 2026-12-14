@@ -1,3 +1,4 @@
+import { MapManager, MapProvider } from './offline-maps';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import type { Block } from '../core/reader-content';
@@ -10,7 +11,7 @@ export function ReadingProvider({ children }: { children: ReactNode }) {
   const [prefs, set] = useState(defaults);
   return (
     <Preferences.Provider value={{ prefs, update: (patch) => set((old) => ({ ...old, ...patch })) }}>
-      {children}
+      <MapProvider>{children}</MapProvider>
     </Preferences.Provider>
   );
 }
@@ -53,8 +54,8 @@ export function ReadingOptions({ settings = false }: { settings?: boolean }) {
             <>
               <Text style={{ color: c.muted }}>
                 {l(
-                  'Local route drawing and bundled low-detail coastline. No map requests.',
-                  'ルートは端末上で描画します。簡易海岸線を同梱し、地図サービスへ座標を送りません。',
+                  'Draw routes locally with an optional coastline or imported map. No map requests.',
+                  'ルートは端末内で描画します。簡易海岸線や読み込んだ地図を重ねても、座標を外部に送りません。',
                 )}
               </Text>
               <Pill
@@ -62,6 +63,7 @@ export function ReadingOptions({ settings = false }: { settings?: boolean }) {
                 active={p.coast}
                 press={() => update({ coast: !p.coast })}
               />
+              <MapManager />
             </>
           ) : null}
         </>
@@ -75,12 +77,25 @@ export function ReadingOptions({ settings = false }: { settings?: boolean }) {
           footer={<Pill wide active title={l('Done', '完了')} press={() => set(false)} />}
         >
           <View style={{ backgroundColor: bg, borderRadius: 10, padding: p.margin ? 24 : 12 }}>
-            <Text style={font}>
-              {l(
-                'The sun was setting. A soft breeze moved through the trees.',
-                '夕暮れの空を見上げた。木々の間を、涼しい風が通り抜けていく。',
-              )}
-            </Text>
+            {p.vertical ? (
+              <View style={{ flexDirection: 'row-reverse', gap: p.wide ? 14 : 6 }}>
+                {[l('Look', '夕暮れの空'), l('up.', 'を見上げた。')].map((v) => (
+                  <Text
+                    key={v}
+                    style={{ ...font, textAlign: 'center', lineHeight: Math.ceil(font.fontSize * 1.3) }}
+                  >
+                    {upright(v)}
+                  </Text>
+                ))}
+              </View>
+            ) : (
+              <Text style={font}>
+                {l(
+                  'The sun was setting. A soft breeze moved through the trees.',
+                  '夕暮れの空を見上げた。木々の間を、涼しい風が通り抜けていく。',
+                )}
+              </Text>
+            )}
           </View>
           <SectionTitle>{l('Page', 'ページ')}</SectionTitle>
           <View style={wrap}>
@@ -203,7 +218,17 @@ export function Prose({
                   fontFamily: p.serif || col.heading ? 'serif' : undefined,
                 }}
               >
-                {upright(col.text)}
+                {upright(col.text)
+                  .split('\n')
+                  .map((glyph, i) => (
+                    <Text
+                      key={i}
+                      style={/^[0-9]{2}$/.test(glyph) ? { fontSize: Math.ceil(size * 0.72) } : undefined}
+                    >
+                      {i ? '\n' : ''}
+                      {glyph}
+                    </Text>
+                  ))}
               </Text>
             ))}
           </Pressable>
@@ -231,7 +256,9 @@ export function Prose({
             </Text>
           ) : null}
           {p.vertical && title ? <Text style={{ ...font, fontWeight: '600' }}>{title}</Text> : null}
-          {children}
+          <Pressable accessible={false} onPress={tap}>
+            {children}
+          </Pressable>
         </>
       )}
     </View>

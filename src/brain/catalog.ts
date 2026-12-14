@@ -63,3 +63,9 @@ export function toggle(f: Filter, k: Field, v: string): Filter {
 export function remember(history: string[], q: string) {
   return q.trim() ? [q.trim(), ...history.filter((x) => normalize(x) !== normalize(q))].slice(0, 8) : history;
 }
+
+export function appendMatches(result: ReturnType<typeof evaluate>, next: ReturnType<typeof evaluate>) {
+  result.matches.push(...next.matches);
+  for (const k of fields)
+    for (const [v, n] of next.counts[k]) result.counts[k].set(v, (result.counts[k].get(v) ?? 0) + n);
+}

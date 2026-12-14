@@ -10,7 +10,7 @@ export function showcaseSource(engineering=false):Source {
   const o={id,type,title,summary,revision:1,status:'active',created_at:time,updated_at:date,...(data?{data}:{}),...(body?{content:[{role:'primary',path:'body.md',media_type:'text/markdown'}]}:{})};
   manifest.objects.push(id);files['objects/'+id+'/object.json']=JSON.stringify(o);if(body)files['objects/'+id+'/body.md']=body;
  }
- files['objects/guide/body.md']+='\n\n| Item | Value |\n| --- | ---: |\n| Test table | 13 |\n';
+ files['objects/guide/body.md']+='\n\n[See field notes](brain:notes)\n\n| Item | Value |\n| --- | ---: |\n| Test table | 13 |\n';
  files['objects/chapter/body.md']='# The observatory\n\nThe sky was quiet when the lanterns came on.\n\nShe opened her notebook and began to draw. On the far side of the valley, the windows of the observatory shone like small squares of amber.\n\nFor a while she listened to the wind moving through the trees. There was no need to hurry. The notes she had gathered over the summer were waiting on the desk, arranged in careful stacks.\n\nWhen the first star appeared above the ridge, she turned to a fresh page and wrote down the date.\n\nSome things were worth remembering simply because they had happened.';
  const book=JSON.parse(files['objects/book/object.json']);book.data.shelf='Fiction';
  book.tags=['source-work:Night Atlas','lead:Mira'];
@@ -70,10 +70,20 @@ export function showcaseSource(engineering=false):Source {
  for(const [id,title,parents] of categories){add(id,'concept',title,'Synthetic category');const o=JSON.parse(files['objects/'+id+'/object.json']);o.profiles={'brain:taxonomy':{version:1,data:{kind:'category'}}};o.provenance={assertion:'statement',review:'unreviewed',sources:[{locator:'Synthetic showcase'}]};o.relations=parents.map(target=>({type:'part_of',target}));files['objects/'+id+'/object.json']=JSON.stringify(o);}
  for(const [id,,,tag] of concepts){const o=JSON.parse(files['objects/'+id+'/object.json']);o.classifications=[tag.toLowerCase()+'-category',...(id==='storage'?['database-category']:[])];files['objects/'+id+'/object.json']=JSON.stringify(o);}
  const learning=JSON.parse(files['objects/learning/object.json']);learning.data.query={type:['concept'],categories_any:['technology'],include_descendants:true,sort:{field:'updated_at',direction:'desc'}};learning.data.projections=[{id:'by-category',kind:'objects',group_by:'category',select:['title','classifications']}];learning.data.views.push({id:'chronology',kind:'timeline',date_field:'updated_at'},{id:'categories',kind:'list',label:'By category',projection:'by-category'});files['objects/learning/object.json']=JSON.stringify(learning);
- const dataset=JSON.parse(files['objects/measurements/object.json']);dataset.title='Sample activity log';dataset.data.columns[1].name='distance';files['objects/measurements/object.json']=JSON.stringify(dataset);
+ const dataset=JSON.parse(files['objects/measurements/object.json']);dataset.title='Sample activity log';dataset.data.columns[1].name='distance';
  const activity=JSON.parse(files['objects/activity/object.json']);activity.title='Activity records';activity.data.views.find((v:{id:string})=>v.id==='chart').y='distance';for(const p of activity.data.projections){if(p.field)p.field='distance';if(p.aggregate)p.aggregate.field='distance';}files['objects/activity/object.json']=JSON.stringify(activity);
- files['objects/measurements/data.csv']='time,distance\n'+[24,42,38,57,66,82].map((v,i)=>'2026-'+String(i+1).padStart(2,'0')+'-01T00:00:00Z,'+v+'\n').join('');
- // Fictional coordinates only. Keep this separate from the monthly totals.
+ const extra=['name','duration_s','avg_heart_rate','elevation_gain_m','memo','laps','route'];
+ dataset.data.columns.push(...extra.map((name,i)=>({name,type:i>0&&i<4?'number':'string',unit:[undefined,'s','bpm','m'][i]})));
+ files['objects/measurements/object.json']=JSON.stringify(dataset);
+ const cell=(v:unknown)=>'"'+JSON.stringify(v).replace(/"/g,'""')+'"';
+ files['objects/measurements/data.csv']='time,distance,'+extra.join(',')+'\n'+[24,42,38,57,66,82].map((km,i)=>{
+ const start=Date.UTC(2026,i,1),pace=310+i*3;
+ const samples=Array.from({length:31},(_,j)=>{
+ const a=j*Math.PI/15;
+ return {time:new Date(start+Math.round(km*pace*j/30)*1000).toISOString(),latitude:40.76+.007*Math.cos(a)+.002*Math.sin(3*a)+i*.001,longitude:-73.97+(.009+i*.001)*Math.sin(a),distance_km:+(km*j/30).toFixed(2),pulse:135+j,pace:pace+Math.round(15*Math.sin(a)),elevation:40+Math.round(8*Math.cos(a))};
+ });
+ return [new Date(start).toISOString(),km,'Park loop',km*pace,i?150:'',16,'Fictional training log',cell([{distance_km:km/2,duration_s:km/2*pace},{distance_km:km/2,duration_s:km/2*pace}]),i?cell(samples):''].join(',')+'\n';
+ }).join('');
  add('track','dataset','Route samples','Fictional route points.',{
   path:'data.csv',columns:[{name:'time',type:'datetime'},
    {name:'latitude',type:'number'},{name:'longitude',type:'number'},

@@ -1,3 +1,5 @@
+import { runRows } from './runs';
+import { RunList } from './run-views';
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { dict, str, type View as Spec } from './model';
@@ -30,12 +32,19 @@ export function ActivityView({
     [chosen, choose] = useState<string>();
   const a = dict(v.aggregate),
     time = columns.findIndex((c) => c.name === a.time_field);
+  const isRun =
+    columns.some((c) => ['duration_s', 'route', 'laps'].includes(c.name)) &&
+    columns.some(
+      (c) => ['distance', 'distance_km', 'distance_m'].includes(c.name) && ['km', 'm'].includes(c.unit ?? ''),
+    );
   const choices = useMemo(
     () =>
       seriesFields(columns, rows, [geo?.latitude, geo?.longitude]).filter(
-        (i) => columns[i].unit === columns.find((c) => c.name === a.field)?.unit,
+        (i) =>
+          columns[i].unit === columns.find((c) => c.name === a.field)?.unit ||
+          (isRun && a.operation === 'sum' && ['duration_s', 'elevation_gain_m'].includes(columns[i].name)),
       ),
-    [columns, rows, geo, a.field],
+    [columns, rows, geo, a.field, a.operation, isRun],
   );
   const periods = useMemo(
     () => [...new Set(rows.map((r) => timeGroup(r[time], range)).filter(Boolean))].sort().reverse(),
@@ -47,13 +56,18 @@ export function ActivityView({
     () => (range === 'all' ? rows : rows.filter((r) => !!label && timeGroup(r[time], range) === label)),
     [range, label, rows, time],
   );
-  const field = chosen ?? str(a.field),
+  const runs = useMemo(
+    () => (mode === 'chart' ? undefined : runRows(data, columns, time)),
+    [data, columns, time, mode],
+  );
+  const field = (runs && mode !== 'chart' ? undefined : chosen) ?? str(a.field),
     operation = str(a.operation);
   const config = { ...a, field, interval: range === 'year' ? 'month' : range === 'all' ? a.interval : 'day' };
   const result = rollup(data, columns, config),
     total = metric(data, columns, field, operation);
+
   const maps = geo && data.length <= 2000 ? geo : undefined;
-  const current = mode === 'map' && !maps ? 'list' : mode;
+  const current = mode === 'map' && !maps && !runs ? 'list' : mode;
   const ranges: Record<Range, string> = {
     all: l('All', 'すべて'),
     week: l('Week', '週'),
@@ -68,7 +82,9 @@ export function ActivityView({
       <View style={wrap}>
         <Pill active={current === 'list'} title={l('List', '一覧')} press={() => show('list')} />
         <Pill active={current === 'chart'} title={l('Chart', 'グラフ')} press={() => show('chart')} />
-        {maps ? <Pill active={current === 'map'} title={l('Map', '地図')} press={() => show('map')} /> : null}
+        {maps || isRun ? (
+          <Pill active={current === 'map'} title={l('Map', '地図')} press={() => show('map')} />
+        ) : null}
       </View>
       <View style={wrap}>
         {(Object.keys(ranges) as Range[]).map((r) => (
@@ -102,20 +118,20 @@ export function ActivityView({
           )}
         </View>
       ) : null}
-      {choices.length > 1 && operation !== 'count' ? (
+      {choices.length > 1 && (!runs || current === 'chart') && operation !== 'count' ? (
         <View style={wrap}>
           {choices.map((i) => (
             <Pill
               key={i}
-              title={columns[i].name}
+              title={t(columns[i].name)}
               active={field === columns[i].name}
               press={() => choose(columns[i].name)}
             />
           ))}
         </View>
       ) : null}
-      <SectionTitle detail={data.length + l(' records', '件')}>
-        {t(operation)} · {field}
+      <SectionTitle detail={data.length + l(data.length === 1 ? ' record' : ' records', '件')}>
+        {t(operation)} · {t(field)}
       </SectionTitle>
       <Text style={{ color: c.fg, fontSize: 28, fontWeight: '600' }}>
         {total.value ?? '—'} {total.unit}
@@ -131,11 +147,13 @@ export function ActivityView({
             key={JSON.stringify([field, label, range])}
             items={result.buckets}
             unit={result.buckets[0]?.unit}
-            title={t(String(config.interval)) + ' · ' + field}
+            title={t(String(config.interval)) + ' · ' + t(field)}
             note={'UTC · ' + result.missing + t(' rows without time')}
           />
           <Pill title={l('View records for this period', 'この期間の記録を見る')} press={() => show('list')} />
         </>
+      ) : runs ? (
+        <RunList key={range + label} runs={runs} map={current === 'map'} />
       ) : current === 'map' && maps ? (
         <GeographicView key={range + label} rows={data} columns={columns} spec={maps} />
       ) : (

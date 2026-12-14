@@ -3,7 +3,7 @@ export type Column = { text: string; block: number; start: number; paragraph?: n
 function plain(items: Inline[]): string | undefined {
   let s = '';
   for (const item of items) {
-    if (item.kind === 'image' || item.kind === 'code') return;
+    if (item.kind === 'image' || item.kind === 'code' || item.kind === 'link') return;
     if (item.kind === 'break') {
       s += '\n';
       continue;
@@ -21,7 +21,16 @@ function plain(items: Inline[]): string | undefined {
   return s;
 }
 function clusters(text: string) {
-  return text.match(/(?:\p{Regional_Indicator}{2}|.)(?:\p{Mark}|\p{Emoji_Modifier}|\u200d.)*/gu) ?? [];
+  const glyphs = text.match(/(?:\p{Regional_Indicator}{2}|.)(?:\p{Mark}|\p{Emoji_Modifier}|\u200d.)*/gu) ?? [];
+  const cells: string[] = [];
+  const digit = (i: number) => /^[0-9]$/.test(glyphs[i] ?? '');
+  for (let i = 0; i < glyphs.length; i++) {
+    if (!digit(i - 1) && digit(i) && digit(i + 1) && !digit(i + 2)) {
+      cells.push(glyphs[i] + glyphs[i + 1]);
+      i++;
+    } else cells.push(glyphs[i]);
+  }
+  return cells;
 }
 export function verticalColumns(blocks: Block[], rows: number) {
   if (!Number.isSafeInteger(rows) || rows < 2) return;
@@ -36,10 +45,11 @@ export function verticalColumns(blocks: Block[], rows: number) {
       const chars = clusters(line.normalize('NFC'));
       for (let i = 0; i < chars.length; ) {
         let end = Math.min(chars.length, i + rows);
-        if (
+        while (
           end - i > 1 &&
           end < chars.length &&
-          (/[、。，．」』）！？]/.test(chars[end]) || /[「『（]/.test(chars[end - 1]))
+          (/[、。，．」』）！？〕］】〉》ぁぃぅぇぉっゃゅょァィゥェォッャュョー]/.test(chars[end]) ||
+            /[「『（〔［【〈《]/.test(chars[end - 1]))
         )
           end--;
         const text = chars.slice(i, end).join('');
@@ -75,6 +85,17 @@ const punctuation: Record<string, string> = {
   '（': '︵',
   '）': '︶',
   ー: '︱',
+  '【': '︻',
+  '】': '︼',
+  '《': '︽',
+  '》': '︾',
+  '〈': '︿',
+  '〉': '﹀',
+  '［': '﹇',
+  '］': '﹈',
+  '：': '︓',
+  '！': '︕',
+  '？': '︖',
   '…': '︙',
   '—': '︱',
 };

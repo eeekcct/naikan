@@ -1,6 +1,7 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
+  appendMatches,
   catalog,
   emptyFilter,
   evaluate,
@@ -19,6 +20,40 @@ import type { Obj } from './model';
 const options = (map: Map<string, number>) =>
   [...map.keys()].sort((a, b) => map.get(b)! - map.get(a)! || a.localeCompare(b));
 const period = (d: number, ja: boolean) => (ja ? '過去' + d + '日間' : 'Last ' + d + ' days');
+// Keep the first window usable while calculating full facet counts.
+function useMatches(rows: ReturnType<typeof catalog>, q: string, f: Filter) {
+  const [now] = useState(() => Date.now());
+  const initial = useMemo(() => ({ first: evaluate(rows.slice(0, 512), q, f, now), now }), [rows, q, f, now]);
+  const [done, finish] = useState<{ request: typeof initial; result?: ReturnType<typeof evaluate> }>();
+  useEffect(() => {
+    if (rows.length <= 512) return;
+    let at = 512;
+    const result = evaluate([], q, f, initial.now);
+    appendMatches(result, initial.first);
+    function step() {
+      try {
+        appendMatches(result, evaluate(rows.slice(at, at + 512), q, f, initial.now));
+        at += 512;
+        if (at < rows.length) timer = setTimeout(step, 0);
+        else finish({ request: initial, result });
+      } catch {
+        finish({ request: initial });
+      }
+    }
+    let timer = setTimeout(step, 0);
+    return () => clearTimeout(timer);
+  }, [initial, rows, q, f]);
+  const l = useLabel();
+  const status =
+    rows.length <= 512
+      ? ''
+      : done?.request !== initial
+        ? l('Counting…', '集計中…')
+        : done.result
+          ? ''
+          : l('Count unavailable', '集計できません');
+  return { ...((done?.request === initial && done.result) || initial.first), status };
+}
 function Filters({
   rows,
   shelf,
@@ -49,7 +84,7 @@ function Filters({
     types: l('Type', '種類'),
   };
   const label = (k: Field, v: string) => (k === 'types' ? t(v) : v);
-  const { matches, counts } = useMemo(() => evaluate(rows, q, draft), [rows, q, draft]);
+  const { matches, counts, status } = useMatches(rows, q, draft);
   const keys: Field[] = shelf ? ['sources', 'leads', 'tags'] : ['types', 'tags'];
   const list = useMemo(
     () => ({
@@ -84,7 +119,17 @@ function Filters({
             {selected.size ? (
               <View style={row}>
                 <View style={{ flex: 1 }}>
-                  <Pill active title={label(key, draft[key][0]) + ' ×'} press={() => choose(key, draft[key][0])} />
+                  <Pill
+                    active
+                    title={
+                      label(key, draft[key][0]) +
+                      (selected.size > 1
+                        ? l(' +' + (selected.size - 1), ' ほか' + (selected.size - 1) + '件')
+                        : '') +
+                      ' ×'
+                    }
+                    press={() => choose(key, draft[key][0])}
+                  />
                 </View>
                 {selected.size > 1 ? (
                   <Pill
@@ -117,7 +162,7 @@ function Filters({
             >
               <Text style={{ color: c.fg, width: 20 }}>{selected.has(v) ? '✓' : '○'}</Text>
               <Text style={{ color: c.fg, flex: 1 }}>{label(key, v)}</Text>
-              <Text style={{ color: c.muted }}>{counts[key].get(v) ?? 0}</Text>
+              <Text style={{ color: c.muted }}>{status || (counts[key].get(v) ?? 0)}</Text>
             </Pressable>
           ))}
         </View>
@@ -138,10 +183,13 @@ function Filters({
         <Pill
           wide
           active
-          title={l(
-            'Show ' + matches.length + (matches.length === 1 ? ' result' : ' results'),
-            matches.length + (shelf ? '作品' : '件') + 'を表示',
-          )}
+          title={
+            status ||
+            l(
+              'Show ' + matches.length + (matches.length === 1 ? ' result' : ' results'),
+              matches.length + (shelf ? '作品' : '件') + 'を表示',
+            )
+          }
           press={() => apply(draft)}
         />
       }
@@ -162,7 +210,7 @@ function Filters({
                   <Pill
                     key={v}
                     label={label(k, v)}
-                    title={label(k, v) + '  ' + (counts[k].get(v) ?? 0)}
+                    title={label(k, v) + '  ' + (status || (counts[k].get(v) ?? 0))}
                     active={draft[k].includes(v)}
                     press={() => choose(k, v)}
                   />
@@ -255,7 +303,7 @@ export function Browse({
     if (!shelf && q.trim()) save(remember(history, q));
   }
   const rows = useMemo(() => catalog(items, shelf), [items, shelf]);
-  const { matches, counts } = useMemo(() => evaluate(rows, q, filter), [rows, q, filter]);
+  const { matches, counts, status } = useMatches(rows, q, filter);
   const results = useMemo(() => ordered(matches, order).map((r) => r.o), [matches, order]);
   const labels = {
     default: l('Default', '標準順'),
@@ -385,9 +433,11 @@ export function Browse({
           ) : null}
           <View style={row}>
             <Text style={{ color: c.muted, fontSize: 13, flex: 1 }}>
-              {shelf
-                ? results.length + l(results.length === 1 ? ' work' : ' works', '作品')
-                : t('Search results') + ' · ' + results.length}
+              {status
+                ? status
+                : shelf
+                  ? results.length + l(results.length === 1 ? ' work' : ' works', '作品')
+                  : t('Search results') + ' · ' + results.length}
             </Text>
             <View style={{ maxWidth: '42%' }}>{group}</View>
             <Pressable
@@ -402,6 +452,8 @@ export function Browse({
           </View>
           {results.length ? (
             render(results, grid, record)
+          ) : status ? (
+            <Text style={{ color: c.muted }}>{status}</Text>
           ) : !items.length && shelf ? (
             <Empty
               icon="book"
@@ -425,7 +477,7 @@ export function Browse({
               ) : null}
             </Empty>
           )}
-          {q.trim() && !count ? body?.(q) : null}
+          {!status && q.trim() && !count ? body?.(q) : null}
         </>
       )}
     </>
