@@ -51,3 +51,14 @@ test('unlisted public repository cannot start authorization or reach repository 
 test('successful empty inventory is distinct from unavailable inventory',async()=>{const m=setup();await m.account.login();expect(m.view.inventory).toBe('ready');m.io.list=async()=>[];await m.account.reload();expect(m.view.inventory).toBe('ready');expect(m.view.repositories).toEqual([]);m.io.list=async()=>{throw Error('network')};await m.account.reload();expect(m.view.inventory).toBe('unavailable');expect(m.view.repositories).toEqual([]);});
 test('live membership check rejects removal and visibility changes, and keeps verified inventory',async()=>{const m=setup();await m.account.login();const c=new AbortController();expect(await m.account.revalidate(repo,c.signal)).toBe('valid');m.io.list=async()=>[{...repo,private:false}];expect(await m.account.revalidate(repo,c.signal)).toBe('removed');expect(m.view.inventory).toBe('ready');expect(m.view.repositories[0].private).toBe(false);m.io.list=async()=>[];expect(await m.account.revalidate(repo,c.signal)).toBe('removed');expect(m.view.inventory).toBe('ready');});
 test('late membership results cannot republish after logout',async()=>{const m=setup();await m.account.login();let release!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>{entered=r});m.io.list=async()=>{entered();await new Promise<void>(r=>{release=r});return [repo];};const check=m.account.revalidate(repo,new AbortController().signal);await started;await m.account.logout();release();expect(await check).toBe('unavailable');expect(m.view.signedIn).toBe(false);expect(m.view.repositories).toEqual([]);});
+
+test('connect starts device flow only after saving a valid client ID',async()=>{
+ const calls:string[]=[];
+ const io={...setup().io,clientId:'',readClient:async()=>null,writeClient:async(id:string)=>{calls.push('save '+id);},begin:async(id:string)=>{calls.push('begin '+id);return code;}};
+ const a=new AccountSession(()=>{},io);await a.restore();
+ await a.signInWithClient('123');expect(calls).toEqual([]);
+ await a.signInWithClient(clientId);expect(calls).toEqual(['save '+clientId,'begin '+clientId]);
+ await a.logout();calls.length=0;
+ io.writeClient=async()=>{throw Error('storage')};
+ await a.signInWithClient('Iv1.differentApp');expect(calls).toEqual([]);
+});

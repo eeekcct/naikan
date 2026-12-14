@@ -52,6 +52,15 @@ export class AccountSession{
   }catch{if(g===this.generation)this.publish({working:false,signingOut:false,error:'Could not change GitHub App Client ID. Retry saving before signing in.'});}
   finally{this.erasing=false;}
  }
+ async signInWithClient(value:string){
+ if(this.current||this.view.working||this.erasing||!this.configurationReady)return;
+ let id:string;
+ try{id=normalizeClientId(value);}catch{this.publish({error:'Invalid GitHub App Client ID'});return;}
+ const generation=this.generation;
+ const changed=this.clientId!==id||this.configurationBlocked;
+ if(changed)await this.configure(id);
+ if(this.generation===generation+Number(changed)&&this.enabled&&this.clientId===id)await this.login();
+ }
  async login(){if(!this.enabled||this.erasing||this.view.working||this.current)return;const {g,c}=this.begin();try{const code:DeviceCode=await this.io.begin(this.clientId,c.signal);this.check(g);this.publish({userCode:code.userCode});const credentials=await this.io.finish(this.clientId,code,c.signal);await this.store(credentials,g);await this.list(g,c.signal);}catch{this.failure(g,'GitHub authorization did not complete. Retry or sign out.');}}
  async reload(){if(!this.enabled||this.erasing||!this.current||this.view.working)return;const {g,c}=this.begin();try{await this.list(g,c.signal);}catch{this.failure(g,'Could not verify GitHub access. Sign out and authorize again if needed.');}}
  async authorize(identity:string,signal:AbortSignal){if(!this.enabled||this.erasing||this.view.working||!this.view.repositories.some(r=>r.identity===identity))throw Error('Choose an authorized repository first');

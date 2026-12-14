@@ -9,9 +9,9 @@ export type Source={key:string;identity?:string;reuseIndex?:boolean;sessionOnly?
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
-export type Brain={roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
+export type Brain={unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
 export type View=Dict&{kind:string};
-export type EntryPoint={id:string;label:string;target:string;view?:string;projection?:string};
+export type EntryPoint={unavailable?:"target"|"view"|"projection";id:string;label:string;target:string;view?:string;projection?:string};
 export function dict(v:unknown):Dict{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Expected object');return v as Dict;}
 export function str(v:unknown):string{if(typeof v!=='string'||!v.length)throw Error('Expected text');return v;}
 export function arr(v:unknown):unknown[]{if(!Array.isArray(v))throw Error('Expected array');return v;}
@@ -59,10 +59,19 @@ export async function openBrain(source:Source):Promise<Brain|null>{
   if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');base.redirects.set(id,raw.target);continue;}
   base.objects.set(id,parseObject(id,raw,features));
  }
- for(const to of base.redirects.values())if(!base.objects.has(to))throw Error('Redirect chain or missing target');
+ for(const [from,to] of base.redirects)if(!base.objects.has(to)){
+   base.redirects.delete(from);
+   base.unavailableRedirects=(base.unavailableRedirects??0)+1;
+ }
  const b:Brain={...base,taxonomy:new Taxonomy(base,features.includes(TAXONOMY_FEATURE))};
- b.home=[...new Set((m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home)).map(id=>{const o=canonical(b,id);if(!o||!['page','collection'].includes(o.type))throw Error('Invalid home reference');return o.id;}))];
- if(m.entry_points!==undefined){const seen=new Set<string>();b.entryPoints=list(m.entry_points).map(e=>{if(!isId(e.id)||seen.has(e.id)||!isId(e.target)||typeof e.label!=='string'||!e.label.trim()||(e.view!==undefined&&!isId(e.view))||(e.projection!==undefined&&!isId(e.projection))||(e.view!==undefined&&e.projection!==undefined))throw Error('Invalid entry point');seen.add(e.id);const o=canonical(b,e.target);if(!o)throw Error('Missing entry target');if(e.view!==undefined&&(o.type!=='collection'||!views(o).some(v=>v.id===e.view)))throw Error('Missing entry view');if(e.projection!==undefined&&(o.type!=='collection'||!list(o.data.projections).some(v=>v.id===e.projection)))throw Error('Missing entry projection');return {id:e.id,label:e.label,target:e.target,...(typeof e.view==='string'?{view:e.view}:{}),...(typeof e.projection==='string'?{projection:e.projection}:{})};});}
+ const home=m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home);
+ b.home=[...new Set(home.flatMap(id=>{
+   const o=canonical(b,id);
+   if(o&&['page','collection'].includes(o.type))return [o.id];
+   b.unavailableHome=(b.unavailableHome??0)+1;return [];
+ }))];
+ if(m.entry_points!==undefined){const seen=new Set<string>();b.entryPoints=list(m.entry_points).map(e=>{if(!isId(e.id)||seen.has(e.id)||!isId(e.target)||typeof e.label!=='string'||!e.label.trim()||(e.view!==undefined&&!isId(e.view))||(e.projection!==undefined&&!isId(e.projection))||(e.view!==undefined&&e.projection!==undefined))throw Error('Invalid entry point');seen.add(e.id);const o=canonical(b,e.target);const unavailable=!o?'target':e.view!==undefined&&(o.type!=='collection'||!list(o.data.views??[]).some(v=>v.id===e.view))?'view':e.projection!==undefined&&(o.type!=='collection'||!list(o.data.projections??[]).some(v=>v.id===e.projection))?'projection':undefined;
+ return {unavailable,id:e.id,label:e.label,target:e.target,...(typeof e.view==='string'?{view:e.view}:{}),...(typeof e.projection==='string'?{projection:e.projection}:{})};});}
  return b;
 }
 const objectFields=new Set(['id','type','title','revision','status','created_at','updated_at','language','summary','tags','aliases','scope','temporal','content','relations','provenance','data','retention','history','profiles','lifecycle','derivation','extensions','classifications']);
@@ -97,10 +106,17 @@ export function fullObject(b:Brain,o:Obj):Promise<Obj>{
 }
 export function search(b:Brain,q:string){if(b.invalid)throw Error('Snapshot index invalid');const words=q.normalize('NFKC').toLowerCase().trim().split(/\s+/).filter(Boolean);return active(b).filter(o=>{const hay=[o.title,o.id,o.type,o.summary??'',...o.tags,...o.aliases].join(' ').normalize('NFKC').toLowerCase();return words.every(w=>hay.includes(w));});}
 export function cmp(a:string,b:string){const x=Array.from(a,s=>s.codePointAt(0)!),y=Array.from(b,s=>s.codePointAt(0)!);for(let i=0;i<Math.min(x.length,y.length);i++)if(x[i]!==y[i])return x[i]-y[i];return x.length-y.length;}
-export function collection(b:Brain,o:Obj,overrideSort?:unknown){if(b.invalid)throw Error('Snapshot index invalid');const q=dict(o.data.query??{});if(Object.keys(q).some(k=>!['ids','status','type','tags_all','tags_any','tags_none','sort','categories_all','categories_any','categories_none','include_descendants'].includes(k)))throw Error('Unsupported collection predicate');const eligible=b.taxonomy.select(q),wanted=q.ids===undefined?null:new Set(ids(q.ids).map(id=>{const a=canonical(b,id);if(!a)throw Error('Missing collection reference');return a.id;}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
+export function collection(b:Brain,o:Obj,overrideSort?:unknown){
+ const result=collectionResult(b,o,overrideSort);
+ if(result.missing||result.partialCategories)throw Error('Incomplete collection');
+ return result.items;
+}
+export function collectionResult(b:Brain,o:Obj,overrideSort?:unknown){
+ let missing=0;
+if(b.invalid)throw Error('Snapshot index invalid');const q=dict(o.data.query??{});if(Object.keys(q).some(k=>!['ids','status','type','tags_all','tags_any','tags_none','sort','categories_all','categories_any','categories_none','include_descendants'].includes(k)))throw Error('Unsupported collection predicate');const eligible=b.taxonomy.select(q),wanted=q.ids===undefined?null:new Set(ids(q.ids).flatMap(id=>{const a=canonical(b,id);if(!a){missing++;return [];}return [a.id];}));const statuses=q.status===undefined?['active']:strings(q.status),types=q.type===undefined?null:strings(q.type),tags=strings(q.tags_all);
  const result=[...b.objects.values()].filter(a=>a.id!==o.id&&(!eligible||eligible.has(a.id))&&statuses.includes(a.status)&&(!wanted||wanted.has(a.id))&&(!types||types.includes(a.type))&&tags.every(t=>a.tags.includes(t))&&(q.tags_any===undefined||strings(q.tags_any).some(t=>a.tags.includes(t)))&&!strings(q.tags_none).some(t=>a.tags.includes(t)));
  if(overrideSort!==undefined||q.sort!==undefined){const s=dict(overrideSort??q.sort),field=str(s.field),dir=s.direction==='desc'?-1:1;const value=(a:Obj)=>field==='title'?a.title:['created_at','updated_at'].includes(field)?a.raw[field]:dict(a.raw.temporal??{})[field];
- result.sort((a,c)=>{const x=value(a),y=value(c);if(typeof x!=='string'||typeof y!=='string')return typeof x==='string'?-1:typeof y==='string'?1:cmp(a.id,c.id);const v=field==='title'?cmp(x,y):compareInstants(x,y);return (Number.isFinite(v)?v*dir:0)||cmp(a.id,c.id);});}else result.sort((a,c)=>cmp(a.id,c.id));return result;}
+ result.sort((a,c)=>{const x=value(a),y=value(c);if(typeof x!=='string'||typeof y!=='string')return typeof x==='string'?-1:typeof y==='string'?1:cmp(a.id,c.id);const v=field==='title'?cmp(x,y):compareInstants(x,y);return (Number.isFinite(v)?v*dir:0)||cmp(a.id,c.id);});}else result.sort((a,c)=>cmp(a.id,c.id));return {items:result,missing,partialCategories:!!eligible&&b.taxonomy.incomplete};}
 export const views=(o:Obj):View[]=>list(o.data.views).map(v=>({...v,kind:str(v.kind)}));
 export async function content(b:Brain,o:Obj,c:Content){if(c.role==="chapter"||!o.content.includes(c)||!safePath(c.path))throw Error('Invalid content path');const canonical=await fullObject(b,o);if(b.invalid)throw Error('Snapshot index invalid');if(!canonical.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Unverified content declaration');const text=await b.source.read(objectPath(b,o.id,c.path));if(b.invalid)throw Error('Snapshot index invalid');return text;}
 export function current(b:Brain,o:Obj){const done=new Set<string>(),path=new Set<string>(),todo:{o:Obj;exit:boolean}[]=[{o,exit:false}];while(todo.length){const next=todo.pop()!,a=next.o;if(next.exit){path.delete(a.id);done.add(a.id);continue;}if(done.has(a.id))continue;if(path.has(a.id))return false;path.add(a.id);todo.push({o:a,exit:true});if(a.raw.derivation!==undefined)for(const s of list(dict(a.raw.derivation).sources)){if(!isId(s.object))return false;const n=b.objects.get(s.object);if(!n||n.revision!==s.revision)return false;todo.push({o:n,exit:false});}}return true;}

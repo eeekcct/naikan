@@ -36,6 +36,16 @@ export function showcaseSource(engineering=false):Source {
   const ch=id+'-chapter';add(ch,'record','Opening notes','The opening chapter.',undefined,'# Opening notes\n\n'+summary+'\n\nEvery collection begins with a small observation. Over time, these observations form a map of the things worth remembering.',1);
   add(id,'work',title,summary,{shelf,editions:[{id:'first',title:'First edition',chapters:[{id:'one',title:'Opening notes',object:ch}]}]},undefined,2);
  }
+ const quiet=JSON.parse(files['objects/quiet-sea/object.json']);
+ quiet.data.editions[0].chapters[0].title='港町の朝';
+ files['objects/quiet-sea/object.json']=JSON.stringify(quiet);
+ files['objects/quiet-sea-chapter/body.md']=[
+  '# 港町の朝',
+  '港町に朝が来た。まだ誰も歩いていない坂道を下ると、遠くに小さな船が見えた。',
+  '「今日は、よく晴れそうだね」',
+  '店先で花に水をやっていた人が、海の向こうに目を細めた。潮の香りを運んでくる風が、少しずつ暖かくなってきた。',
+  '防波堤の先に座り、古い手帳を開く。夏の終わりに書いた短い言葉の下に、今日の日付をそっと書き足した。'
+ ].join('\n\n');
  const concepts=[
  ['storage','Storage architecture','Volumes, persistence and the boundary between data and compute.','Infrastructure'],
  ['database','Database internals','Pages, indexes and transaction isolation.','Database'],
@@ -61,6 +71,27 @@ export function showcaseSource(engineering=false):Source {
  const dataset=JSON.parse(files['objects/measurements/object.json']);dataset.title='Sample activity log';dataset.data.columns[1].name='distance';files['objects/measurements/object.json']=JSON.stringify(dataset);
  const activity=JSON.parse(files['objects/activity/object.json']);activity.title='Activity records';activity.data.views.find((v:{id:string})=>v.id==='chart').y='distance';for(const p of activity.data.projections){if(p.field)p.field='distance';if(p.aggregate)p.aggregate.field='distance';}files['objects/activity/object.json']=JSON.stringify(activity);
  files['objects/measurements/data.csv']='time,distance\n'+[24,42,38,57,66,82].map((v,i)=>'2026-'+String(i+1).padStart(2,'0')+'-01T00:00:00Z,'+v+'\n').join('');
+ // Fictional coordinates only. Keep this separate from the monthly totals.
+ add('track','dataset','Route samples','Fictional route points.',{
+  path:'data.csv',columns:[{name:'time',type:'datetime'},
+   {name:'latitude',type:'number'},{name:'longitude',type:'number'},
+   {name:'distance',type:'number',unit:'km'},{name:'elevation',type:'number',unit:'m'},
+   {name:'pulse',type:'number',unit:'bpm'}]
+ });
+ const track=JSON.parse(files['objects/track/object.json']);
+ track.content=[{role:'primary',path:'data.csv',media_type:'text/csv'}];
+ files['objects/track/object.json']=JSON.stringify(track);
+ files['objects/track/data.csv']='time,latitude,longitude,distance,elevation,pulse\n'+
+  Array.from({length:31},(_,i)=>{
+   const angle=i*Math.PI/15;
+   const lat=40.76+0.007*Math.cos(angle)+0.002*Math.sin(3*angle);
+   const lon=-73.97+0.012*Math.sin(angle);
+   return [new Date(Date.UTC(2026,5,12,8,i)).toISOString(),lat,lon,i/5,Math.round(40+5*Math.cos(2*angle)),i===9?'':135+Math.round(i/2)].join(',');
+  }).join('\n')+'\n';
+ add('training','collection','Morning run','Route and measurements.',{
+  query:{ids:['track']},views:[{id:'track',kind:'route',dataset:'track',latitude:'latitude',longitude:'longitude',order_by:'time'}]
+ });
+ manifest.entry_points.push({id:'running',label:'Morning run',target:'training',view:'track'});
  if(engineering){manifest.id='engineering-showcase';manifest.title='Engineering library';manifest.entry_points=[{id:'architecture',label:'Architecture',target:'learning',view:'list'},{id:'metrics',label:'Metrics',target:'activity',projection:'total-distance'},{id:'notes',label:'Notes',target:'guide'}];manifest.home=['learning','activity'];}
  else manifest.title='Sample library';
  files['brain.json']=JSON.stringify(manifest);return fixtureSource(indexedFiles(files),engineering?'engineering-showcase':'showcase',engineering?'engineering-showcase':'showcase');

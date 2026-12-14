@@ -19,7 +19,7 @@ type Sample='sample'|'engineering';
 type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository};
 type State={
  privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
- configureAccount(value:string):void;login():void;reloadAccount():void;cancelAccount():void;logout():void;
+ configureAccount(value:string):void;login(id?:string):void;opening?:ConnectionStage;refreshing:boolean;reloadAccount():void;cancelAccount():void;logout():void;
  openRepository(identity:string):void;library?:Library;busy:boolean;error?:string;connectionIssue?:ConnectionIssue;
  ready:boolean;storageWarning?:string;resetSources():void;demo():void;engineering():void;cancel():void;
 };
@@ -28,6 +28,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState<boolean>(!accountAvailable),[error,setError]=useState<string>(),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState<boolean>(accountAvailable);
  const [privacy,setPrivacy]=useState<PrivacyLease>();
  const privacyRef=useRef<PrivacyLease|undefined>(undefined);
+ const [opening,setOpening]=useState<ConnectionStage>(),[refreshing,setRefreshing]=useState(false);
  const [connectionIssue,setConnectionIssue]=useState<ConnectionIssue>();
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
  useEffect(()=>{if(!accountAvailable)return;const a=new AccountSession(setAccount);accountRef.current=a;void a.restore();return()=>{a.dispose();accountRef.current=null;};},[]);
@@ -63,6 +64,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
  async function openRepository(identity:string){
   if(!readyRef.current||!accountRef.current||!account.signedIn||account.working||busy||!account.repositories.some(r=>r.identity===identity))return;
   ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setConnectionIssue(undefined);setBusy(true);
+  setRefreshing(library?.repository?.identity===identity);setOpening('authorization');
   let stage:ConnectionStage='authorization';
   const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
   try{
@@ -73,9 +75,9 @@ export function LibraryProvider({children}:{children:ReactNode}){
     await lease.id;
     if(c.signal.aborted)return;
    }
-   stage='repository';
+   stage='repository';setOpening(stage);
    const source=await repositorySource(repo,token,c.signal,expiresAt,failure=>{if(!c.signal.aborted)gate.close(failure);});
-   if(c.signal.aborted)return;gate.check();stage='brain';
+   if(c.signal.aborted)return;gate.check();stage='brain';setOpening(stage);
    const brain=await openBrain(source);if(c.signal.aborted)return;gate.check();
    if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');setConnectionIssue({stage:'brain',reason:'Indexed metadata does not match canonical object'});c.abort();setBusy(false);}};
    gate.publish();
@@ -134,7 +136,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
  }
  return <Context.Provider value={{
   privacy,account,accountAvailable,accountEnabled:!!account.clientId&&!account.configurationBlocked,configureAccount,
-  login:()=>{void accountRef.current?.login();},
+  opening,refreshing,login:id=>{if(!busy&&!account.signedIn){if(id===undefined)void accountRef.current?.login();else void accountRef.current?.signInWithClient(id);}},
   reloadAccount:()=>{closeLibrary();void accountRef.current?.reload();},
   cancelAccount:()=>accountRef.current?.cancel(),
   logout:()=>{closeLibrary();void accountRef.current?.logout();},
