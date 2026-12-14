@@ -143,9 +143,34 @@ try {
   await clickTab('more'); await click('Edit home'); await text('Knowledge statistics'); await click('Hide section'); await click('Save home'); await text('Navigation');
   await wait("Object.keys(localStorage).some(k=>k.startsWith('naikan.home.')&&localStorage.getItem(k)==='[\"recent\",\"collections\"]')",'saved home sections');
   await nav('/'); await text('Recent updates'); await clickTab('more'); await click('Edit home'); await text('Show section: Knowledge statistics'); await click('Restore home defaults'); await click('Save home'); await text('Navigation'); await clickTab('home'); await text('Recent updates');
+  await clickTab('entry:knowledge');
+  await click('tree'); await text('Tree roots'); await click('Collapse Storage architecture');
+  await wait("!document.body.innerText.includes('Query planning')",'collapsed subtree');
+  await type('planning'); await text('Storage architecture'); await text('Database internals'); await text('Query planning');
+  await screenshot('31-tree'); await click('Clear search'); await click('Expand Storage architecture');
+  await click('timeline'); await text('Oldest first'); await click('Oldest first ↑'); await text('Newest first'); await screenshot('32-timeline');
+  await clickTab('more'); await click('Route data'); await text('Route samples');
+  await click('Visible columns'); await click('latitude'); await click('Done'); await text('5/6 columns');
+  await screenshot('33-grid'); await click('Row 10'); await text('pulse (bpm)'); await text('latitude'); await screenshot('34-record'); await click('Close');
+  await clickTab('more'); await click('Gallery'); await text('pine.png'); await screenshot('35-gallery');
+  await click('Preview image: pine.png · Field palette'); await text('1 × 1'); await click('1.5×');
+  await click('Next file'); await text('2 / 2'); await text('1 × 1'); await screenshot('36-image'); await click('Close');
+  await clickTab('more'); await click('Browse files'); await text('Repository files'); await click('objects');
+  await click('guide'); await text('body.md'); await screenshot('37-files'); await click('body.md'); await text('Next steps');
+  await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/explore"','back to files');
+  await click('Files'); await type('guide/body'); await click('Include subfolders'); await text('body.md');
+  await screenshot('38-file-search');
+  await nav('/'); await text('Sample library'); await clickTab('more'); await click('日本語'); await text('言語');
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
+  await clickTab('entry:knowledge'); await click('階層'); await text('すべて折りたたむ');
+  await screenshot('39-tree-ja'); await click('タイムライン'); await text('古い順'); await screenshot('40-timeline-ja');
+  await clickTab('more'); await click('Route data'); await text('Route samples'); await click('表示する列'); await click('完了');
+  await screenshot('41-grid-ja'); // Tap the visible row number, even when the wide grid's midpoint is off screen.
+  await press(`document.querySelector('[aria-label="1行目"]')?.firstElementChild`,'1行目'); await text('pulse (bpm)'); await click('閉じる');
+  await clickTab('more'); await click('ファイルを閲覧'); await text('objects'); await screenshot('42-files-ja');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
-  console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric; no external requests or console errors.');
+  console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric, file navigation, tree, timeline, grid, gallery; no external requests or console errors.');
 } finally { socket.close(); }
 } finally {
   if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {

@@ -45,6 +45,13 @@ Review hardening: indexed reads require exact bytes; full metadata cache is limi
 
 The UI uses a restrained system-aware palette, compact icon-and-text rows, responsive typographic book-cover fallbacks, readable chapter controls and signed column charts with an explicit zero axis. The richer synthetic showcase is separate from the small test fixture; browser smoke tests capture light/dark and landscape previews. Actual book-cover media and native acceptance remain future release gates.
 
+### File and collection viewers
+
+- Browse files in pages of 50, move up via breadcrumbs, or include descendants in a name search. Searching uses the available path list without reading file bodies.
+- Data tables retain their 100-row read windows. Hide columns to fit the display and tap a row for all values. Column choices last while the table is open.
+- Timeline groups use UTC and provide a separate undated list. Tree search shows matching items with their parents and preserves collapsed branches when search is cleared.
+- Filter gallery entries by filename or object title. Select a single preview and step between files. Images and supported PDF pages share fit, 1.5× and 2× controls. Existing session restrictions, byte checks and native preview flags still apply.
+
 ## Taxonomy support
 Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Missing assignments and parent links are flagged. Missing category filters disable their collection. Invalid profile types, hierarchy cycles, unknown required features and incomplete indexes still fail closed. The app is read-only; it does not distill or reclassify knowledge.
 

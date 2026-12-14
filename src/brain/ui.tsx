@@ -1,3 +1,4 @@
+import {ScrollContext,type ScrollListener,type ScrollBus} from './viewer-controls';
 import {ActivityView} from './activity-view';
 import * as Clipboard from 'expo-clipboard';
 import {ReadingOptions,Prose,useReadingStyle} from './reading-style';
@@ -6,22 +7,22 @@ import {Browse} from './browse';
 import {SheetHost,Sheet,Skeleton,Icon,Input,Pill,useLabel,row,wrap} from './controls';
 import {useLibrary} from './session';
 import {chapterTexts,readChapter,workLabels} from './chapters';
-import {PdfPreview,pdfPreviewEnabled} from './pdf-view';
+import {PngImage,MediaPanel,MediaList} from './media-views';
 import {GeographicView} from './geographic-view';
-import {hierarchy} from './hierarchy';
+import {Timeline,Tree} from './collection-views';
 import {privatePosition,savePrivatePosition,clearPrivatePosition} from './private-reading-session';
-import {timelineRows,formatTimelineDate} from './timeline';
+import {DataGrid} from './data-grid';
 import {paragraphImages} from './markdown-media';
-import {galleryEntries,type GalleryEntry} from './gallery';
+import {galleryEntries} from './gallery';
 import {Image} from 'expo-image';
 import {loadImage,imageMediaType,canPreviewImage} from './media';
 import {useLanguage,LocalText} from './language';
-import { Component,createContext,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
+import { Component,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
 import {useOpenObject} from './tab-history-context';
 import { documentModel,type Inline,type Block } from '../core/reader-content';
-import { canonical,content,current,dict,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
-import { dataTable,datasetView,metric,type Column } from './dataset';
+import { canonical,content,current,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
+import { dataTable,datasetView,metric } from './dataset';
 import {expandView,projectionItems,projectionView} from './projections';
 import {readingKey,decodePosition,chapterPosition,resolvePosition,paragraphChoices,findParagraph,type Position} from './reading-position';
 import {visibleParagraph,type ParagraphLayout} from './reading-scroll';
@@ -32,9 +33,6 @@ import {ColumnChart,MetricValue} from './chart';
 export {useColors} from './design';
 export function Copy({children,muted=false,size=16}:{children:ReactNode;muted?:boolean;size?:number}){const c=useColors();return <Text selectable style={{color:muted?c.muted:c.fg,fontSize:size,lineHeight:size*1.45}}>{children}</Text>;}
 export function Heading({children}:{children:ReactNode}){const c=useColors();return <Text accessibilityRole="header" style={{color:c.fg,fontSize:30,fontWeight:'600',letterSpacing:-.8,marginBottom:2}}>{children}</Text>;}
-type ScrollListener=(top:number,height:number)=>void;
-type ScrollBus={jump(node:ComponentRef<typeof View>|null,offset:number):void;subscribe(fn:ScrollListener):()=>void};
-const ScrollContext=createContext<ScrollBus|null>(null);
 export function Screen({children}:{children:ReactNode}){
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
  const c=useColors(),viewport=useRef<ComponentRef<typeof View>>(null),listeners=useRef(new Set<ScrollListener>()),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),last=useRef(0),generation=useRef(0);
@@ -59,34 +57,6 @@ export function Objects({items,compact=false,record}:{record?:()=>void;items:Obj
 export class ViewBoundary extends Component<{children:ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true};}render(){return this.state.failed?<Copy muted><LocalText message="Invalid or unsupported content. Return to the list."/></Copy>:this.props.children;}}
 function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=useState<{key:string;value?:T;error?:string}>({key:''});useEffect(()=>{let live=true;load().then(value=>{if(live)setResult({key,value});},e=>{if(live)setResult({key,error:e instanceof Error?e.message:'Unavailable'});});return()=>{live=false;};/* key identifies immutable snapshot and request */ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key]);return result.key===key?result:{key};}
-function PngImage({b,o,c}:{b:Brain;o:Obj;c:Content}){
- const {t}=useLanguage();const [failed,setFailed]=useState(false);
- const [result,setValue]=useState<{source:Brain;object:Obj;file:Content;value:Awaited<ReturnType<typeof loadImage>>}>();
- const value=result?.source===b&&result.object===o&&result.file===c?result.value:undefined;
- useEffect(()=>{let live=true;const signal=b.source.mediaSession;const close=()=>{live=false;setValue(undefined);setFailed(true);};signal?.addEventListener('abort',close,{once:true});
- if(canPreviewImage(b))void loadImage(b,o,c).then(v=>{if(live&&canPreviewImage(b))setValue({source:b,object:o,file:c,value:v});},()=>{if(live)setFailed(true);});else close();
- return()=>{live=false;signal?.removeEventListener('abort',close);};
- },[b,o,c]);
- if(!canPreviewImage(b)||failed)return <Copy muted>{t("Image preview unavailable.")}</Copy>;
- if(!value)return <Copy muted>{t("Loading…")}</Copy>;
- return <><Image source={{uri:value.uri}} cachePolicy="none" autoplay={false} contentFit="contain" accessibilityLabel={c.path} style={{width:'100%',height:Math.max(80,Math.min(400,320*value.height/value.width))}} onError={()=>setFailed(true)}/><Copy muted size={12}>{value.width} × {value.height}</Copy></>;
-}
-function PdfPanel({b,o}:{b:Brain;o:Obj}){
- const {t}=useLanguage(),[selected,setSelected]=useState<string|null>(null);
- const files=o.content.filter(c=>c.media_type==='application/pdf'&&['primary','attachment'].includes(c.role));
- if(!files.length||b.invalid||!current(b,o))return null;
- if(b.source.sessionOnly||!pdfPreviewEnabled||!b.source.readBytes)return <Card><Copy muted>{t('PDF preview unavailable.')}</Copy></Card>;
- const active=files.find(c=>c.path===selected);
- return <Card><SectionTitle>{t('PDF previews')}</SectionTitle><Copy muted size={12}>{t('Experimental PDF preview · trusted test documents only.')}</Copy>{files.slice(0,20).map(c=><Action key={c.path} label={t(selected===c.path?'Close PDF: ':'Open PDF: ')+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{active?<PdfPreview key={active.path} b={b} o={o} c={active}/>:null}</Card>;
-}
-function MediaPanel({b,o}:{b:Brain;o:Obj}){
- const {t}=useLanguage();const [selected,setSelected]=useState<string|null>(null),[limit,setLimit]=useState(20);
- const images=o.content.filter(c=>imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role));
- if(!images.length||b.invalid||!current(b,o))return null;
- if(!canPreviewImage(b))return <Card><SectionTitle>{t("Image previews")}</SectionTitle><Copy muted>{t("Image preview unavailable for this source.")}</Copy></Card>;
- const active=images.find(c=>c.path===selected);
- return <Card><SectionTitle>{t("Image previews")}</SectionTitle>{images.slice(0,limit).map(c=><Action key={c.path} label={(selected===c.path?t("Hide image: "):t("Preview image: "))+c.path} onPress={()=>setSelected(v=>v===c.path?null:c.path)}/>)}{images.length>limit?<Action label={t("Show more · ")+limit+' / '+images.length} onPress={()=>setLimit(v=>v+20)}/>:null}{active?<PngImage key={active.path} b={b} o={o} c={active}/>:null}</Card>;
-}
 function Inlines({items}:{items:Inline[]}){const {t}=useLanguage();return <>{items.map((a,i)=>a.kind==='text'||a.kind==='code'?<Text key={i}>{a.text}</Text>:a.kind==='break'?<Text key={i}>{'\n'}</Text>:a.kind==='image'?<Text key={i}>{a.alt?'['+t('Image: ')+a.alt+']':'['+t('Image')+']'}</Text>:<Text key={i} style={a.kind==='strong'?{fontWeight:'bold'}:a.kind==='emphasis'?{fontStyle:'italic'}:undefined}><Inlines items={'children' in a?a.children:[]}/></Text>)}</>;}
 type MediaContext={b:Brain;o:Obj;c:Content};
 type InlineMedia=MediaContext&{selected:string|null;select:(key:string)=>void};
@@ -184,19 +154,16 @@ function Blocks({blocks,scale=1,media,tracking,outline,prose}:{blocks:Block[];sc
 export function Document({text,markdown=true,scale=1,title,source}:{text:string;markdown?:boolean;scale?:number;title?:string;source?:MediaContext}){const {t}=useLanguage();const m=useMemo(()=>documentModel(utf8(text),markdown?'markdown':'text'),[text,markdown]);if(m.status!=='ready')return <Copy muted>{t("Document unavailable: ")}{m.status}</Copy>;const first=m.document.blocks[0];const blocks=title&&first?.kind==='heading'&&first.heading.level===1&&first.heading.text.normalize('NFC').trim()===title.normalize('NFC').trim()?m.document.blocks.slice(1):m.document.blocks;return <Article blocks={blocks} scale={scale} source={source}/>;}
 function Body({b,o,c,scale=1,title}:{b:Brain;o:Obj;c:Content;scale?:number;title?:string}){const {t}=useLanguage();const r=useLoad(b.source.key+':'+o.id+':'+o.revision+':'+c.path,()=>content(b,o,c));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(r.value===undefined)return <Skeleton/>;return <Document text={r.value} markdown={c.media_type==='text/markdown'} scale={scale} title={title} source={{b,o,c}}/>;}
 function BodyList({b,o,scale=1,title}:{b:Brain;o:Obj;scale?:number;title?:string}){const {t}=useLanguage();return <>{o.content.map((c,i)=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)?<Body key={c.path} b={b} o={o} c={c} scale={scale} title={i===0?title:undefined}/>:<Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported (metadata only)")}</Copy>)}</>;}
-function Table({columns,rows,offset=0,total=rows.length}:{columns:Column[];rows:string[][];offset?:number;total?:number}){const {t}=useLanguage();const c=useColors();return <><ScrollView horizontal><View>{[columns.map(x=>x.name+(x.unit?' ('+x.unit+')':'')),...rows.slice(0,100)].map((r,i)=><View key={i} style={{flexDirection:'row',backgroundColor:i===0?c.bg:c.surface}}>{r.map((v,j)=><View key={j} style={{width:140,padding:8,borderBottomWidth:1,borderRightWidth:1,borderColor:c.line}}><Copy size={13}>{v||'—'}</Copy></View>)}</View>)}</View></ScrollView><Copy muted size={12}>{offset?String(offset+1)+'–':''}{offset+Math.min(rows.length,100)} / {total}{t(" rows · empty cells are null")}</Copy></>;}
 function TablePages({b,o,v}:{b:Brain;o:Obj;v?:ViewSpec}){
- const {t}=useLanguage(), [offset,setOffset]=useState(0);
+ const {t}=useLanguage(),l=useLabel(),[offset,setOffset]=useState(0),[attempt,retry]=useState(0),[hidden,hide]=useState(new Set<number>());
  const window={offset,limit:100};
- const r=useLoad([b.source.key,o.id,v?.id,v?.dataset,offset].join(':'),()=>v?datasetView(b,o,v,window):dataTable(b,o,window));
- const data=r.value;
- return <>{r.error?<Copy muted>{t(r.error)}</Copy>:data?<Table {...data}/>:<Copy muted>{t('Loading data…')}</Copy>}
- <View style={{flexDirection:'row',gap:12,flexWrap:'wrap'}}>
- {offset>0?<Action label={t('Previous rows')} onPress={()=>setOffset(Math.max(0,offset-100))}/>:null}
- {data?.nextOffset!=null?<Action label={t('Next rows')} onPress={()=>setOffset(data.nextOffset!)}/>:null}
- </View></>;
+ const r=useLoad([b.source.key,o.id,v?.id,v?.dataset,offset,attempt].join(':'),()=>v?datasetView(b,o,v,window):dataTable(b,o,window));
+ if(r.error)return <><Copy muted>{t(r.error)}</Copy><View style={wrap}>
+ {offset>0?<Pill title={t('Previous rows')} press={()=>setOffset(offset-100)}/>:null}
+ <Pill title={l('Retry','再試行')} press={()=>retry(attempt+1)}/></View></>;
+ return r.value?<DataGrid {...r.value} move={setOffset} visibility={{hidden,hide}}/>:<Skeleton/>;
 }
-function DataView({b,o,v,index}:{b:Brain;o:Obj;v:ViewSpec;index:number}){const {t}=useLanguage();const r=useLoad(b.source.key+':'+o.id+':'+index+':'+String(v.projection??v.id??v.kind),()=>datasetView(b,o,v));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(!r.value)return <Copy muted>{t("Loading data…")}</Copy>;if(r.value.nextOffset!==null)return <Copy muted>{t('This view requires complete collection data.')}</Copy>;const {columns,rows}=r.value;if(v.kind==='map'||v.kind==='route')return <GeographicView rows={rows} columns={columns} spec={v}/>;if(v.kind==='comparison')return <Table columns={columns} rows={rows}/>;if(v.kind==='metric'){const m=metric(rows,columns,str(v.field),str(v.operation));return <MetricValue value={m.value} unit={m.unit} label={t(String(v.operation))+' · '+String(v.field)} note={m.count+' / '+m.rows+t(' non-null rows')}/>;}if(v.kind==='rollup-chart'){
+function DataView({b,o,v,index}:{b:Brain;o:Obj;v:ViewSpec;index:number}){const {t}=useLanguage();const r=useLoad(b.source.key+':'+o.id+':'+index+':'+String(v.projection??v.id??v.kind),()=>datasetView(b,o,v));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(!r.value)return <Copy muted>{t("Loading data…")}</Copy>;if(r.value.nextOffset!==null)return <Copy muted>{t('This view requires complete collection data.')}</Copy>;const {columns,rows}=r.value;if(v.kind==='map'||v.kind==='route')return <GeographicView rows={rows} columns={columns} spec={v}/>;if(v.kind==='comparison')return <DataGrid columns={columns} rows={rows}/>;if(v.kind==='metric'){const m=metric(rows,columns,str(v.field),str(v.operation));return <MetricValue value={m.value} unit={m.unit} label={t(String(v.operation))+' · '+String(v.field)} note={m.count+' / '+m.rows+t(' non-null rows')}/>;}if(v.kind==='rollup-chart'){
   const geo=o.data.views?views(o).find(x=>x.dataset===v.dataset&&(x.kind==='map'||x.kind==='route')):undefined;
   return <ActivityView rows={rows} columns={columns} v={v} geo={geo}/>;
  }const x=columns.findIndex(c=>c.name===v.x),y=columns.findIndex(c=>c.name===v.y);if(x<0||y<0||!['integer','number'].includes(columns[y].type))return <Copy muted>{t("Unsupported chart columns")}</Copy>;const items=rows.map(row=>({label:row[x]||'—',value:row[y]!==''&&Number.isFinite(Number(row[y]))?Number(row[y]):null}));return <ColumnChart items={items} unit={columns[y].unit} title={columns[y].name+t(' by ')+columns[x].name}/>;}
@@ -306,9 +273,6 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
   {!minimal||!p.vertical||bookmark?<>{p.vertical?<Copy muted size={12}>{t("Chapter")} {pos+1} / {chapters.length}</Copy>:null}<View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{primary.length!==1?<Copy muted size={12}>{t("Paragraph bookmarks require one primary text file.")}</Copy>:null}{primary.length===1&&!bookmark?<Action label={autoScroll?t(key?'Disable automatic position saving':'Disable session position tracking'):t(key?'Enable automatic position saving':'Enable session position tracking')} onPress={()=>setAutoScroll(v=>!v)}/>:null}{reading.anchor&&!bookmark?<Action label={t("Start of chapter")} onPress={()=>{persist({...reading,anchor:undefined});}}/>:null}</View>{writing?<Copy muted size={12}>{t("Saving reading position…")}</Copy>:notice?<Copy muted size={12}>{t(notice)}</Copy>:null}</>:null}
   </>:<Copy muted>{t("Chapter unavailable or stale.")}</Copy>}<View style={{borderTopWidth:1,borderColor:c.line,paddingTop:14,flexDirection:'row',justifyContent:'space-between',gap:8}}>{pos>0?<Action label={t("Previous chapter")} onPress={()=>enter(str(edition.id),str(chapters[pos-1].id))}/>:<View/>}{pos<chapters.length-1?<Action label={t("Next chapter")} onPress={()=>enter(str(edition.id),str(chapters[pos+1].id))}/>:<Action label={t("Back to contents")} onPress={()=>setChapter('')}/>}</View></View>;
  return <><View style={{flexDirection:'row',alignItems:'center',gap:18}}><Cover b={b} o={o} width={112}/><View style={{flex:1,gap:8}}><Copy muted size={13}>{typeof o.data.shelf==='string'?o.data.shelf:t("Work")}</Copy><Text style={{color:c.fg,fontSize:21,fontWeight:'500'}}>{o.title}</Text><Copy muted size={13}>{editions.length} {t(editions.length===1?'edition':'editions')} · {chapters.length} {t('chapters')}</Copy>{!loaded?<Copy muted size={12}>{t("Loading saved position…")}</Copy>:chapters[0]?<Pressable accessibilityRole="button" accessibilityLabel={t("Start reading")} onPress={()=>enter(str(edition.id),str(chapters[0].id))} style={{backgroundColor:c.accent,borderRadius:8,padding:12,alignItems:'center'}}><Text style={{color:c.onAccent,fontWeight:'600'}}>{t("Start reading")}</Text></Pressable>:null}</View></View><WorkLabels o={o}/>{writing?null:resume?.kind==='ready'?<View style={{gap:6}}><Action label={t("Continue reading")} onPress={()=>enter(resume.position.edition,resume.position.chapter,resume.position)}/><Copy muted size={12}>{t(key?(resume.position.anchor?'Saved paragraph':'Saved chapter'):'Session position')} · {String(list(o.data.editions).find(e=>e.id===resume.position.edition)?.title??'')}</Copy></View>:resume?.kind==='changed'?<View style={{gap:6}}><Copy muted size={13}>{t("The saved chapter has changed. The original paragraph cannot be restored safely.")}</Copy><Action label={t("Restart saved chapter")} onPress={()=>enter(resume.position.edition,resume.position.chapter,resume.position)}/></View>:resume?.kind==='unavailable'?<Copy muted size={13}>{t("The saved edition or chapter is unavailable. Choose an edition and chapter explicitly.")}</Copy>:null}{saved||storageProblem?<Action label={t("Clear saved position")} onPress={forget}/>:null}{writing?<Copy muted size={12}>{t("Saving reading position…")}</Copy>:notice?<Copy muted size={12}>{t(notice)}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}<SectionTitle>{t("Editions")}</SectionTitle><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{editions.map(e=><Action key={str(e.id)} label={(e.id===edition.id?'✓ ':'')+str(e.title)} onPress={()=>{setSelected(str(e.id));setChapter('');}}/>)}</View><SectionTitle detail={String(chapters.length)}>{t("Contents")}</SectionTitle><Input label={l('Find a chapter','章名を検索')} value={query} change={change}/><View>{chapters.map((x,i)=>!str(x.title).toLowerCase().includes(query.toLowerCase())?null:<Pressable accessibilityRole="button" accessibilityLabel={str(x.title)} accessibilityState={{disabled:!loaded}} disabled={!loaded} key={str(x.id)} onPress={()=>enter(str(edition.id),str(x.id))} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:13,borderBottomWidth:1,borderColor:c.line}}><Text style={{color:c.muted,fontSize:13,width:24}}>{String(i+1).padStart(2,'0')}</Text><Text style={{flex:1,color:c.fg,fontSize:16}}>{saved?.edition===edition.id&&saved?.chapter===x.id?"✓  ":""}{str(x.title)}</Text><Glyph name="chevron" size={16} color={c.muted}/></Pressable>)}</View>{footer}</>;}
-function Timeline({b,v,items}:{b:Brain;v:ViewSpec;items:Obj[]}){const {t,language}=useLanguage();const subject=typeof v.history_of==='string'?canonical(b,v.history_of):undefined,h=subject?dict(subject.raw.history??{}):null;if(h&&(h.mode==='none'||h.mode==='snapshot'))return <><Copy muted>{t("Only current state is retained.")}</Copy>{subject?<ObjectLink o={subject}/>:null}</>;const timed=timelineRows(items,v);if(!timed)return <><Copy muted>{t('Timeline date field unavailable. Showing the collection instead.')}</Copy><Objects items={items}/></>;return <><Copy muted size={12}>{h?String(h.mode??'unknown'):t('Coverage unknown')} · {timed.rows.length}/{timed.total}{t(" dated objects")}</Copy>{timed.rows.map(({object,date})=><View key={object.id}><Copy muted size={12}>{formatTimelineDate(date,language)}</Copy><ObjectLink o={object}/></View>)}</>;}
-function Tree({items,b}:{items:Obj[];b:Brain}){const {t}=useLanguage(),c=useColors(),[limit,setLimit]=useState(100);const h=useMemo(()=>hierarchy(b,items),[b,items]);return <><Copy muted size={12}>{h.unique} / {h.total} {t('Tree objects')} · {h.roots} {t('Tree roots')}</Copy>{h.detached?<Copy muted size={12}>{t('Tree contains detached or cyclic components.')}</Copy>:null}{h.limited?<Copy muted size={12}>{t('Tree coverage is limited by depth or row budget.')}</Copy>:null}{h.rows.slice(0,limit).map((r,i)=><View key={r.object.id+':'+i} style={{marginLeft:Math.min(r.depth,6)*12,borderLeftWidth:r.depth?1:0,borderColor:c.line,paddingLeft:r.depth?8:0}}>{r.kind!=='node'?<Copy muted size={12}>{t(r.kind==='cycle'?'Cycle link':'Repeated link')}</Copy>:null}<ObjectLink o={r.object} compact/></View>)}{h.rows.length>limit?<Action label={t('Show more · ')+limit+' / '+h.rows.length} onPress={()=>setLimit(n=>n+100)}/>:null}{!h.rows.length?<Copy muted>{t('No matching objects.')}</Copy>:null}</>;}
-
 export function CategoryLinks({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const ids=b.taxonomy.ids(o),missing=b.taxonomy.missingAssignments.has(o.id);if(!ids.length&&!missing)return null;return <View style={{gap:4}}>{missing?<Copy muted>{t('Unavailable category')}</Copy>:null}<SectionTitle>{t("Categories")}</SectionTitle>{b.taxonomy.ordered(ids).map(c=><ObjectLink key={c.id} o={c} compact/>)}</View>;}
 export function CategoryDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage(),l=useLabel();
  const [recursive,setRecursive]=useState(true),c=useColors();const members=b.taxonomy.members(o.id,recursive),items=[...b.objects.values()].filter(a=>a.status==='active'&&members.has(a.id)).sort((a,b)=>cmp(a.title,b.title)||cmp(a.id,b.id));
@@ -326,13 +290,8 @@ function GroupedItems({b,o,v,groups,total}:{b:Brain;o:Obj;v:ViewSpec;groups:[str
  return <><Copy muted size={12}>{total}{t(" unique objects · ")}{groups.length}{t(" groups")}{v.projection!==undefined&&list(o.data.projections??[]).find(p=>p.id===v.projection)?.group_by==='category'?t(' · categories may overlap'):''}</Copy>{groups.slice(at*size,(at+1)*size).map(([key,group])=><View key={key===null?'none':'group:'+key} style={{gap:10}}><SectionTitle detail={String(group.length)}>{groupLabel(b,o,v,key,t)}</SectionTitle><Objects items={group}/></View>)}{count>1?<View style={{gap:8}}><Copy muted size={12}>{t("Groups")} {at*size+1}–{Math.min((at+1)*size,groups.length)} / {groups.length}</Copy><View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{at>0?<Action label={t("Previous groups")} onPress={()=>setPage(at-1)}/>:null}{at+1<count?<Action label={t("Next groups")} onPress={()=>setPage(at+1)}/>:null}</View></View>:null}{!groups.length?<Copy muted>{t("No matching objects.")}</Copy>:null}</>;
 }
 function Gallery({b,items}:{b:Brain;items:Obj[]}){
- const {t}=useLanguage();const [page,setPage]=useState(0),[selected,setSelected]=useState<string|null>(null);
- const {entries,limited}=useMemo(()=>galleryEntries(b,items),[b,items]);
- const pages=Math.max(1,Math.ceil(entries.length/20)),at=Math.min(page,pages-1);
- const visible=entries.slice(at*20,(at+1)*20),key=(e:GalleryEntry)=>JSON.stringify([e.object.id,e.file.path]);
- const active=visible.find(e=>key(e)===selected);
- if(!entries.length)return <><Copy muted>{t("No supported images in this view.")}</Copy><Objects items={items}/></>;
- return <><Copy muted size={12}>{t("Image previews")} · {entries.length}{limited?'+':''}</Copy>{limited?<Copy muted>{t("Gallery entry limit reached.")}</Copy>:null}{!canPreviewImage(b)?<Copy muted>{t("Image preview unavailable for this source.")}</Copy>:null}{visible.map(e=><View key={key(e)} style={{gap:6}}><ObjectLink o={e.object} compact/><Copy muted size={12}>{e.file.path}</Copy>{canPreviewImage(b)?<Action label={key(e)===selected?t("Hide image: ")+e.file.path:t("Preview image: ")+e.file.path} onPress={()=>setSelected(v=>v===key(e)?null:key(e))}/>:null}{active===e?<PngImage key={key(e)} b={b} o={e.object} c={e.file}/>:null}</View>)}{pages>1?<View style={{flexDirection:'row',gap:8,flexWrap:'wrap'}}>{at>0?<Action label={t("Previous images")} onPress={()=>{setPage(at-1);setSelected(null);}}/>:null}{at+1<pages?<Action label={t("Next images")} onPress={()=>{setPage(at+1);setSelected(null);}}/>:null}<Copy muted size={12}>{at+1} / {pages}</Copy></View>:null}</>;
+ const {t}=useLanguage(),{entries,limited}=useMemo(()=>galleryEntries(b,items),[b,items]);
+ return entries.length?<MediaList b={b} entries={entries} limited={limited} gallery/>:<><Copy muted>{t("No supported images in this view.")}</Copy><Objects items={items}/></>;
 }
 export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;projectionId?:string}){const {t}=useLanguage();const l=useLabel();
  if(!current(b,o))return <Copy muted>{t('Derived collection is stale.')}</Copy>;
@@ -352,10 +311,18 @@ export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;p
 function CollectionContent({b,o,index,v,resolved}:{b:Brain;o:Obj;index:number;v?:ViewSpec;resolved:ReturnType<typeof projectionItems>}){
  const {t}=useLanguage(),{items}=resolved;
  if(!v)return <Objects items={items}/>;if(v.kind==='table')return <TablePages key={o.id+':'+index} b={b} o={o} v={v}/>;if(['comparison','chart','metric','rollup-chart','map','route'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return <Shelf b={b} items={items} groups={resolved.groups} v={v} o={o}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='summary'||v.kind==='list')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Objects items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
-function Collection({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const vs=views(o),[i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));return <><ScrollView horizontal contentContainerStyle={{gap:8}}>{vs.map((v,j)=><Action key={j} label={(i===j?'✓ ':'')+(typeof v.label==='string'?v.label:t(v.kind))} onPress={()=>setI(j)}/>)}</ScrollView><ViewBoundary key={i}><ViewPanel b={b} o={o} index={i}/></ViewBoundary></>;}
+function Collection({b,o}:{b:Brain;o:Obj}){
+ const {t}=useLanguage(),vs=views(o);
+ const [i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));
+ return <>
+ {vs.length>1?<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
+ {vs.map((v,j)=><Pill key={j} title={typeof v.label==='string'?v.label:t(v.kind)} active={i===j} press={()=>setI(j)}/>)}
+ </ScrollView>:null}
+ <ViewBoundary key={i}><ViewPanel b={b} o={o} index={i}/></ViewBoundary></>;
+}
 export function Page({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();return <>{list(o.data.sections).map(sec=><Card key={str(sec.id)}><SectionTitle>{str(sec.label)}</SectionTitle><ViewBoundary>{typeof sec.object==='string'?(()=>{const target=canonical(b,sec.object);return target&&!['collection','page'].includes(target.type)?<><ObjectLink o={target}/></>:<Copy muted>{t("Unavailable section.")}</Copy>;})():(()=>{const target=canonical(b,str(sec.collection));if(!target||target.type!=='collection')return <Copy muted>{t("Unavailable collection.")}</Copy>;const i=views(target).findIndex(v=>v.id===sec.view);return i<0?<Copy muted>{t("Unavailable view.")}</Copy>:<ViewPanel b={b} o={target} index={i}/>;})()}</ViewBoundary></Card>)}</>;}
 function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':full:'+o.id,()=>fullObject(b,o));return <Card><Copy muted size={13}>{o.id} · {o.type} · revision {o.revision} · {o.status}</Copy>{r.error?<Copy muted>{t(r.error)}</Copy>:r.value?.raw.provenance!==undefined?<Copy size={13}>{JSON.stringify(r.value.raw.provenance,null,2)}</Copy>:!r.value?<Copy muted>{t("Loading metadata…")}</Copy>:null}</Card>;}
-function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const footer=<><MediaPanel b={b} o={o}/><PdfPanel b={b} o={o}/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
+function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const footer=<><MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
  return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
