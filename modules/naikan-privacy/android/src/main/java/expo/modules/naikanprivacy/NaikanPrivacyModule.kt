@@ -47,7 +47,10 @@ object PrivacyCover {
   private fun contentDescriptionFor(a: Activity) =
     if (a.resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
   private fun show(a: Activity, s: State) {
-    if (s.cover != null) return
+    if (s.cover != null) {
+      a.window.decorView.invalidate()
+      return
+    }
     val decor = a.window.decorView as ViewGroup
     for (i in 0 until decor.childCount) {
       val child = decor.getChildAt(i)
@@ -81,7 +84,7 @@ object PrivacyCover {
   fun resumed(a: Activity) {
     val s = state(a)
     val changed = leases.resume(s.generation)
-    if (leases.hasLease) show(a, s)
+    if (changed && leases.hasLease) show(a, s)
     if (changed) notifyChanged()
   }
   fun paused(a: Activity) {
@@ -109,8 +112,8 @@ object PrivacyCover {
     hide(s)
     return true
   }
-  fun seal(a: Activity, lease: String) {
-    if (leases.seal(lease)) show(a, state(a))
+  fun seal(a: Activity?, lease: String) {
+    if (leases.seal(lease) && a != null) show(a, state(a))
   }
   fun gateTicket(a: Activity, lease: String, owner: String): Int =
     leases.gateTicket(state(a).generation, lease, owner)
@@ -158,6 +161,7 @@ class PrivacyGateView(context: Context, private val host: AppContext) : ExpoView
   override fun onDetachedFromWindow() {
     observer?.let { if (it.isAlive) it.removeOnPreDrawListener(listener) }
     observer = null
+    pending = false
     super.onDetachedFromWindow()
   }
 }
@@ -176,7 +180,7 @@ class NaikanPrivacyModule : Module() {
     AsyncFunction("arm") { PrivacyCover.arm(activity(), runtimeId) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
-    AsyncFunction("seal") { lease: String -> PrivacyCover.seal(activity(), lease) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("seal") { lease: String -> PrivacyCover.seal(appContext.currentActivity, lease) }.runOnQueue(Queues.MAIN)
     View(PrivacyGateView::class) {
       Prop("lease") { view: PrivacyGateView, lease: String? -> view.configure(lease, runtimeId) }
     }
