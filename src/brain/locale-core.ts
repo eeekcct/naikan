@@ -1,6 +1,23 @@
 export type Language='en'|'ja';
 export type LanguagePreference=Language|'system';
 export const messages:Readonly<Record<string,string>>={
+  "This view requires complete collection data.": "データが不足しているため集計できません。",
+  "values": "測定値",
+  "elevation": "標高",
+  "pulse": "心拍数",
+  "distance": "距離",
+  "asset": "資料",
+  "experience": "経験",
+  "claim": "主張",
+  "decision": "決定",
+  "preference": "好み",
+  "work": "作品",
+  "page": "ページ",
+  "collection": "コレクション",
+  "dataset": "データセット",
+  "project": "プロジェクト",
+  "record": "記録",
+  "concept": "概念",
   "Previous rows": "前の行",
   "Next rows": "次の行",
   "Tags": "タグ",

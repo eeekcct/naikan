@@ -16,16 +16,20 @@ export class Taxonomy{
  readonly parents=new Map<string,Set<string>>();
  readonly children=new Map<string,Set<string>>();
  readonly assignments=new Map<string,Set<string>>();
+ readonly missingParents=new Set<string>();
+ readonly missingAssignments=new Set<string>();
+ readonly missingFilters=new Set<string>();
+ get incomplete(){return this.missingAssignments.size>0||this.missingParents.size>0;}
  private direct=new Map<string,Set<string>>();
  constructor(private b:Pick<Brain,'objects'|'redirects'>,readonly enabled:boolean){
   for(const o of b.objects.values())if(categoryMarker(o.raw)){if(!enabled)throw Error('Taxonomy feature declaration missing');this.categories.set(o.id,o);this.children.set(o.id,new Set());this.direct.set(o.id,new Set());}
   for(const o of b.objects.values()){
    const raw=o.raw,cat=this.categories.has(o.id);
    if(raw.classifications!==undefined&&!enabled)throw Error('Taxonomy feature declaration missing');
-   const assigned=new Set(raw.classifications===undefined?[]:categoryIds(raw.classifications).map(id=>this.resolve(id)));
-   if(cat&&assigned.size)throw Error('Category hierarchy uses part_of, not classifications');
+   const assigned=new Set(raw.classifications===undefined?[]:categoryIds(raw.classifications).flatMap(id=>{if(!canonical(b,id)){this.missingAssignments.add(o.id);return [];}return [this.resolve(id)];}));
+   if(cat&&raw.classifications!==undefined)throw Error('Category hierarchy uses part_of, not classifications');
    this.assignments.set(o.id,assigned);for(const id of assigned)this.direct.get(id)!.add(o.id);
-   if(cat){const parents=new Set(o.relations.filter(r=>r.type==='part_of').map(r=>this.resolve(r.target)));this.parents.set(o.id,parents);for(const p of parents)this.children.get(p)!.add(o.id);}
+   if(cat){const parents=new Set(o.relations.filter(r=>r.type==='part_of').flatMap(r=>{if(!canonical(b,r.target)){this.missingParents.add(o.id);return [];}return [this.resolve(r.target)];}));this.parents.set(o.id,parents);for(const p of parents)this.children.get(p)!.add(o.id);}
    if(o.type==='collection'){
     const q=dict(o.data.query??{}),ps=list(o.data.projections??[]);
     const uses=keys.some(k=>Object.hasOwn(q,k))||Object.hasOwn(q,'include_descendants')||ps.some(p=>p.group_by==='category'||(p.select!==undefined&&arr(p.select).includes('classifications')));
@@ -35,13 +39,13 @@ export class Taxonomy{
   const remaining=new Map([...this.parents].map(([id,ps])=>[id,ps.size])),ready=[...remaining].filter(([,n])=>n===0).map(([id])=>id);let visited=0;
   while(ready.length){const id=ready.pop()!;visited++;for(const c of this.children.get(id)!){const n=remaining.get(c)!-1;remaining.set(c,n);if(n===0)ready.push(c);}}
   if(visited!==this.categories.size)throw Error('Classification hierarchy cycle');
-  for(const o of b.objects.values())if(o.type==='collection')this.validateQuery(dict(o.data.query??{}));
+  for(const o of b.objects.values())if(o.type==='collection')this.validateQuery(dict(o.data.query??{}),o.id);
  }
  resolve(id:string){const o=canonical(this.b,id);if(!o||!this.categories.has(o.id))throw Error('Classification target is not a category: '+id);return o.id;}
- validateQuery(q:Dict){
+ validateQuery(q:Dict,owner?:string){
   const has=keys.some(k=>Object.hasOwn(q,k));
   if(Object.hasOwn(q,'include_descendants')&&(!has||typeof q.include_descendants!=='boolean'))throw Error('Invalid include_descendants');
-  for(const k of keys)if(Object.hasOwn(q,k))for(const id of categoryIds(q[k],k==='categories_none'))this.resolve(id);
+  for(const k of keys)if(Object.hasOwn(q,k))for(const id of categoryIds(q[k],k==='categories_none')){if(owner&&!canonical(this.b,id))this.missingFilters.add(owner);else this.resolve(id);}
   return has;
  }
  members(id:string,recursive:boolean){
@@ -57,7 +61,12 @@ export class Taxonomy{
   for(const c of ids('categories_all'))intersect(this.members(c,recursive));
   if(q.categories_any!==undefined){const union=new Set<string>();for(const c of ids('categories_any'))for(const id of this.members(c,recursive))union.add(id);intersect(union);}
   selected??=new Set(this.assignments.keys());
-  for(const c of ids('categories_none'))for(const id of this.members(c,recursive))selected.delete(id);
+  const excluded=ids('categories_none');
+  for(const c of excluded)for(const id of this.members(c,recursive))selected.delete(id);
+  if(excluded.length){
+   for(const id of this.missingAssignments)selected.delete(id);
+   if(recursive)for(const c of this.missingParents)for(const id of this.members(c,true))selected.delete(id);
+  }
   return selected;
  }
  ids(o:Obj){return [...(this.assignments.get(o.id)??[])].sort(cmp);}

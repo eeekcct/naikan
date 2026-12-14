@@ -21,7 +21,7 @@ The web preview is an offline synthetic sample. On native platforms, sign in wit
 Do not commit real personal data or credentials. Source and distribution approvals are separate.
 
 ## Navigation design
-The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, automatic scroll tracking and full home section editing remain future work.
+The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, automatic scroll tracking and authoring repository sections remain future work.
 
 ## Portable storage and reader limits
 
@@ -37,10 +37,16 @@ The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per 
 Review hardening: indexed reads require exact bytes; full metadata cache is limited to 64 entries / 8 MiB of declared bytes, JSON nesting to 64, and directory metadata to 20,000 entries per directory / 50,000 total. Closed connections reject subsequent reads. These are development limits, not measured production performance.
 
 ## Reader UI
+
+- Switch the bookshelf between tiles and rows. Search within the shelf or across active metadata, then narrow by searchable tags, source work, lead, type or date where applicable. Tag matching offers any/all. The 20,000-item filter test exercises in-memory metadata only. Snapshot limits above still apply.
+- Jump to article headings and related items. Prose supports horizontal and paged vertical reading. Mixed blocks use the horizontal renderer. Display options and search history are session-local.
+- Inspect a route and a series at the same sample. Use cumulative distance when available and monotonic, otherwise point order. The optional local coastline is an overview. No API key, tile download or location permission is required.
+- Missing navigation references stay local to the affected section. Pinned entries follow repository labels unless customized and do not silently follow a reused entry ID to a different object. Partial lists warn and dependent aggregates are withheld.
+
 The UI uses a restrained system-aware palette, compact icon-and-text rows, responsive typographic book-cover fallbacks, readable chapter controls and signed column charts with an explicit zero axis. The richer synthetic showcase is separate from the small test fixture; browser smoke tests capture light/dark and landscape previews. Actual book-cover media and native acceptance remain future release gates.
 
 ## Taxonomy support
-Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Unknown required features, invalid category references and incomplete indexes fail closed. The app is read-only; it does not distill or reclassify knowledge.
+Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Missing assignments and parent links are flagged. Missing category filters disable their collection. Invalid profile types, hierarchy cycles, unknown required features and incomplete indexes still fail closed. The app is read-only; it does not distill or reclassify knowledge.
 
 ## Reading progress
 Repository reading positions and explicit paragraph bookmarks last until the open session ends. The Web sample stores reading preferences in localStorage. Resume checks the edition and chapter revision.

@@ -4,6 +4,10 @@ import type {ReactNode} from 'react';
 
 export function useColors(){const dark=useColorScheme()==='dark';return dark?{dark,bg:'#191a1a',surface:'#202222',fg:'#f0f0ed',muted:'#a9adaa',accent:'#e6e9e3',line:'#353837',fill:'#292c2b',quiet:'#202322',onAccent:'#191a1a'}:{dark,bg:'#fcfcfb',surface:'#ffffff',fg:'#202321',muted:'#646a65',accent:'#242b26',line:'#e5e7e3',fill:'#eff1ee',quiet:'#f6f7f4',onAccent:'#ffffff'};}
 const symbols={
+ bookmark:{ios:'bookmark',android:'bookmark_border',web:'bookmark_border'},
+ filter:{ios:'slider.horizontal.3',android:'tune',web:'tune'},
+ rows:{ios:'list.bullet',android:'view_list',web:'view_list'},
+ broken:{ios:'exclamationmark.triangle',android:'link_off',web:'link_off'},
  lock:{ios:'lock',android:'lock',web:'lock'},
  home:{ios:'house',android:'home',web:'home'},more:{ios:'ellipsis',android:'more_horiz',web:'more_horiz'},book:{ios:'books.vertical',android:'library_books',web:'library_books'},folder:{ios:'folder',android:'folder',web:'folder'},chart:{ios:'chart.bar',android:'bar_chart',web:'bar_chart'},document:{ios:'doc.text',android:'description',web:'description'},search:{ios:'magnifyingglass',android:'search',web:'search'},chevron:{ios:'chevron.right',android:'chevron_right',web:'chevron_right'},down:{ios:'chevron.down',android:'expand_more',web:'expand_more'},close:{ios:'xmark',android:'close',web:'close'},settings:{ios:'gearshape',android:'settings',web:'settings'},grid:{ios:'square.grid.2x2',android:'grid_view',web:'grid_view'},refresh:{ios:'arrow.clockwise',android:'refresh',web:'refresh'},check:{ios:'checkmark',android:'check',web:'check'},layers:{ios:'square.stack',android:'layers',web:'layers'}
 } as const;
