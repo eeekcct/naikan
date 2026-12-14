@@ -2,7 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
 import {AppState} from 'react-native';
 import {watchAuthorization} from './authorization-monitor';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
-import {armPrivacy,privacyTicket,releasePrivacy,type PrivacyLease} from './privacy-core';
+import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,type PrivacyLease} from './privacy-core';
 import {bindPrivateReading} from './private-reading-session';
 import {offlineAvailable,offlineStore} from './offline-store';
 import {updatePublicSnapshot,loadPublicSnapshot} from './offline-snapshot';
@@ -94,20 +94,34 @@ export function LibraryProvider({children}:{children:ReactNode}){
   const c=ref.current,a=accountRef.current;if(!c||c.signal.aborted)return;
   const expected={identity:library.source.identity,name:library.source.label,private:!!library.source.private};
   const lease=expected.private&&androidPrivacy?privacyRef.current:undefined;
-  const monitor=watchAuthorization(c.signal,async signal=>{
-   if(expected.private&&androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
-   const epoch=lease?await privacyTicket(lease,signal):-1;
-   if(lease&&epoch<0)return 'unavailable';
-   const result=await a.revalidate(expected,signal);
-   if(result!=='valid'||!lease)return result;
-   return await releasePrivacy(lease,epoch,signal)?'valid':'unavailable';
-  },result=>{
+  let activity:ReturnType<typeof observePrivacyActivity>|undefined;
+  const close=(result:'removed'|'unavailable')=>{
    if(c.signal.aborted||ref.current!==c)return;
    if(result==='unavailable')a.invalidateInventory();
    c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();publicBlobCache.clear();
    setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
    setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
-  },undefined,undefined,lease?AppState.currentState==='active':AppState.currentState!=='background'&&AppState.currentState!=='inactive',!!lease);
+  };
+  const monitor=watchAuthorization(c.signal,async signal=>{
+   if(expected.private&&androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
+   const epoch=lease?await privacyTicket(lease,signal):-1;
+   if(lease&&epoch<0){await activity?.refresh();return 'unavailable';}
+   const result=await a.revalidate(expected,signal);
+   if(result!=='valid'||!lease)return result;
+   if(await releasePrivacy(lease,epoch,signal))return 'valid';
+   // A lifecycle transition may invalidate the ticket before JS receives its
+   // event. Refresh the revision and cancel that check rather than releasing.
+   if(!signal.aborted)await activity?.refresh();
+   return 'unavailable';
+  },close,undefined,undefined,!lease&&AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  if(lease){
+   try{
+    activity=observePrivacyActivity(privacyBridge(),state=>{
+     monitor.setActive(false);monitor.setActive(state.active);
+    },()=>close('unavailable'));
+   }catch{close('unavailable');}
+   return()=>{activity?.stop();monitor.stop();};
+  }
   const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
   return()=>{sub.remove();monitor.stop();};
  },[library]);
