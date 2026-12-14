@@ -8,6 +8,7 @@ internal class PrivacyLeaseState {
   private var leaseId = ""
   private var leaseOwner = ""
   private var leaseGeneration = 0L
+  private var sealed = false
   private var activeGeneration: Long? = null
   private var epoch = 0
   var revision = 0
@@ -34,11 +35,12 @@ internal class PrivacyLeaseState {
     leaseId = (++nextLease).toString()
     leaseOwner = owner
     leaseGeneration = generation
+    sealed = false
     epoch++
     return leaseId
   }
   fun ticket(generation: Long, lease: String): Int =
-    if (isActive(generation) && hasLease && leaseId == lease) epoch else -1
+    if (isActive(generation) && hasLease && !sealed && leaseId == lease) epoch else -1
   fun release(generation: Long, lease: String, expectedEpoch: Int): Boolean {
     if (expectedEpoch < 0 || ticket(generation, lease) != expectedEpoch) return false
     // A retained session may survive Activity recreation, but only a fresh
@@ -48,14 +50,15 @@ internal class PrivacyLeaseState {
   }
   fun seal(lease: String): Boolean {
     if (!hasLease || leaseId != lease) return false
+    sealed = true
     epoch++
     return true
   }
   fun gateTicket(generation: Long, lease: String, owner: String): Int {
     if (!isActive(generation) || !hasLease) return -1
-    // An empty safe root can recover a lease left by a previous Activity OR
-    // runtime. It cannot clear a live lease in the same Activity and runtime.
-    val matches = if (lease.isEmpty()) leaseGeneration != generation || leaseOwner != owner
+    // An empty safe root can recover a sealed lease or one left by a
+    // previous Activity or runtime, never a live lease in the same root.
+    val matches = if (lease.isEmpty()) sealed || leaseGeneration != generation || leaseOwner != owner
                   else leaseId == lease && leaseOwner == owner
     return if (matches) epoch else -1
   }
@@ -64,6 +67,7 @@ internal class PrivacyLeaseState {
     leaseId = ""
     leaseOwner = ""
     leaseGeneration = 0L
+    sealed = false
     epoch++
     return true
   }
