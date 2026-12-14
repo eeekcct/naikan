@@ -1,7 +1,7 @@
 // Git object hashes are integrity/address checks, not security signatures.
 import {utf8} from './model';
 import {sha256} from './hash';
-import {gitObjectFormat,isGitObjectId,type GitObjectFormat} from './git-object-id';
+import {gitObjectFormat,type GitObjectFormat} from './git-object-id';
 export function gitBlobId(bytes:Uint8Array,format:GitObjectFormat='sha1'){
  if(format==='sha256'){const prefix=utf8('blob '+bytes.length+'\0'),object=new Uint8Array(prefix.length+bytes.length);object.set(prefix);object.set(bytes,prefix.length);return sha256(object);}
  if(format!=='sha1')throw Error('Unsupported Git object format');
@@ -11,12 +11,3 @@ export function gitBlobId(bytes:Uint8Array,format:GitObjectFormat='sha1'){
  return h.map(v=>v.toString(16).padStart(8,'0')).join('');
 }
 export function matchesGitBlob(bytes:Uint8Array,id:string,format?:GitObjectFormat){const actual=gitObjectFormat(id);return actual!==undefined&&(format===undefined||actual===format)&&gitBlobId(bytes,actual)===id;}
-export class PublicBlobCache{
- private entries=new Map<string,Uint8Array>();private used=0;
- constructor(private readonly budget=8*1024*1024,private readonly maxEntries=1024){}
- private key(repo:string,sha:string){if(!/^repo-[1-9][0-9]*$/.test(repo)||!isGitObjectId(sha))throw Error('Invalid cache identity');return repo+':'+sha;}
- get(repo:string,sha:string,size:number){const key=this.key(repo,sha),bytes=this.entries.get(key);if(!bytes)return undefined;if(bytes.length!==size||!matchesGitBlob(bytes,sha)){this.entries.delete(key);this.used-=bytes.length;return undefined;}this.entries.delete(key);this.entries.set(key,bytes);return bytes.slice();}
- put(repo:string,sha:string,bytes:Uint8Array){const key=this.key(repo,sha);if(bytes.length>524288||!matchesGitBlob(bytes,sha))throw Error('Git blob integrity mismatch');if(bytes.length>this.budget||this.maxEntries<1)return;if(this.entries.has(key))return;while(this.entries.size&&(this.used+bytes.length>this.budget||this.entries.size>=this.maxEntries)){const first=this.entries.keys().next().value!;this.used-=this.entries.get(first)!.length;this.entries.delete(first);}this.entries.set(key,bytes.slice());this.used+=bytes.length;}
- clear(){this.entries.clear();this.used=0;}
-}
-export const publicBlobCache=new PublicBlobCache();
