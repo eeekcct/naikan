@@ -19,6 +19,13 @@ export function connectionFailure(error:unknown,stage:ConnectionStage):Connectio
  const reason:ConnectionReason=known.has(raw)?raw as ConnectionReason:raw.startsWith('Unsupported required feature: ')?'Unsupported required feature':'Unexpected connection error';
  return new ConnectionFailure(stage,reason);
 }
+// Keep the actionable summary separate from the sanitized diagnostic.
+const capacityReasons=new Set<ConnectionReason>(['Response limit exceeded','Directory entry budget exceeded','Directory cache budget exceeded','File browser limit exceeded','Object budget exceeded; generate a bounded portable index','Index shard limit: 32','Index byte budget exceeded','File unavailable or too large','Invalid or oversized JSON','Invalid or oversized descriptor','JSON too complex']);
+export function openingFailureMessage(issue:ConnectionIssue):string{
+ if(capacityReasons.has(issue.reason))return 'Brain exceeds a supported size or format limit. Check connection diagnostics.';
+ if(issue.status===401||issue.status===403||issue.status===404||issue.stage==='authorization'||issue.reason==='Repository visibility or identity does not match the connection'||issue.reason==='Repository name does not match the selected connection'||issue.reason==='Repository identity changed or is unavailable. No data was opened.')return 'Unable to open authorized Brain. Check GitHub access.';
+ return 'Unable to open Brain. Check connection diagnostics.';
+}
 export function requestStage(suffix:string):ConnectionStage{
  return suffix===''?'repository':suffix.startsWith('/commits')?'commit':suffix.startsWith('/git/trees/')?'tree':'blob';
 }
