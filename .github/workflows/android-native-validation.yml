@@ -51,11 +51,12 @@ jobs:
           bun --no-env-file x --no-install expo prebuild --platform android --no-install
           git diff --exit-code -- bun.lock
           grep -R -F 'PrivacyCover.paused(this)' android/app/src/main/java
+          if grep -R -E 'FLAG_SECURE|setRecentsScreenshotEnabled\(false\)' android/app/src/main/java; then exit 1; fi
       - name: Compile release Android sources and merge manifest
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
+          ./gradlew :app:compileReleaseKotlin :app:processReleaseMainManifest :naikan-privacy:testReleaseUnitTest -PreactNativeArchitectures=arm64-v8a --no-daemon --no-configuration-cache --max-workers=2 --console=plain
       - name: Check effective backup configuration
         run: |
           python3 - <<'PY'
