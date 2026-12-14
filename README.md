@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `99d6410fc4f0d8109be83e5fa30afe43bd7fa993`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `43d453003c38bf83ee13949d510c036635b0c2e6`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -22,6 +22,14 @@ Do not commit real personal data or credentials. Source and distribution approva
 
 ## Navigation design
 The root screen starts with search, without a product-name header. The monochrome dashboard and up to three user-configurable destination tabs sit between fixed Home and More. Edit labels, icons and order in More. Preferences are device-local, scoped to the repository and brain identity; the repository is not modified. Unsupported or removed tab targets are shown as unavailable. Detailed screens use the stack; independent per-tab navigation stacks, automatic scroll tracking and full home section editing remain future work.
+
+## Portable storage and reader limits
+
+- Resolve `brain:object-roots-v1` at the pinned manifest for metadata, text and media. An absent mapped file is an error.
+- For `brain:local-chapters-v1`, shelves use indexed metadata and show `source-work:` and `lead:` labels. The reader verifies the complete chapter file, validates UTF-8 boundaries and renders just the selected range. Bookmarks retain edition and chapter IDs. A retired target with a new local chapter offers a restart at the chapter boundary.
+- For `brain:dataset-parts-v1`, table pages select 100 logical rows and verify only intersecting CSV files. Aggregates read all input. Each read supports up to 64 files, 5 MiB, 10,000 rows including a header per parsed CSV and 512 KiB per part. Out-of-budget reads fail explicitly.
+- Small `brain:paging-v1` bundles support complete membership (64 live objects, 8 MiB of metadata), and ordered part trees. Tree reads are limited to 64 pages and 4 MiB per tree. Queries use the complete authorized metadata. The reader skips generated catalogs and ingestion history. For larger libraries use the flat index. GitHub session request limits still apply.
+- Timestamp ordering retains fractional seconds. JSON numbers that cannot round-trip through a JavaScript number or exceed the safe integer range are rejected. The reader performs no bundle rewrites.
 
 ## Indexed snapshots
 The reader supports the optional portable SHA-256 index (32 shards, 512 KiB per shard, 16 MiB aggregate, 10,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the authenticated adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh starts a fresh session. Blob reads are coalesced within that session. Two offline synthetic brains demonstrate automatic tab changes. Repository content stays in memory. API counts are fixture measurements, not live-device measurements.

@@ -1,3 +1,4 @@
+import {objectPath} from './storage';
 import {current,fullObject,safePath,type Brain,type Content,type Obj} from './model';
 
 const LIMIT=512*1024, PIXELS=4*1024*1024;
@@ -157,7 +158,7 @@ export async function loadImage(b:Brain,o:Obj,c:Content){
  if(!canPreviewImage(b)||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!imageMediaType(c.media_type)||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
  const verified=await fullObject(b,o);
  if(!canPreviewImage(b)||!verified.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Image preview unavailable.');
- const bytes=await b.source.readBytes('objects/'+o.id+'/'+c.path);
+ const bytes=await b.source.readBytes(objectPath(b,o.id,c.path));
  if(!canPreviewImage(b))throw Error('Image preview unavailable.');
  return c.media_type==='image/png'?pngPreview(bytes):jpegPreview(bytes);
 }

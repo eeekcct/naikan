@@ -32,6 +32,17 @@ export function decodeUtf8(bytes: Uint8Array): string | undefined {
 }
 
 // Iterative grammar scan: no JSON object exists until its escaped keys have been checked.
+// The reader never rewrites a bundle. Refuse metadata when JS would
+// silently change a numeric value, including an underflow to zero.
+function decimal(token: string) {
+  const [base, exponent='0'] = token.toLowerCase().split('e');
+  const [whole, fraction=''] = base.replace('-', '').split('.');
+  const digits=(whole+fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const significant=digits.replace(/0+$/, '');
+  return (base.startsWith('-')?'-':'')+significant+'e'+(Number(exponent)-fraction.length+digits.length-significant.length);
+}
+
 export function scanJson(source: string): 'json' | 'duplicate-key' | undefined {
   type Frame = { keys?: Set<string>; close?: string; state: 'first-key' | 'first-value' | 'key' | 'colon' | 'value' | 'after' };
   const frames: Frame[] = [{ state: 'value' }];
@@ -41,6 +52,11 @@ export function scanJson(source: string): 'json' | 'duplicate-key' | undefined {
   for (let found = tokenizer.exec(source); found; found = tokenizer.exec(source)) {
     offset = tokenizer.lastIndex;
     const token = found[1];
+    if (/^[-0-9]/.test(token)) {
+      const n=Number(token);
+      if (!Number.isFinite(n) || (Number.isInteger(n)&&!Number.isSafeInteger(n)) ||
+          decimal(token)!==decimal(String(n))) return 'json';
+    }
     const frame = frames[frames.length - 1];
     switch (frame.state) {
       case 'after':

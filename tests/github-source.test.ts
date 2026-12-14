@@ -205,3 +205,13 @@ test('larger allowance applies only to objects tree, and still rejects oversized
   owner.abort();
  }
 });
+test('declared alternate object directories can exceed the ordinary tree response limit',async()=>{
+ const works='c'.repeat(40);
+ const root=JSON.stringify({truncated:false,tree:[{path:'works',sha:works,type:'tree',mode:'040000'}]});
+ const listing=' '.repeat(2*1024*1024)+JSON.stringify({truncated:false,tree:[]});
+ const m=mock(true,s=>s==='/git/trees/'+tree?{body:root}:s==='/git/trees/'+works?{body:listing}:undefined);
+ const owner=new AbortController(),source=await githubSource(m.fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake});
+ source.declareObjectRoots!(new Set(['works']));
+ expect(await source.has!('works/book/object.json')).toBe(false);
+ owner.abort();
+});
