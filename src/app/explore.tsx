@@ -1,9 +1,173 @@
-import {useLanguage} from '../brain/language';
-import { useEffect,useState } from 'react';
-import { TextInput } from 'react-native';
+import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, ScrollView } from 'react-native';
 import { router } from 'expo-router';
+import { useLanguage } from '../brain/language';
 import { useLibrary } from '../brain/session';
-import { Action,Copy,Heading,Screen,useColors } from '../brain/ui';
-import {QuietRow} from '../brain/design';
-export default function Explore(){const {t}=useLanguage();const s=useLibrary(),c=useColors(),[q,setQ]=useState(''),[folder,setFolder]=useState('');const source=s.library?.source,[loaded,setLoaded]=useState<{key:string;paths:readonly string[];error?:string}>({key:'',paths:[]});useEffect(()=>{let live=true;if(source){(source.listPaths?source.listPaths():Promise.resolve(source.paths)).then(paths=>{if(live)setLoaded({key:source.key,paths});},()=>{if(live)setLoaded({key:source.key,paths:[],error:'File tree unavailable'});});}return()=>{live=false;};},[source]);const paths=loaded.key===source?.key?loaded.paths:[],prefix=folder?folder+'/':'',members=paths.filter(p=>p.startsWith(prefix)),folders=[...new Set(members.map(p=>p.slice(prefix.length)).filter(p=>p.includes('/')).map(p=>p.split('/')[0]))].sort(),files=members.filter(p=>!p.slice(prefix.length).includes('/')).sort();
- return <Screen><Heading>{folder||t("Repository files")}</Heading>{loaded.error?<Copy muted>{t(loaded.error)}</Copy>:loaded.key!==source?.key?<Copy muted>{t("Loading file tree…")}</Copy>:null}{folder?<Action label={t("Parent folder")} onPress={()=>setFolder(folder.split('/').slice(0,-1).join('/'))}/>:null}<TextInput accessibilityLabel={t("Filter files")} value={q} onChangeText={setQ} placeholder={t("Filter this folder")} placeholderTextColor={c.muted} style={{color:c.fg,padding:12,borderWidth:1,borderColor:c.line,borderRadius:8}}/>{folders.filter(p=>p.toLowerCase().includes(q.toLowerCase())).slice(0,100).map(p=><QuietRow key={p} icon="folder" label={p} onPress={()=>{setFolder(prefix+p);setQ('');}}/>)}{files.filter(p=>p.toLowerCase().includes(q.toLowerCase())).slice(0,100).map(p=><QuietRow key={p} icon="document" label={p.slice(prefix.length)} onPress={()=>router.push({pathname:'/file',params:{path:p}})}/>)}<Copy muted size={12}>{t("Up to 100 matching folders and 100 matching files. Filter to narrow results.")}</Copy></Screen>;}
+import { Screen } from '../brain/ui';
+import { QuietRow, SectionTitle, useColors } from '../brain/design';
+import { Input, Pill, Empty, Skeleton, useLabel, wrap, row } from '../brain/controls';
+import { directory, pageSlice } from '../brain/viewer-model';
+import { Pager, usePageStart } from '../brain/viewer-controls';
+import type { Source } from '../brain/model';
+export default function Explore() {
+  const source = useLibrary().library?.source,
+    { t } = useLanguage();
+  return (
+    <Screen>
+      {source ? (
+        <Browser key={source.key} source={source} />
+      ) : (
+        <Empty icon="broken" title={t('File tree unavailable')} hint={t('Brain unavailable.')} />
+      )}
+    </Screen>
+  );
+}
+function Browser({ source }: { source: Source }) {
+  const { t } = useLanguage(),
+    l = useLabel(),
+    c = useColors(),
+    { ref, top } = usePageStart();
+  const trail = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [paths, load] = useState<readonly string[] | null>(),
+    [attempt, retry] = useState(0);
+  const [folder, setFolder] = useState(''),
+    [query, setQuery] = useState(''),
+    [deep, setDeep] = useState(false),
+    [page, setPage] = useState(0);
+  useEffect(() => {
+    let live = true;
+    (source.listPaths ? source.listPaths() : Promise.resolve(source.paths)).then(
+      (p) => {
+        if (live) load(p);
+      },
+      () => {
+        if (live) load(null);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [source, attempt]);
+  const entries = useMemo(() => directory(paths ?? [], folder, query, deep), [paths, folder, query, deep]);
+  const part = pageSlice(entries, page, 50),
+    crumbs = folder ? folder.split('/') : [];
+  function visit(path: string) {
+    setFolder(path);
+    setQuery('');
+    setPage(0);
+    top();
+  }
+  if (paths === undefined) return <Skeleton />;
+  if (!paths)
+    return (
+      <Empty
+        icon="broken"
+        title={t('File tree unavailable')}
+        hint={l('Check your connection and try again.', '接続を確認してください。')}
+      >
+        <Pill
+          title={l('Retry', '再試行')}
+          press={() => {
+            load(undefined);
+            retry(attempt + 1);
+          }}
+        />
+      </Empty>
+    );
+  return (
+    <View ref={ref} collapsable={false} style={{ gap: 12 }}>
+      <Input
+        label={deep ? l('Search files below', '配下のファイルを検索') : t('Filter this folder')}
+        value={query}
+        change={(q) => {
+          setQuery(q);
+          setPage(0);
+        }}
+      />
+      {folder ? (
+        <ScrollView
+          key={folder}
+          ref={trail}
+          onContentSizeChange={() => trail.current?.scrollToEnd({ animated: false })}
+          showsHorizontalScrollIndicator={false}
+          horizontal
+          contentContainerStyle={row}
+          keyboardShouldPersistTaps="handled"
+        >
+          {['', ...crumbs].map((name, i) => (
+            <View key={i} style={row}>
+              {i ? <Text style={{ color: c.muted }}>›</Text> : null}
+              {i === crumbs.length ? (
+                <Text
+                  style={{ color: c.fg, fontWeight: '600', maxWidth: 210, paddingVertical: 10 }}
+                  numberOfLines={1}
+                >
+                  {name || t('Files')}
+                </Text>
+              ) : (
+                <Pill title={name || t('Files')} press={() => visit(crumbs.slice(0, i).join('/'))} />
+              )}
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      {query.trim() ? (
+        <View style={wrap}>
+          {[false, true].map((flag) => (
+            <Pill
+              key={String(flag)}
+              title={flag ? l('Include subfolders', '配下も検索') : l('This folder', 'この階層')}
+              active={deep === flag}
+              press={() => {
+                setDeep(flag);
+                setPage(0);
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+      <SectionTitle detail={String(entries.length)}>
+        {query.trim() ? t('Search results') : t('Repository files')}
+      </SectionTitle>
+      {!entries.length ? (
+        <Empty
+          icon="folder"
+          title={query.trim() ? l('No matches', '該当なし') : l('Empty folder', '空のフォルダ')}
+          hint={
+            query.trim()
+              ? l('Try a shorter name or include subfolders.', '名前の一部や配下のファイルも検索できます。')
+              : l('No files here.', '表示できるファイルはありません。')
+          }
+        />
+      ) : null}
+      <View>
+        {part.visible.map(({ name, path, count }) =>
+          count !== undefined ? (
+            <QuietRow
+              key={path}
+              icon="folder"
+              label={name}
+              detail={l(count + ' files', count + 'ファイル')}
+              onPress={() => visit(path)}
+            />
+          ) : (
+            <QuietRow
+              key={path}
+              icon="document"
+              label={name}
+              detail={deep && query.trim() && path !== name ? path.slice(0, -name.length) : undefined}
+              onPress={() => router.push({ pathname: '/file', params: { path } })}
+            />
+          ),
+        )}
+      </View>
+      <Pager
+        {...part}
+        change={(p) => {
+          setPage(p);
+          top();
+        }}
+      />
+    </View>
+  );
+}
