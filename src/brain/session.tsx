@@ -71,7 +71,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   try{
    const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;
    if(androidPrivacy){
-    const lease=armPrivacy(privacyBridge(),c.signal);
+    const lease=armPrivacy(privacyBridge(),c.signal,expiresAt);
     privacyRef.current=lease;setPrivacy(lease);
     await lease.id;
     if(c.signal.aborted)return;

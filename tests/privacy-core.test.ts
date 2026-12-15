@@ -11,9 +11,15 @@ function native(){
  };
  return {bridge,clear:(lease:string)=>{if(active!==lease)return false;active='';covered=false;return true;},pause:()=>{epoch++;covered=true;},covered:()=>covered};
 }
+test('the native lease receives the snapshot token expiry in milliseconds',async()=>{
+ const {bridge}=native();
+ const expiry=1_800_000_000_000;
+ const lease=armPrivacy({...bridge,arm:async expiresAt=>{expect(expiresAt).toBe(expiry);return '1';}},new AbortController().signal,expiry);
+ expect(await lease.id).toBe('1');
+});
 test('fresh authorization can uncover the same lease, old epoch cannot',async()=>{
  const n=native(),owner=new AbortController(),check=new AbortController();
- const lease=armPrivacy(n.bridge,owner.signal),old=await privacyTicket(lease,check.signal);
+ const lease=armPrivacy(n.bridge,owner.signal,Date.now()+60_000),old=await privacyTicket(lease,check.signal);
  expect(n.covered()).toBe(true);
  n.pause();
  expect(await releasePrivacy(lease,old,check.signal)).toBe(false);
@@ -24,10 +30,10 @@ test('fresh authorization can uncover the same lease, old epoch cannot',async()=
 });
 test('aborted checks and sessions cannot request release; old clear cannot remove new lease',async()=>{
  const n=native(),owner=new AbortController(),check=new AbortController();
- const lease=armPrivacy(n.bridge,owner.signal),ticket=await privacyTicket(lease,check.signal);
+ const lease=armPrivacy(n.bridge,owner.signal,Date.now()+60_000),ticket=await privacyTicket(lease,check.signal);
  check.abort();expect(await releasePrivacy(lease,ticket,check.signal)).toBe(false);
  owner.abort();expect(await releasePrivacy(lease,ticket,new AbortController().signal)).toBe(false);
- const next=armPrivacy(n.bridge,new AbortController().signal);
+ const next=armPrivacy(n.bridge,new AbortController().signal,Date.now()+60_000);
  await next.id;
  expect(n.clear(await lease.id)).toBe(false);
  expect(n.covered()).toBe(true);

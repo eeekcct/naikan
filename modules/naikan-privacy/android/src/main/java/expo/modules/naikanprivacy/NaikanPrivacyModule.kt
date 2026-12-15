@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.ViewTreeObserver
 import android.graphics.Color
 import android.view.View
@@ -19,7 +20,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.util.WeakHashMap
 import java.util.UUID
-import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.ConcurrentHashMap
 
 // All state and view operations run on Android's main thread. Activity lifecycle
 // hooks are installed by the config plugin, independently of the JS scheduler.
@@ -30,9 +31,9 @@ object PrivacyCover {
   }
   private val states = WeakHashMap<Activity, State>()
   private var nextGeneration = 0L
-  private val leases = PrivacyLeaseState()
+  private val leases = PrivacyLeaseState(SystemClock::elapsedRealtime, System::currentTimeMillis)
   private val handler = Handler(Looper.getMainLooper())
-  val observers = CopyOnWriteArraySet<(Map<String, Any>) -> Unit>()
+  val observers = ConcurrentHashMap<String, (Map<String, Any>) -> Unit>()
   private fun state(a: Activity) = states.getOrPut(a) { State(++nextGeneration) }
   fun activityState(): Map<String, Any> = mapOf("revision" to leases.revision, "active" to leases.active)
   // Dispatch after the native lifecycle callback returns so React can attach
@@ -40,7 +41,7 @@ object PrivacyCover {
   private fun notifyChanged() {
     handler.post {
       val snapshot = activityState()
-      observers.forEach { observer -> runCatching { observer(snapshot) } }
+      observers.values.forEach { observer -> runCatching { observer(snapshot) } }
     }
   }
 
@@ -84,7 +85,10 @@ object PrivacyCover {
   fun resumed(a: Activity) {
     val s = state(a)
     val changed = leases.resume(s.generation)
-    if (changed && leases.hasLease) show(a, s)
+    if (changed && leases.hasLease) {
+      // Decide before the first resumed frame, without waiting for JS or GitHub.
+      if (leases.canResumeImmediately(s.generation, observers.keys)) hide(s) else show(a, s)
+    }
     if (changed) notifyChanged()
   }
   fun paused(a: Activity) {
@@ -99,9 +103,9 @@ object PrivacyCover {
       hide(s)
     }
   }
-  fun arm(a: Activity, owner: String): String {
+  fun arm(a: Activity, owner: String, expiresAt: Long): String {
     val s = state(a)
-    val id = leases.arm(s.generation, owner)
+    val id = leases.arm(s.generation, owner, expiresAt)
     show(a, s)
     return id
   }
@@ -173,11 +177,11 @@ class NaikanPrivacyModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("NaikanPrivacy")
     Events("onPrivacyActivityChanged")
-    OnStartObserving("onPrivacyActivityChanged") { PrivacyCover.observers.add(observer) }
-    OnStopObserving("onPrivacyActivityChanged") { PrivacyCover.observers.remove(observer) }
-    OnDestroy { PrivacyCover.observers.remove(observer) }
+    OnStartObserving("onPrivacyActivityChanged") { PrivacyCover.observers[runtimeId] = observer }
+    OnStopObserving("onPrivacyActivityChanged") { PrivacyCover.observers.remove(runtimeId) }
+    OnDestroy { PrivacyCover.observers.remove(runtimeId) }
     AsyncFunction("activityState") { PrivacyCover.activityState() }.runOnQueue(Queues.MAIN)
-    AsyncFunction("arm") { PrivacyCover.arm(activity(), runtimeId) }.runOnQueue(Queues.MAIN)
+    AsyncFunction("arm") { expiresAt: Double -> PrivacyCover.arm(activity(), runtimeId, expiresAt.toLong()) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)
     AsyncFunction("release") { lease: String, epoch: Int -> PrivacyCover.release(activity(), lease, epoch) }.runOnQueue(Queues.MAIN)
     AsyncFunction("seal") { lease: String -> PrivacyCover.seal(appContext.currentActivity, lease) }.runOnQueue(Queues.MAIN)

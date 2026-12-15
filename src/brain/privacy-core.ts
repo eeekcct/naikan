@@ -1,12 +1,12 @@
 export interface PrivacyBridge {
- arm():Promise<string>;
+ arm(expiresAt:number):Promise<string>;
  ticket(lease:string):Promise<number>;
  release(lease:string,epoch:number):Promise<boolean>;
  seal(lease:string):Promise<void>;
 }
 export type PrivacyLease={bridge:PrivacyBridge;id:Promise<string>;owner:AbortSignal};
-export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal):PrivacyLease {
- const id=bridge.arm(),lease={bridge,id,owner};
+export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal,expiresAt:number):PrivacyLease {
+ const id=bridge.arm(expiresAt),lease={bridge,id,owner};
  const seal=()=>{void id.then(value=>bridge.seal(value)).catch(()=>{});};
  if(owner.aborted)seal();else owner.addEventListener('abort',seal,{once:true});
  return lease;

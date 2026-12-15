@@ -4,10 +4,78 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PrivacyLeaseStateTest {
-  @Test fun sameRuntimeRecreatedSafeRootCanRecoverOrphan() {
-    val s = PrivacyLeaseState()
+  private var elapsed = 1_000L
+  private var wall = 1_800_000_000_000L
+  private val expiry = wall + 300_000
+  private val observing = setOf("runtime")
+  private fun state() = PrivacyLeaseState({ elapsed }, { wall })
+
+  @Test fun quickReturnKeepsReaderButStillInvalidatesOldChecks() {
+    val s = state()
     s.resume(1)
-    val old = s.arm(1, "runtime")
+    val lease = s.arm(1, "runtime", expiry)
+    assertFalse(s.canResumeImmediately(1, observing))
+    val ticket = s.ticket(1, lease)
+    assertTrue(s.release(1, lease, ticket))
+    s.pause(1)
+    assertFalse(s.canResumeImmediately(1, observing))
+    elapsed += 59_999
+    s.resume(1)
+    assertFalse(s.canResumeImmediately(1, setOf("other")))
+    assertTrue(s.canResumeImmediately(1, observing))
+    assertFalse(s.release(1, lease, ticket))
+    s.pause(1)
+    elapsed++
+    s.resume(1)
+    assertFalse(s.canResumeImmediately(1, observing))
+    assertTrue(s.release(1, lease, s.ticket(1, lease)))
+    assertTrue(s.canResumeImmediately(1, observing))
+  }
+
+  @Test fun tokenExpiryBoundsResumeOnBothClocks() {
+    val s = state()
+    s.resume(1)
+    val lease = s.arm(1, "runtime", wall + 100)
+    assertTrue(s.release(1, lease, s.ticket(1, lease)))
+    s.pause(1)
+    elapsed += 100
+    s.resume(1)
+    assertFalse(s.canResumeImmediately(1, observing))
+
+    val next = s.arm(1, "runtime", wall + 500)
+    assertTrue(s.release(1, next, s.ticket(1, next)))
+    s.pause(1)
+    wall += 500
+    s.resume(1)
+    assertFalse(s.canResumeImmediately(1, observing))
+    assertFalse(s.release(1, next, s.ticket(1, next)))
+  }
+
+  @Test fun replacementClosureAndRecreationCannotReuseVerification() {
+    val s = state()
+    s.resume(1)
+    val lease = s.arm(1, "runtime", expiry)
+    assertTrue(s.release(1, lease, s.ticket(1, lease)))
+    s.pause(1)
+    s.resume(2)
+    assertFalse(s.canResumeImmediately(2, observing))
+    assertTrue(s.release(2, lease, s.ticket(2, lease)))
+    assertTrue(s.canResumeImmediately(2, observing))
+    val next = s.arm(2, "runtime", expiry)
+    assertFalse(s.canResumeImmediately(2, observing))
+    assertTrue(s.release(2, next, s.ticket(2, next)))
+    s.seal(next)
+    s.pause(2)
+    s.resume(2)
+    assertFalse(s.canResumeImmediately(2, observing))
+    assertTrue(s.clearAtGate(2, next, "runtime", s.gateTicket(2, next, "runtime")))
+    assertFalse(s.canResumeImmediately(2, observing))
+  }
+
+  @Test fun sameRuntimeRecreatedSafeRootCanRecoverOrphan() {
+    val s = state()
+    s.resume(1)
+    val old = s.arm(1, "runtime", expiry)
     val oldTicket = s.ticket(1, old)
     assertEquals(-1, s.gateTicket(1, "", "runtime"))
     s.pause(1)
@@ -22,9 +90,9 @@ class PrivacyLeaseStateTest {
   }
 
   @Test fun retainedReaderRequiresFreshTicketAndRebindsGeneration() {
-    val s = PrivacyLeaseState()
+    val s = state()
     s.resume(1)
-    val lease = s.arm(1, "runtime")
+    val lease = s.arm(1, "runtime", expiry)
     val old = s.ticket(1, lease)
     s.resume(2) // new Activity may resume before the old one is destroyed
     assertFalse(s.pause(1))
@@ -40,13 +108,13 @@ class PrivacyLeaseStateTest {
   }
 
   @Test fun newLeaseAndPauseInvalidateOldGateTicket() {
-    val s = PrivacyLeaseState()
+    val s = state()
     s.resume(1)
-    val old = s.arm(1, "runtime")
+    val old = s.arm(1, "runtime", expiry)
     s.pause(1)
     s.resume(2)
     val gate = s.gateTicket(2, "", "runtime")
-    val next = s.arm(2, "runtime")
+    val next = s.arm(2, "runtime", expiry)
     assertFalse(s.clearAtGate(2, "", "runtime", gate))
     assertFalse(s.seal(old))
     assertEquals(-1, s.gateTicket(2, old, "runtime"))
@@ -64,9 +132,9 @@ class PrivacyLeaseStateTest {
   }
 
   @Test fun previousRuntimeCanRecoverButNotFromInactiveActivity() {
-    val s = PrivacyLeaseState()
+    val s = state()
     s.resume(1)
-    val lease = s.arm(1, "old-runtime")
+    val lease = s.arm(1, "old-runtime", expiry)
     assertEquals(-1, s.gateTicket(1, lease, "new-runtime"))
     val gate = s.gateTicket(1, "", "new-runtime")
     assertTrue(gate >= 0)
@@ -77,7 +145,7 @@ class PrivacyLeaseStateTest {
   }
 
   @Test fun lifecycleRevisionChangesOnRecreationEvenWithoutPause() {
-    val s = PrivacyLeaseState()
+    val s = state()
     assertFalse(s.active)
     assertTrue(s.resume(1))
     val first = s.revision
