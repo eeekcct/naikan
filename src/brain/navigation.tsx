@@ -16,10 +16,10 @@ import {router} from 'expo-router';
 import {useLibrary} from './session';
 import {openVerification,copyVerificationCode} from './account-session';
 import type {ConnectionStage} from './connection-error';
-import {HistoryOrigin,useTabHistory} from './tab-history-context';
+import {HistoryOrigin,useShelfRegistration,useTabHistory} from './tab-history-context';
 import {canonical,active,search,views,type Brain,type Obj} from './model';
 import {Action,Copy,Heading,Objects,ObjectDetail,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
-import {encodePins,readPins,entryTab,decodeTabs,defaultTabs,resolveTab,scope,ICONS,tabId,type Tab} from './tabs';
+import {shelfDestination,encodePins,readPins,entryTab,decodeTabs,defaultTabs,resolveTab,scope,ICONS,tabId,type Tab} from './tabs';
 import {readTabs,writeTabs} from './tab-storage';
 import {HOME_SECTIONS,defaultHome,decodeHome,dropHome,moveHome,type HomeSection} from './home-preferences';
 import {readHome,writeHome} from './home-storage';
@@ -264,6 +264,20 @@ function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair
  async function savePins(next:Tab[]){if(!b.source.sessionOnly)await writeTabs(key,encodePins(b,next));setTabs(next);setEditing(false);replace(undefined);}
  useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readTabs(key)).then(raw=>{if(!live)return;const saved=readPins(b,raw);if(saved)setTabs(saved);else if(raw!==null&&raw!=='null')setWarning('Saved tabs are invalid; using defaults.');},()=>{if(live)setWarning('Could not load saved tabs.');}).finally(()=>{if(live)setReady(true);});return()=>{live=false;};},[key,b]);
  useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readHome(key)).then(raw=>{if(!live)return;const value=decodeHome(raw);if(value)setHome(value);else if(raw!==null)setHomeWarning('Saved home preferences are invalid; using defaults.');},()=>{if(live)setHomeWarning('Could not load home preferences.');}).finally(()=>{if(live)setHomeReady(true);});return()=>{live=false;};},[key,b.source.sessionOnly]);
+ const registerShelf=useShelfRegistration();
+ useEffect(()=>{
+  if(!registerShelf||!ready)return;
+  const shelf=shelfDestination(b,tabs);
+  if(!shelf)return;
+  registerShelf({brain:b,select(){
+   if(tabs.includes(shelf))setSelected(tabId(shelf));
+   else {setExtra(shelf);setSelected('extra');}
+   setEditing(false);
+   setEditingHome(false);
+   replace(undefined);
+  }});
+  return ()=>registerShelf();
+ },[b,tabs,ready,registerShelf]);
  const entries=[{id:'home',label:t('Home'),icon:'home' as const},...tabs.map(t=>({id:tabId(t),label:t.label,icon:t.icon})),{id:'more',label:t('More'),icon:'more' as const}];
  const chosen=selected==='extra'?extra:tabs.find(t=>tabId(t)===selected),target=chosen?resolveTab(b,chosen):null;
  return <SafeAreaView style={{flex:1,backgroundColor:c.bg}} edges={['top','bottom','left','right']}><HistoryOrigin.Provider value={selected}><Screen key={selected+(editing?'edit':editingHome?'setup':'')}>{selected==='home'?<Home b={b} sections={home} onMore={()=>setSelected('more')}/>:selected==='more'?editingHome?<HomeEditor sections={home} sessionOnly={!!b.source.sessionOnly} onSave={async next=>{if(!b.source.sessionOnly)await writeHome(key,JSON.stringify(next));setHome(next);setHomeWarning('');setEditingHome(false);}}/>:editing?<Editor b={b} tabs={tabs.filter(x=>tabId(x)!==repair)} replacing={!!repair} onSave={savePins}/>:<><SourceSettings top/><QuickBrowse b={b}/><NavigationIssues b={b}/>{(b.entryPoints??[]).filter(e=>!e.unavailable&&!tabs.some(t=>t.entry===e.id&&resolveTab(b,t))).map(e=><Action key={e.id} label={e.label} onPress={()=>{setExtra(entryTab(b,e));setSelected('extra');}}/>)}{ready?<><Section title={t("Navigation")}/>{process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1'&&!b.source.sessionOnly?<Action label={t('Independent tab preview')} onPress={()=>router.push('/workspace/home')}/>:null}{homeReady?<QuietRow label={t("Edit home")} icon="grid" onPress={()=>setEditingHome(true)}/>:null}{homeWarning?<Copy muted>{t(homeWarning)}</Copy>:null}{b.source.sessionOnly?<Copy muted size={12}>{t("Tab preferences are session-only.")}</Copy>:null}<QuietRow label={t("Edit tabs")} icon="grid" onPress={()=>setEditing(true)}/><QuietRow label={t("Use Brain defaults")} icon="refresh" onPress={()=>{const next=defaultTabs(b);(b.source.sessionOnly?Promise.resolve():writeTabs(key,'null')).then(()=>{setTabs(next);setWarning('');},()=>setWarning('Could not reset tabs.'));}}/></>:<Copy muted>{t("Loading preferences…")}</Copy>}{warning?<Copy muted>{t(warning)}</Copy>:null}<ReadingOptions settings/><SourceSettings/></>:target?<ViewBoundary key={selected}>{target.object.status!=='active'?<Copy muted size={12}>{target.object.status}</Copy>:null}{target.projection?<ViewPanel b={b} o={target.object} index={-1} projectionId={target.projection}/>:target.index===undefined?<ObjectDetail b={b} o={target.object}/>:<ViewPanel b={b} o={target.object} index={target.index}/>}</ViewBoundary>:<><Copy muted>{t("This tab is unavailable. Its target may have been removed.")}</Copy><Pill title={l('Choose a new destination','リンク先を選び直す')} press={()=>{replace(selected);setSelected('more');setEditing(true);}}/>

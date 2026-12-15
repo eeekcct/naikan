@@ -6,7 +6,7 @@ import { safePath } from '../brain/model';
 import { SectionTitle } from '../brain/design';
 import { Skeleton, Empty, useLabel, Pill } from '../brain/controls';
 import { Note } from '../brain/viewer-controls';
-import { Document, Screen } from '../brain/ui';
+import { Document, StackPage } from '../brain/ui';
 export default function FileScreen() {
   const { t } = useLanguage(),
     l = useLabel(),
@@ -34,7 +34,7 @@ export default function FileScreen() {
   const parts = selected.split('/'),
     name = parts.pop();
   return (
-    <Screen>
+    <StackPage>
       {name ? <SectionTitle>{name}</SectionTitle> : null}
       {parts.length ? <Note>{parts.join('  ›  ')}</Note> : null}
       {!selected || !/\.(md|markdown|txt|csv|json|yaml|yml|log)$/i.test(selected) ? (
@@ -64,6 +64,6 @@ export default function FileScreen() {
       ) : (
         <Document text={state.text} markdown={/\.(md|markdown)$/i.test(selected)} />
       )}
-    </Screen>
+    </StackPage>
   );
 }
