@@ -3,7 +3,16 @@ package expo.modules.naikanprivacy
 // Pure lease/lifecycle policy, used by the Android cover and JVM regression tests.
 // Activity generations are unique within the process. Only the currently resumed
 // generation may obtain a ticket, release a cover or clear a lease at a safe root.
-internal class PrivacyLeaseState {
+internal class PrivacyLeaseState(
+  private val elapsedMs: () -> Long,
+  private val wallMs: () -> Long
+) {
+  // Set once at open. Sleep counts toward expiry and a clock rollback
+  // or repeated foreground transitions cannot extend the original lifetime.
+  private var expiresAtMs = 0L
+  private var elapsedDeadlineMs = 0L
+  private var released = false
+  private fun unexpired() = elapsedMs() < elapsedDeadlineMs && wallMs() < expiresAtMs
   private var nextLease = 0L
   private var leaseId = ""
   private var leaseOwner = ""
@@ -19,6 +28,7 @@ internal class PrivacyLeaseState {
   private fun lifecycleChanged() { epoch++; revision++ }
   fun resume(generation: Long): Boolean {
     if (activeGeneration == generation) return false
+    if (generation != leaseGeneration) released = false
     activeGeneration = generation
     lifecycleChanged()
     return true
@@ -30,10 +40,13 @@ internal class PrivacyLeaseState {
     return true
   }
   fun isActive(generation: Long) = activeGeneration == generation
-  fun arm(generation: Long, owner: String): String {
+  fun arm(generation: Long, owner: String, expiresAt: Long): String {
     check(isActive(generation)) { "Activity is not active" }
     leaseId = (++nextLease).toString()
     leaseOwner = owner
+    expiresAtMs = expiresAt
+    elapsedDeadlineMs = elapsedMs() + (expiresAt - wallMs()).coerceAtLeast(0L)
+    released = false
     leaseGeneration = generation
     sealed = false
     epoch++
@@ -43,11 +56,17 @@ internal class PrivacyLeaseState {
     if (isActive(generation) && hasLease && !sealed && leaseId == lease) epoch else -1
   fun release(generation: Long, lease: String, expectedEpoch: Int): Boolean {
     if (expectedEpoch < 0 || ticket(generation, lease) != expectedEpoch) return false
-    // A retained session may survive Activity recreation, but only a fresh
-    // authorization ticket for the resumed generation may rebind its lease.
+    if (!unexpired()) return false
+    // A recreated Activity needs a current local ticket from the retained reader.
+    released = true
     leaseGeneration = generation
     return true
   }
+  // Only the same live reader may return before JS processes the resume.
+  fun canResumeImmediately(generation: Long, observingOwners: Set<String>): Boolean =
+    isActive(generation) && hasLease && !sealed && generation == leaseGeneration &&
+      released && leaseOwner in observingOwners && unexpired()
+
   fun seal(lease: String): Boolean {
     if (!hasLease || leaseId != lease) return false
     sealed = true

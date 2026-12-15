@@ -46,8 +46,12 @@ The Device Flow challenge offers a user-initiated Copy authorization code action
 ## Git object formats
 The reader supports both 40-character SHA-1 and 64-character SHA-256 Git object IDs, pins one format from the commit, and rejects inconsistent tree/blob IDs. Blob verification hashes the exact `blob <byte-length>\\0` header plus raw bytes with the corresponding algorithm. Brain Protocol index SHA-256 checks remain independent and unchanged. No repository reuses content or index bytes across sessions.
 
-## Live repository revalidation and private reading session
+## Repository session lifetime
 
-Live native repository views recheck current GitHub App installation membership (stable repository ID, normalized name and visibility) every 60 seconds while active and immediately on foreground return, using the existing token. Moving to the background cancels the current check; resuming always starts a fresh check, and late responses are ignored. Only one current check is in flight; a 15-second deadline, denial, changed visibility/name, or inability to verify closes the current source and clears session state. A successful empty inventory is distinct from a failed inventory request. Closing, refreshing, switching, signing out or changing the Client ID aborts old checks; late results cannot reopen a source. Token expiry still closes the view. OS scheduling and API availability can delay revocation detection.
+Opening or explicitly refreshing a repository verifies installation membership, ID, name and visibility. A live reader keeps that in-memory snapshot until the original access token expires, the user closes or replaces the session, or a request is denied. There is no recurring membership poll or network check on foreground return. An offline reader can keep using already loaded content. An uncached read can fail without discarding the session.
+
+GitHub-side changes are not detected immediately. Loaded content can remain readable after revocation until expiry or a denied request. HTTP 401, 403 (including rate limiting) or 404 closes the snapshot. A subsequent open checks membership again. Logout, account changes and source switches still cancel the old reader. Nothing is restored from disk after process death.
+
+Android checks the original deadline against both wall time and elapsed time including sleep. Returning to the same Activity and observed session can uncover the reader immediately. A recreated Activity requires a current local ticket from the retained reader. See [Android acceptance](android-recents-retest.md).
 
 Repository reading positions are held in a bounded per-Brain memory map, surviving navigation away from a work and back while that Brain remains open. The map is cleared on session abort and is never serialized. Reloading, closing, switching or logout discards it. Physical device retesting of foreground return, denial and position restoration is required.

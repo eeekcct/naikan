@@ -1,12 +1,12 @@
 export interface PrivacyBridge {
- arm():Promise<string>;
+ arm(expiresAt:number):Promise<string>;
  ticket(lease:string):Promise<number>;
  release(lease:string,epoch:number):Promise<boolean>;
  seal(lease:string):Promise<void>;
 }
 export type PrivacyLease={bridge:PrivacyBridge;id:Promise<string>;owner:AbortSignal};
-export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal):PrivacyLease {
- const id=bridge.arm(),lease={bridge,id,owner};
+export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal,expiresAt:number):PrivacyLease {
+ const id=bridge.arm(expiresAt),lease={bridge,id,owner};
  const seal=()=>{void id.then(value=>bridge.seal(value)).catch(()=>{});};
  if(owner.aborted)seal();else owner.addEventListener('abort',seal,{once:true});
  return lease;
@@ -42,4 +42,28 @@ export function observePrivacyActivity(bridge:PrivacyActivityBridge,onState:(sta
  async function refresh(){try{apply(await bridge.activityState());}catch{if(live)onError();}}
  void refresh();
  return {refresh,stop(){live=false;sub.remove();}};
+}
+
+// Rebind the existing reader locally. A new lifecycle revision supersedes
+// pending native calls even if pause and resume arrived as a single event.
+export function watchPrivacyLease(bridge:PrivacyActivityBridge,lease:PrivacyLease,onClosed:()=>void){
+ let current:AbortController|undefined;
+ const activity=observePrivacyActivity(bridge,state=>{
+  current?.abort();
+  if(!state.active||lease.owner.aborted)return;
+  current=new AbortController();
+  void reveal(current.signal);
+ },onClosed);
+ async function reveal(signal:AbortSignal){
+  try{
+   const epoch=await privacyTicket(lease,signal);
+   if(epoch>=0&&await releasePrivacy(lease,epoch,signal))return;
+  }catch{/* A replaced Activity can also reject a pending native operation. */}
+  if(signal.aborted||lease.owner.aborted)return;
+  // A newer native revision can precede its event. Refresh before treating
+  // a rejected ticket as expiry or loss of the current reader.
+  await activity.refresh();
+  if(!signal.aborted&&!lease.owner.aborted)onClosed();
+ }
+ return ()=>{current?.abort();activity.stop();};
 }
