@@ -29,15 +29,31 @@ const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
 const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const lfsPointer = (text: string) => /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r\n|\n|\r|$)/.test(text);
 const whitespace = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+const titleKey = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
 // Only collapse a leading heading when its text is already displayed outside
 // the document. Keep the original blocks and paragraph anchors intact.
 export function titleOffset(first: Block | undefined, title?: string): 0 | 1 {
   if (!title || first?.kind !== 'heading') return 0;
-  const key = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
   const hasAction = (node: Inline): boolean => node.kind === 'link' || node.kind === 'image' ||
     ('children' in node && node.children.some(hasAction));
-  const expected = key(title);
-  return expected && key(first.heading.text) === expected && !first.inlines.some(hasAction) ? 1 : 0;
+  const expected = titleKey(title);
+  return expected && titleKey(first.heading.text) === expected && !first.inlines.some(hasAction) ? 1 : 0;
+}
+
+// A collected first chapter may start with the work title, an H1 repeating it,
+// and a short introduction before the actual chapter heading. Never skip prose
+// or renumber paragraphs, including when resuming inside the introduction.
+export function chapterBlocks(blocks: Block[], work: string, title: string, start: number) {
+  const first = blocks[0];
+  const repeatedWork = first?.kind === 'paragraph' && titleKey(renderedText(first.inlines)) === titleKey(work)
+    && blocks[1]?.kind === 'heading' && blocks[1].heading.level === 1 && titleOffset(blocks[1], work);
+  if (repeatedWork) {
+    const chapter = blocks[2]?.kind === 'paragraph' ? 3 : 2;
+    if (titleOffset(blocks[chapter], title)) {
+      return blocks.filter((_, i) => i >= start && i !== 1 && i !== chapter);
+    }
+  }
+  return blocks.slice(Math.max(start, titleOffset(first, title)));
 }
 
 const slug = (text: string) => whitespace(text).toLowerCase().replace(/ /g, '-').replace(/[^\p{L}\p{N}\p{M}_-]/gu, '') || 'section';

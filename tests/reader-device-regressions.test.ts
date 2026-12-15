@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {verticalTitle} from '../src/brain/chapters';
-import {documentModel,titleOffset} from '../src/core/reader-content';
+import {chapterBlocks,documentModel,titleOffset} from '../src/core/reader-content';
 import {utf8,openBrain} from '../src/brain/model';
 import {demoSource} from '../src/brain/fixture';
 import {timelineRows,formatTimelineDate} from '../src/brain/timeline';
@@ -36,4 +36,15 @@ test('vertical titles keep author numbering without prepending another chapter n
  expect(verticalTitle('第１２章',12,true)).toBe('第１２章');
  expect(verticalTitle('Chapter IV',4,false)).toBe('Chapter IV');
  expect(verticalTitle('海の朝',1,true)).toBe('第1章　海の朝');
+});
+
+test('collected first chapter keeps its introduction, bookmark indexes and later headings',()=>{
+ const r=documentModel(utf8('短編集\n\n# 短編集\n\n全三話・完結\n\n## 第一話 朝\n\n本文\n\n## 第一話 朝'),'markdown');
+ if(r.status!=='ready')throw Error('Missing document');
+ const original=r.document.blocks;
+ expect(chapterBlocks(original,'短編集','第一話 朝',0)).toEqual([original[0],original[2],original[4],original[5]]);
+ expect(chapterBlocks(original,'短編集','第一話 朝',2)).toEqual([original[2],original[4],original[5]]);
+ expect(chapterBlocks(original,'短編集','第一話 朝',4)).toEqual(original.slice(4));
+ expect(chapterBlocks(original,'別作品','第一話 朝',0)).toEqual(original);
+ expect(original[4]).toMatchObject({paragraphIndex:2});
 });
