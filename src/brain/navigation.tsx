@@ -8,8 +8,8 @@ import {bodySearch} from './body-search';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {hasLegacyCopies,deleteLegacyCopies} from './source-storage';
 import {useLanguage} from './language';
-import {useEffect,useState} from 'react';
-import {Image,Linking,Pressable,Text,TextInput,View} from 'react-native';
+import {useEffect,useRef,useState} from 'react';
+import {AccessibilityInfo,Alert,Image,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Glyph,SectionTitle,QuietRow} from './design';
 import {router} from 'expo-router';
@@ -29,8 +29,38 @@ function LanguageSettings(){const {t,preference,choose,warning}=useLanguage(),c=
 function ClientIdSettings(){const {t}=useLanguage();const s=useLibrary(),c=useColors(),[draft,setDraft]=useState(s.account.clientId??'');
  return <View style={{gap:8}}><Copy muted size={12}>{t('Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.')}</Copy><TextInput accessibilityLabel={t('GitHub App Client ID')} value={draft} onChangeText={setDraft} editable={!!s.account.configurationReady&&!s.account.working&&!s.busy} autoCapitalize="none" autoCorrect={false} maxLength={100} placeholder="GitHub App Client ID" placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:8}}/>{s.account.configurationReady&&!s.account.working&&!s.busy?<><Action label={t('Save Client ID')} onPress={()=>s.configureAccount(draft)}/>{s.account.clientId||s.account.configurationBlocked?<Action label={t('Remove Client ID')} onPress={()=>{setDraft('');s.configureAccount('');}}/>:null}<Copy muted size={12}>{t('Changing or removing the Client ID signs out the current account on this device.')}</Copy></>:<Copy muted>{t('Loading…')}</Copy>}</View>;
 }
-function DeviceChallenge({code}:{code:string}){const {t}=useLanguage(),c=useColors(),[browserError,setBrowserError]=useState(false),[copied,setCopied]=useState<'idle'|'copied'|'failed'>('idle');
- return <><Copy>{t('Enter this code on GitHub:')}</Copy><Copy size={28}>{code}</Copy><Action label={t('Copy authorization code')} onPress={()=>{setCopied('idle');void copyVerificationCode(code).then(ok=>setCopied(ok?'copied':'failed'),()=>setCopied('failed'));}}/>{copied!=='idle'?<Text accessibilityLiveRegion="polite" style={{color:c.muted,fontSize:12}}>{t(copied==='copied'?'Authorization code copied.':'Could not copy code. Long-press the code to select it.')}</Text>:null}<Action label={t('Open GitHub authorization')} onPress={()=>{setBrowserError(false);void openVerification().catch(()=>setBrowserError(true));}}/><Copy muted size={12}>https://github.com/login/device</Copy>{browserError?<Copy muted>{t('Could not open the browser. Open the address manually.')}</Copy>:null}</>;
+function DeviceChallenge({code}:{code:string}){
+ const {t}=useLanguage(),c=useColors();
+ const [browserError,setBrowserError]=useState(false),[copied,setCopied]=useState(false);
+ const attempt=useRef(0);
+ const reset=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+ useEffect(()=>()=>{attempt.current+=1;clearTimeout(reset.current);},[]);
+ async function copy(){
+  const id=++attempt.current;
+  const ok=await copyVerificationCode(code).catch(()=>false);
+  if(id!==attempt.current)return;
+  clearTimeout(reset.current);
+  setCopied(ok);
+  if(!ok){
+   Alert.alert(t('Could not copy code. Long-press the code to select it.'));
+   return;
+  }
+  AccessibilityInfo.announceForAccessibility(t('Authorization code copied.'));
+  reset.current=setTimeout(()=>setCopied(false),2000);
+ }
+ const label=t('Copy authorization code');
+ return <>
+  <Copy>{t('Enter this code on GitHub:')}</Copy>
+  <Copy size={28}>{code}</Copy>
+  <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={copy}
+   style={({pressed})=>({...row,minHeight:44,paddingVertical:10,paddingHorizontal:14,gap:12,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}>
+   <Text style={{flex:1,color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text>
+   <View style={{width:20,height:20}}><Glyph name={copied?'check':'copy'} color={c.accent} size={20}/></View>
+  </Pressable>
+  <Action label={t('Open GitHub authorization')} onPress={()=>{setBrowserError(false);void openVerification().catch(()=>setBrowserError(true));}}/>
+  <Copy muted size={12}>https://github.com/login/device</Copy>
+  {browserError?<Copy muted>{t('Could not open the browser. Open the address manually.')}</Copy>:null}
+ </>;
 }
 const stageLabel:Record<ConnectionStage,string>={authorization:'Authorization check',repository:'Repository metadata',commit:'Commit resolution',tree:'Git tree',blob:'Git blob',brain:'Brain manifest or index',session:'Session'};
 function ConnectionIssuePanel(){const {t}=useLanguage(),{connectionIssue:issue}=useLibrary();if(!issue)return null;return <View style={{gap:4}}><Copy muted size={13}>{t('Connection diagnostics')}</Copy><Copy size={13}>{t(stageLabel[issue.stage])} · {t(issue.reason)}{issue.status!==undefined?' · HTTP '+issue.status:''}</Copy><Copy muted size={12}>{t('Diagnostics omit repository names, response bodies and credentials.')}</Copy></View>;}
