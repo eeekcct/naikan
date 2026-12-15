@@ -37,13 +37,18 @@ export function useReadingStyle() {
     },
   };
 }
-export function ReadingOptions({ settings = false }: { settings?: boolean }) {
+type PositionOption = { enabled: boolean; sessionOnly: boolean; toggle: () => void };
+export function ReadingOptions({ settings = false, position }: { settings?: boolean; position?: PositionOption }) {
   const { p, update, font, bg } = useReadingStyle(),
     l = useLabel(),
     [open, set] = useState(false),
     [map, show] = useState(false),
     c = useColors();
   const label = l('Display and reading', '表示と読書');
+  const percent = Math.round(p.scale * 100);
+  function resize(delta: number) {
+    update({ scale: Math.min(180, Math.max(80, percent + delta)) / 100 });
+  }
   return (
     <>
       {settings ? (
@@ -97,6 +102,102 @@ export function ReadingOptions({ settings = false }: { settings?: boolean }) {
               </Text>
             )}
           </View>
+          <View style={{ ...row, gap: 10 }}>
+            <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600', flex: 1 }}>
+              {l('Text size', '文字サイズ')}
+            </Text>
+            {[-10, 10].map((step) => (
+              <View key={step} style={row}>
+                {step > 0 ? (
+                  <Text style={{ color: c.fg, fontVariant: ['tabular-nums'], minWidth: 50, textAlign: 'center' }}>
+                    {percent}%
+                  </Text>
+                ) : null}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    step > 0
+                      ? l('Increase text size', '文字を大きくする')
+                      : l('Decrease text size', '文字を小さくする')
+                  }
+                  disabled={percent + step < 80 || percent + step > 180}
+                  accessibilityState={{ disabled: percent + step < 80 || percent + step > 180 }}
+                  onPress={() => resize(step)}
+                  style={({ pressed }) => ({
+                    backgroundColor: c.fill,
+                    borderRadius: 12,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    minWidth: 48,
+                    minHeight: 44,
+                    opacity: percent + step < 80 || percent + step > 180 ? 0.4 : pressed ? 0.7 : 1,
+                  })}
+                >
+                  <Text style={{ fontSize: step > 0 ? 18 : 15, color: c.fg }}>{step > 0 ? 'A＋' : 'A−'}</Text>
+                </Pressable>
+              </View>
+            ))}
+          </View>
+          <View style={wrap}>
+            {[80, 100, 120, 140, 160, 180].map((value) => (
+              <Pill
+                key={value}
+                title={value + '%'}
+                active={value === percent}
+                press={() => update({ scale: value / 100 })}
+              />
+            ))}
+          </View>
+          {position ? (
+            <View
+              style={{
+                ...row,
+                borderColor: c.line,
+                borderTopWidth: 1,
+                borderBottomWidth: 1,
+                paddingVertical: 12,
+                gap: 12,
+              }}
+            >
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={{ color: c.fg, fontSize: 15, fontWeight: '500' }}>
+                  {l('Auto-save reading position', '読書位置の自動保存')}
+                </Text>
+                <Text style={{ color: c.muted, fontSize: 12 }}>
+                  {position.sessionOnly
+                    ? l('Only while this Brain is open', 'この Brain を開いている間のみ')
+                    : l('Save on this device as you read', '読み進めた位置をこの端末に保存')}
+                </Text>
+              </View>
+              <Pressable
+                accessibilityRole="switch"
+                accessibilityLabel={l('Auto-save reading position', '読書位置の自動保存')}
+                aria-checked={position.enabled}
+                onPress={position.toggle}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
+                <View
+                  style={{
+                    width: 48,
+                    height: 28,
+                    borderRadius: 14,
+                    padding: 3,
+                    backgroundColor: position.enabled ? c.accent : c.line,
+                    alignItems: position.enabled ? 'flex-end' : 'flex-start',
+                  }}
+                >
+                  <View
+                    style={{
+                      width: 22,
+                      height: 22,
+                      borderRadius: 11,
+                      backgroundColor: position.enabled ? c.onAccent : c.surface,
+                    }}
+                  />
+                </View>
+              </Pressable>
+            </View>
+          ) : null}
           <SectionTitle>{l('Page', 'ページ')}</SectionTitle>
           <View style={wrap}>
             {[l('System', '端末'), l('White', '白'), l('Paper', '生成り'), l('Black', '黒')].map(
@@ -112,17 +213,6 @@ export function ReadingOptions({ settings = false }: { settings?: boolean }) {
                 title={vertical ? l('Vertical', '縦書き') : l('Horizontal', '横書き')}
                 active={p.vertical === vertical}
                 press={() => update({ vertical })}
-              />
-            ))}
-          </View>
-          <SectionTitle>{l('Text size', '文字サイズ')}</SectionTitle>
-          <View style={wrap}>
-            {[0.8, 1, 1.2, 1.4, 1.6, 1.8].map((scale) => (
-              <Pill
-                key={scale}
-                title={Math.round(scale * 100) + '%'}
-                active={Math.abs(scale - p.scale) < 0.01}
-                press={() => update({ scale })}
               />
             ))}
           </View>

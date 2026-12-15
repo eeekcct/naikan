@@ -1,7 +1,8 @@
+import { MapControls, inset, bottomInset } from './map-controls';
 import { useState, useMemo } from 'react';
 import { View, Text, Pressable } from 'react-native';
 import { type Run, type RunSummary, runPage, runPageSize, trackColumns, trackView, clock } from './runs';
-import { type Point, geographicProjection } from './geographic';
+import { type Point, geographicProjection, initialViewport, clipSegment } from './geographic';
 import { GeographicView } from './geographic-view';
 import { useLocalMap, Stroke } from './offline-maps';
 import { Pill, useLabel, row, Sheet, wrap } from './controls';
@@ -13,8 +14,9 @@ function simplify(lines: Point[][], budget: number) {
   return lines.slice(0, budget).map((line) => line.filter((_, i) => i % stride === 0 || i === line.length - 1));
 }
 function Routes({ runs, focus, small = false }: { runs: Run[]; focus?: Run; small?: boolean }) {
+  const [vp, change] = useState(initialViewport);
   const [width, set] = useState(0),
-    height = small ? 69 : 220,
+    height = small ? 69 : 260,
     c = useColors();
   const sets = useMemo(
     () =>
@@ -30,10 +32,11 @@ function Routes({ runs, focus, small = false }: { runs: Run[]; focus?: Run; smal
     () =>
       geographicProjection(
         sets.flatMap((x) => x.lines),
-        width,
-        height,
+        small ? width : width - inset,
+        small ? height : height - bottomInset(width),
+        vp,
       ),
-    [sets, width, height],
+    [sets, width, height, small, vp],
   );
   const local = useLocalMap(small ? undefined : project, width, height);
   return (
@@ -57,7 +60,7 @@ function Routes({ runs, focus, small = false }: { runs: Run[]; focus?: Run; smal
                     color = active ? (c.dark ? '#6ddbc2' : '#007563') : c.muted;
                   const b = i ? project(line[i - 1]) : null;
                   if (!b)
-                    return (
+                    return a.x < 0 || a.y < 0 || a.x > width || a.y > height ? null : (
                       <View
                         key={i}
                         style={{
@@ -71,13 +74,21 @@ function Routes({ runs, focus, small = false }: { runs: Run[]; focus?: Run; smal
                         }}
                       />
                     );
-                  return Math.abs(a.wrappedLongitude - b.wrappedLongitude) > 180 ? null : (
-                    <Stroke key={i} a={a} b={b} color={color} weight={small ? 1.5 : active ? 3 : 1} />
+                  const segment = clipSegment(a, b, width, height);
+                  return !segment || Math.abs(a.wrappedLongitude - b.wrappedLongitude) > 180 ? null : (
+                    <Stroke
+                      key={i}
+                      a={segment[0]}
+                      b={segment[1]}
+                      color={color}
+                      weight={small ? 1.5 : active ? 3 : 1}
+                    />
                   );
                 }),
               ),
             )
           : null}
+        {!small && project ? <MapControls width={width} viewport={vp} change={change} /> : null}
       </View>
       {local.credit}
     </>
@@ -89,9 +100,9 @@ function Detail({ run, close }: { run: Run; close: () => void }) {
     l = useLabel();
   const stats = [
     [l('Duration', '時間'), clock(run.seconds)],
-    [l('Avg. pace', '平均ペース'), run.pace === undefined ? '—' : clock(run.pace) + ' /km'],
-    [l('Avg. heart rate', '平均心拍'), run.pulse === undefined ? '—' : run.pulse + ' bpm'],
-    [l('Ascent', '累積上昇'), run.gain === undefined ? '—' : run.gain + ' m'],
+    [l('Average pace', '平均ペース'), run.pace === undefined ? '—' : clock(run.pace) + ' /km'],
+    [l('Average heart rate', '平均心拍数'), run.pulse === undefined ? '—' : run.pulse + ' bpm'],
+    [l('Ascent', '獲得標高'), run.gain === undefined ? '—' : run.gain + ' m'],
   ];
   return (
     <Sheet
@@ -169,7 +180,7 @@ export function RunList({ runs, map }: { runs: RunSummary[]; map: boolean }) {
   return (
     <>
       <Text style={{ color: c.muted }}>
-        {l('Time', '時間')}　{timed.length ? clock(timed.reduce((s, r) => s + r.seconds!, 0)) : '—'}
+        {l('Total duration', '合計時間')}　{timed.length ? clock(timed.reduce((s, r) => s + r.seconds!, 0)) : '—'}
         {timed.length !== runs.length ? ' · ' + timed.length + ' / ' + runs.length : ''}
       </Text>
       {map ? (
@@ -208,7 +219,7 @@ export function RunList({ runs, map }: { runs: RunSummary[]; map: boolean }) {
             {!map && r.segments.length ? <Routes runs={[r]} small /> : null}
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={{ color: c.muted, fontSize: 12 }}>
-                {r.date} UTC{!r.segments.length ? ' · GPS —' : ''}
+                {r.date} UTC{!r.segments.length ? l(' · No GPS', ' · GPSなし') : ''}
               </Text>
               {r.name ? <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>{r.name}</Text> : null}
               <Text style={{ color: c.fg }}>

@@ -1,3 +1,4 @@
+import { fieldName, metricTitle, intervalTitle, timeFormat } from './activity-labels';
 import { runDistanceColumn, runRows } from './runs';
 import { RunList } from './run-views';
 import { useMemo, useState } from 'react';
@@ -21,7 +22,7 @@ export function ActivityView({
   v: Spec;
   geo?: Spec;
 }) {
-  const { t } = useLanguage(),
+  const { t, language } = useLanguage(),
     l = useLabel(),
     c = useColors();
   const [range, set] = useState<Range>('all'),
@@ -63,6 +64,7 @@ export function ActivityView({
   const result = rollup(data, columns, config),
     total = metric(data, columns, field, operation);
 
+  const format = operation === 'count' ? undefined : timeFormat(field, total.unit);
   const maps = geo && data.length <= 2000 ? geo : undefined;
   const current = mode === 'map' && !maps && !runs ? 'list' : mode;
   const ranges: Record<Range, string> = {
@@ -120,7 +122,7 @@ export function ActivityView({
           {choices.map((i) => (
             <Pill
               key={i}
-              title={t(columns[i].name)}
+              title={fieldName(columns[i].name, language)}
               active={field === columns[i].name}
               press={() => choose(columns[i].name)}
             />
@@ -128,10 +130,11 @@ export function ActivityView({
         </View>
       ) : null}
       <SectionTitle detail={data.length + l(data.length === 1 ? ' record' : ' records', '件')}>
-        {t(operation)} · {t(field)}
+        {metricTitle(field, operation, language)}
       </SectionTitle>
       <Text style={{ color: c.fg, fontSize: 28, fontWeight: '600' }}>
-        {total.value ?? '—'} {total.unit}
+        {total.value === null ? '—' : format ? format(total.value) : total.value}
+        {!format && total.unit && total.unit !== '1' ? ' ' + total.unit : ''}
       </Text>
       {total.count !== total.rows ? (
         <Text style={{ color: c.muted }}>
@@ -143,9 +146,10 @@ export function ActivityView({
           <ColumnChart
             key={JSON.stringify([field, label, range])}
             items={result.buckets}
-            unit={result.buckets[0]?.unit}
-            title={t(String(config.interval)) + ' · ' + t(field)}
-            note={'UTC · ' + result.missing + t(' rows without time')}
+            unit={operation === 'count' ? undefined : result.buckets[0]?.unit}
+            formatValue={format}
+            title={intervalTitle(String(config.interval), field, language)}
+            note={result.missing ? 'UTC · ' + result.missing + t(' rows without time') : 'UTC'}
           />
           <Pill title={l('View records for this period', 'この期間の記録を見る')} press={() => show('list')} />
         </>
@@ -173,7 +177,7 @@ export function ActivityView({
             <Sheet title={date(selected[time])} close={() => inspect(undefined)}>
               {columns.map((col, i) => (
                 <View key={i}>
-                  <SectionTitle>{col.name}</SectionTitle>
+                  <SectionTitle>{fieldName(col.name, language)}</SectionTitle>
                   <Text selectable style={{ color: c.fg }}>
                     {selected[i] ? selected[i] + ' ' + (col.unit ?? '') : '—'}
                   </Text>
