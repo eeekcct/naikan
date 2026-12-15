@@ -31,6 +31,7 @@ object PrivacyCover {
   private val leases = PrivacyLeaseState(SystemClock::elapsedRealtime, System::currentTimeMillis)
   private val handler = Handler(Looper.getMainLooper())
   val observers = ConcurrentHashMap<String, (Map<String, Any>) -> Unit>()
+  val cancelObservers = ConcurrentHashMap<String, (String) -> Unit>()
   private fun state(a: Activity) = states.getOrPut(a) { State(++nextGeneration) }
   fun activityState(): Map<String, Any> = mapOf("revision" to leases.revision, "active" to leases.active)
   // Dispatch after the native lifecycle callback returns so React can attach
@@ -48,6 +49,19 @@ object PrivacyCover {
     val loading = leases.isActive(s.generation)
     val status = requireNotNull(cover.findViewById<View>(R.id.naikan_cover_status))
     status.visibility = if (loading) View.VISIBLE else View.GONE
+    val cancel = requireNotNull(cover.findViewById<View>(R.id.naikan_cover_cancel))
+    val request = leases.pendingOpening(s.generation)
+    cancel.visibility = if (request != null) View.VISIBLE else View.GONE
+    cancel.setOnClickListener {
+      if (request == null) return@setOnClickListener
+      val notify = cancelObservers[request.owner] ?: return@setOnClickListener
+      // Block stale releases before notifying JS. Only the safe index gate
+      // may remove the cover after the active request has been aborted.
+      if (leases.cancelOpening(s.generation, request)) {
+        cancel.visibility = View.GONE
+        notify(request.id)
+      }
+    }
     val title = a.getString(R.string.naikan_cover_title)
     cover.contentDescription = if (loading) "$title, ${a.getString(R.string.naikan_cover_loading)}" else title
   }
@@ -171,10 +185,17 @@ class NaikanPrivacyModule : Module() {
   private fun activity() = appContext.currentActivity ?: error("Activity unavailable")
   override fun definition() = ModuleDefinition {
     Name("NaikanPrivacy")
-    Events("onPrivacyActivityChanged")
+    Events("onPrivacyActivityChanged", "onOpeningCancelled")
+    OnStartObserving("onOpeningCancelled") {
+      PrivacyCover.cancelObservers[runtimeId] = { id -> sendEvent("onOpeningCancelled", mapOf("id" to id)) }
+    }
+    OnStopObserving("onOpeningCancelled") { PrivacyCover.cancelObservers.remove(runtimeId) }
     OnStartObserving("onPrivacyActivityChanged") { PrivacyCover.observers[runtimeId] = observer }
     OnStopObserving("onPrivacyActivityChanged") { PrivacyCover.observers.remove(runtimeId) }
-    OnDestroy { PrivacyCover.observers.remove(runtimeId) }
+    OnDestroy {
+      PrivacyCover.observers.remove(runtimeId)
+      PrivacyCover.cancelObservers.remove(runtimeId)
+    }
     AsyncFunction("activityState") { PrivacyCover.activityState() }.runOnQueue(Queues.MAIN)
     AsyncFunction("arm") { expiresAt: Double -> PrivacyCover.arm(activity(), runtimeId, expiresAt.toLong()) }.runOnQueue(Queues.MAIN)
     AsyncFunction("ticket") { lease: String -> PrivacyCover.ticket(activity(), lease) }.runOnQueue(Queues.MAIN)

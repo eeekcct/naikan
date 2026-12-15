@@ -1,22 +1,73 @@
 import { MapManager, MapProvider } from './offline-maps';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import type { Block } from '../core/reader-content';
 import { Pill, Sheet, useLabel, wrap, row } from './controls';
 import { useColors, SectionTitle, QuietRow } from './design';
 import { verticalColumns, pageFor, upright, type Column } from './vertical';
-const defaults = { theme: 0, scale: 1, serif: false, wide: false, margin: false, vertical: false, coast: false };
-const Preferences = createContext({ prefs: defaults, update: (_p: Partial<typeof defaults>) => {} });
+import { loadReading, saveReading } from './reading-persistence';
+import {
+  decodeReaderPreferences,
+  encodeReaderPreferences,
+  readerDefaults,
+  readerPreferenceKey,
+} from './reader-preferences';
+
+const defaults = { ...readerDefaults, coast: false };
+type Patch = Partial<typeof defaults>;
+const Preferences = createContext({ prefs: defaults, update: (_p: Patch) => {}, warning: false });
+
 export function ReadingProvider({ children }: { children: ReactNode }) {
-  const [prefs, set] = useState(defaults);
+  const [prefs, set] = useState<typeof defaults>();
+  const [warning, warn] = useState(false);
+  const latest = useRef(defaults);
+  const revision = useRef(0);
+  useEffect(() => {
+    let live = true;
+    // Finish restoring before enabling controls or starting automatic saves.
+    void loadReading(readerPreferenceKey).then(
+      (raw) => {
+        if (!live) return;
+        latest.current = { ...defaults, ...decodeReaderPreferences(raw) };
+        set(latest.current);
+      },
+      () => {
+        if (live) {
+          set(defaults);
+          warn(true);
+        }
+      },
+    );
+    return () => {
+      live = false;
+      revision.current++;
+    };
+  }, []);
+  function update(patch: Patch) {
+    const next = { ...latest.current, ...patch };
+    latest.current = next;
+    set(next);
+    if (patch.coast !== undefined) return;
+    const current = ++revision.current;
+    // Per-key serialization prevents rapid changes from overtaking each other.
+    void saveReading(readerPreferenceKey, encodeReaderPreferences(next)).then(
+      () => {
+        if (current === revision.current) warn(false);
+      },
+      () => {
+        if (current === revision.current) warn(true);
+      },
+    );
+  }
+  if (!prefs) return null;
   return (
-    <Preferences.Provider value={{ prefs, update: (patch) => set((old) => ({ ...old, ...patch })) }}>
+    <Preferences.Provider value={{ prefs, update, warning }}>
       <MapProvider>{children}</MapProvider>
     </Preferences.Provider>
   );
 }
 export function useReadingStyle() {
-  const { prefs: p, update } = useContext(Preferences),
+  const { prefs: p, update, warning } = useContext(Preferences),
     c = useColors();
   const [bg, fg] = [
     [c.bg, c.fg],
@@ -27,6 +78,7 @@ export function useReadingStyle() {
   return {
     p,
     update,
+    warning,
     bg,
     fg,
     font: {
@@ -37,9 +89,9 @@ export function useReadingStyle() {
     },
   };
 }
-type PositionOption = { enabled: boolean; sessionOnly: boolean; toggle: () => void };
+type PositionOption = { sessionOnly: boolean };
 export function ReadingOptions({ settings = false, position }: { settings?: boolean; position?: PositionOption }) {
-  const { p, update, font, bg } = useReadingStyle(),
+  const { p, update, font, bg, warning } = useReadingStyle(),
     l = useLabel(),
     [open, set] = useState(false),
     [map, show] = useState(false),
@@ -81,6 +133,14 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
           close={() => set(false)}
           footer={<Pill wide active title={l('Done', '完了')} press={() => set(false)} />}
         >
+          {warning ? (
+            <Text accessibilityRole="alert" style={{ color: c.fg }}>
+              {l(
+                'Reading settings could not be loaded or saved on this device.',
+                'この端末で読書設定を読み込むか保存する際に問題が発生しました。',
+              )}
+            </Text>
+          ) : null}
           <View style={{ backgroundColor: bg, borderRadius: 10, padding: p.margin ? 24 : 12 }}>
             {p.vertical ? (
               <View style={{ flexDirection: 'row-reverse', gap: p.wide ? 14 : 6 }}>
@@ -148,7 +208,7 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
               />
             ))}
           </View>
-          {position ? (
+          {settings || position ? (
             <View
               style={{
                 ...row,
@@ -164,16 +224,18 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
                   {l('Auto-save reading position', '読書位置の自動保存')}
                 </Text>
                 <Text style={{ color: c.muted, fontSize: 12 }}>
-                  {position.sessionOnly
-                    ? l('Only while this Brain is open', 'この Brain を開いている間のみ')
-                    : l('Save on this device as you read', '読み進めた位置をこの端末に保存')}
+                  {settings
+                    ? l('Applies to all books on this device', 'この端末のすべての作品に適用')
+                    : position?.sessionOnly
+                      ? l('Only while this Brain is open', 'この Brain を開いている間のみ')
+                      : l('Save on this device as you read', '読み進めた位置をこの端末に保存')}
                 </Text>
               </View>
               <Pressable
                 accessibilityRole="switch"
                 accessibilityLabel={l('Auto-save reading position', '読書位置の自動保存')}
-                aria-checked={position.enabled}
-                onPress={position.toggle}
+                aria-checked={p.autoSave}
+                onPress={() => update({ autoSave: !p.autoSave })}
                 style={{ minHeight: 44, justifyContent: 'center' }}
               >
                 <View
@@ -182,8 +244,8 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
                     height: 28,
                     borderRadius: 14,
                     padding: 3,
-                    backgroundColor: position.enabled ? c.accent : c.line,
-                    alignItems: position.enabled ? 'flex-end' : 'flex-start',
+                    backgroundColor: p.autoSave ? c.accent : c.line,
+                    alignItems: p.autoSave ? 'flex-end' : 'flex-start',
                   }}
                 >
                   <View
@@ -191,7 +253,7 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
                       width: 22,
                       height: 22,
                       borderRadius: 11,
-                      backgroundColor: position.enabled ? c.onAccent : c.surface,
+                      backgroundColor: p.autoSave ? c.onAccent : c.surface,
                     }}
                   />
                 </View>

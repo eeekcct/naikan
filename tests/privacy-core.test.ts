@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,watchPrivacyLease,type PrivacyActivityBridge,type PrivacyActivityState,type PrivacyBridge} from '../src/brain/privacy-core';
+import {armOpening,armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,watchPrivacyLease,type PrivacyActivityBridge,type PrivacyActivityState,type PrivacyBridge} from '../src/brain/privacy-core';
 function native(){
  let id=0,epoch=0,active='',covered=false;
  const bridge:PrivacyBridge={
@@ -98,4 +98,33 @@ test('an expired native lease closes on resume even when JS timers were suspende
  active=true;listener?.({revision:2,active:true});await flush();
  expect(closed).toBe(1);expect(n.covered()).toBe(true);
  stop();
+});
+
+test('cover cancellation aborts only its opening, even with delayed or repeated events',async()=>{
+ const n=native(),owner=new AbortController();
+ let emit!:(e:{id:string})=>void,removed=0,calls=0;
+ const bridge={...n.bridge,addListener(_name:string,fn:typeof emit){emit=fn;return {remove(){removed++;}};}};
+ const lease=armOpening(bridge,owner.signal,Date.now()+60000,()=>{calls++;owner.abort();});
+ emit({id:'old'});
+ const id=await lease.id;
+ expect(calls).toBe(0);
+ const signal=new AbortController().signal,ticket=await privacyTicket(lease,signal);
+ emit({id});emit({id});await Promise.resolve();
+ expect(calls).toBe(1);expect(removed).toBe(1);
+ expect(await releasePrivacy(lease,ticket,signal)).toBe(false);
+ expect(n.covered()).toBe(true);
+});
+
+test('removed opening listeners cannot close a loaded or replaced reader',async()=>{
+ for(const loaded of [true,false]){
+  const n=native(),owner=new AbortController(),signal=new AbortController().signal;
+  let emit!:(e:{id:string})=>void,removed=0,calls=0;
+  const bridge={...n.bridge,addListener(_name:string,fn:typeof emit){emit=fn;return {remove(){removed++;}};}};
+  const lease=armOpening(bridge,owner.signal,Date.now()+60000,()=>{calls++;});
+  const id=await lease.id;
+  if(loaded)expect(await releasePrivacy(lease,await privacyTicket(lease,signal),signal)).toBe(true);
+  else owner.abort();
+  emit({id});await Promise.resolve();
+  expect(removed).toBe(1);expect(calls).toBe(0);
+ }
 });
