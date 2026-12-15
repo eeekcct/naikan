@@ -14,6 +14,7 @@ export function armOpening(bridge:PrivacyBridge & OpeningEvents,owner:AbortSigna
  let live=true;
  let lease:PrivacyLease;
  const sub=bridge.addListener('onOpeningCancelled',event=>{
+  if(!live||!lease)return;
   void lease.id.then(id=>{
    if(live&&!owner.aborted&&id===event.id){stop();cancel();}
   },()=>{});

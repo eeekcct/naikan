@@ -104,7 +104,10 @@ test('cover cancellation aborts only its opening, even with delayed or repeated 
  const n=native(),owner=new AbortController();
  let emit!:(e:{id:string})=>void,removed=0,calls=0;
  const bridge={...n.bridge,addListener(_name:string,fn:typeof emit){emit=fn;return {remove(){removed++;}};}};
- const lease=armOpening(bridge,owner.signal,Date.now()+60000,()=>{calls++;owner.abort();});
+ const lease=armOpening({...bridge,addListener(name,fn){
+  fn({id:'old'}); // A queued event delivered during subscription.
+  return bridge.addListener(name,fn);
+ }},owner.signal,Date.now()+60000,()=>{calls++;owner.abort();});
  emit({id:'old'});
  const id=await lease.id;
  expect(calls).toBe(0);

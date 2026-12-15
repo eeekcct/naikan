@@ -124,6 +124,9 @@ try {
   const readerPrefs = "JSON.parse(localStorage.getItem('naikan.readerPreferences.v1'))";
   await wait(`(${readerPrefs})?.vertical`,'reader preferences flushed');
   assert.deepEqual(await js(readerPrefs),{theme:2,scale:1.1,serif:true,wide:true,margin:true,vertical:true,autoSave:true});
+  const positionKeys = "Object.keys(localStorage).filter(k=>k.startsWith('naikan.reading.'))";
+  const firstBook = await js(positionKeys);
+  assert.equal(firstBook.length,1);
   await nav('/'); await text('Recent updates'); await clickTab('entry:reading');
   await click('The quiet sea'); await click('Start reading'); await click('Display and reading');
   await text('110%'); await wait(`(${tracking})?.getAttribute('aria-checked')==='true'`,'auto-save across reload and work change');
@@ -131,6 +134,8 @@ try {
   await click('Wide margins'); await click('Serif'); await click('Horizontal');
   await press(tracking,'disable position tracking');await wait(`(${tracking})?.getAttribute('aria-checked')==='false'`,'tracking off');
   await click('Done'); await wait(`(${readerPrefs})?.autoSave===false`,'saved off');
+  const otherBooks = (await js(positionKeys)).filter(key=>key!==firstBook[0]);
+  assert.equal(otherBooks.length,1,'other work has a separate position');
   await nav('/'); await text('Recent updates'); await clickTab('entry:reading');
   await click('A sky of paper, Night Atlas, Mira'); await click('Start reading'); await text('The sky was quiet');
   await click('Display and reading'); await wait(`(${tracking})?.getAttribute('aria-checked')==='false'`,'off after reload');
@@ -145,7 +150,7 @@ try {
   await click('Across the water'); await text('The ferry was waiting');
   assert.equal(await js('document.body.innerText.includes("Mira followed the trail")'),false);
   await click('Previous chapter'); await text('Mira followed the trail');
-  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); await js(`(()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('naikan.reading.'));if(key)throw Error('position still stored');})()`);
+  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); assert.deepEqual(await js(positionKeys),otherBooks,'clear removes only the current work position');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back from work'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await clickTab('entry:knowledge'); await text('Storage architecture'); await screenshot('08-knowledge'); await click('By category'); await text('categories may overlap'); await screenshot('14-category-groups');
   await clickTab('more'); await click('Browse categories'); await text('Root categories'); await screenshot('12-categories'); await click('Technology'); await text('Subcategories'); await text('Storage architecture'); await screenshot('13-category'); assert.ok(await js(`(()=>{const b=[...document.querySelectorAll('[role=button]')].find(e=>e.getAttribute('aria-label')==='Show direct assignments');if(!b)return false;const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;})()`),'category toggle stays in viewport'); await click('Show direct assignments'); await text('Direct only'); await text('No matching objects.'); await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/categories"','back to category browser'); await click('No recorded classification'); await text('Active non-category objects'); await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back to tabs'); await clickTab('entry:activity'); await text('2026-01'); await text('2026-06'); await screenshot('03-activity'); await click('2026-01: 24 km'); await wait('document.querySelector("[data-testid=metric-value]")?.getAttribute("aria-label")==="24 km"','selected measurement value');
   await text('Total distance');await text('Monthly distance');

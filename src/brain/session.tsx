@@ -58,6 +58,13 @@ export function LibraryProvider({children}:{children:ReactNode}){
   });
   return()=>{live=false;readyRef.current=false;ref.current?.abort();};
  },[load]);
+ function closeLibrary(){
+  ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
+ }
+ function cancelConnection(request:AbortController|null){
+  if(!readyRef.current||request!==ref.current||request?.signal.aborted)return;
+  closeLibrary();setError('Connection canceled');
+ }
  // Both visibilities use the App user token and a fresh installation membership
  // check. GitHub's public API visibility is not an authorization shortcut.
  async function openRepository(identity:string){
@@ -98,13 +105,6 @@ export function LibraryProvider({children}:{children:ReactNode}){
   checkExpiry();
   return()=>sub.remove();
  },[library]);
- function cancelConnection(request:AbortController|null){
-  if(!readyRef.current||request!==ref.current||request?.signal.aborted)return;
-  closeLibrary();setError('Connection canceled');
- }
- function closeLibrary(){
-  ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
- }
  function choose(sample:Sample){if(readyRef.current&&!accountAvailable)void load(sample);}
  function resetSources(){if(!accountAvailable){clearIndexCache();choose('sample');}}
  function configureAccount(value:string){

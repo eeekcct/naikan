@@ -40,7 +40,7 @@ export function ReadingProvider({ children }: { children: ReactNode }) {
     );
     return () => {
       live = false;
-      revision.current++;
+      revision.current = 0;
     };
   }, []);
   function update(patch: Patch) {
