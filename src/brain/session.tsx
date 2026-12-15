@@ -1,7 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AppState} from 'react-native';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
-import {armPrivacy,watchPrivacyLease,type PrivacyLease} from './privacy-core';
+import {armOpening,watchPrivacyLease,type PrivacyLease} from './privacy-core';
 import {bindPrivateReading} from './private-reading-session';
 import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
@@ -58,6 +58,13 @@ export function LibraryProvider({children}:{children:ReactNode}){
   });
   return()=>{live=false;readyRef.current=false;ref.current?.abort();};
  },[load]);
+ function closeLibrary(){
+  ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
+ }
+ function cancelConnection(request:AbortController|null){
+  if(!readyRef.current||request!==ref.current||request?.signal.aborted)return;
+  closeLibrary();setError('Connection canceled');
+ }
  // Both visibilities use the App user token and a fresh installation membership
  // check. GitHub's public API visibility is not an authorization shortcut.
  async function openRepository(identity:string){
@@ -68,7 +75,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);clearIndexCache();setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
   try{
    const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;
-   const lease=androidPrivacy?armPrivacy(privacyBridge(),c.signal,expiresAt):undefined;
+   const lease=androidPrivacy?armOpening(privacyBridge(),c.signal,expiresAt,()=>cancelConnection(c)):undefined;
    if(lease){
     setPrivacy(lease);
     await lease.id;
@@ -98,9 +105,6 @@ export function LibraryProvider({children}:{children:ReactNode}){
   checkExpiry();
   return()=>sub.remove();
  },[library]);
- function closeLibrary(){
-  ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
- }
  function choose(sample:Sample){if(readyRef.current&&!accountAvailable)void load(sample);}
  function resetSources(){if(!accountAvailable){clearIndexCache();choose('sample');}}
  function configureAccount(value:string){
@@ -119,7 +123,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
   openRepository:identity=>{void openRepository(identity);},
   library,busy,error,connectionIssue,ready,storageWarning,resetSources,
   demo:()=>choose('sample'),engineering:()=>choose('engineering'),
-  cancel:()=>{if(!readyRef.current)return;closeLibrary();setError('Connection canceled');}
+  cancel:()=>cancelConnection(ref.current)
  }}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}

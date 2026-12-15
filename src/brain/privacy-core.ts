@@ -4,7 +4,33 @@ export interface PrivacyBridge {
  release(lease:string,epoch:number):Promise<boolean>;
  seal(lease:string):Promise<void>;
 }
-export type PrivacyLease={bridge:PrivacyBridge;id:Promise<string>;owner:AbortSignal};
+export type PrivacyLease={bridge:PrivacyBridge;id:Promise<string>;owner:AbortSignal;stopCancel?:()=>void};
+export interface OpeningEvents {
+ addListener(event:'onOpeningCancelled',listener:(event:{id:string})=>void):{remove():void};
+}
+// Listen before the native cover can appear. An old event may arrive while
+// the next arm is in flight, so match both its lease and its live controller.
+export function armOpening(bridge:PrivacyBridge & OpeningEvents,owner:AbortSignal,expiresAt:number,cancel:()=>void):PrivacyLease {
+ let live=true;
+ let lease:PrivacyLease;
+ const sub=bridge.addListener('onOpeningCancelled',event=>{
+  if(!live||!lease)return;
+  void lease.id.then(id=>{
+   if(live&&!owner.aborted&&id===event.id){stop();cancel();}
+  },()=>{});
+ });
+ function stop(){
+  if(!live)return;
+  live=false;sub.remove();owner.removeEventListener('abort',stop);
+ }
+ try{
+  lease=armPrivacy(bridge,owner,expiresAt);
+  lease.stopCancel=stop;
+  if(owner.aborted)stop();else owner.addEventListener('abort',stop,{once:true});
+  void lease.id.catch(stop);
+  return lease;
+ }catch(error){stop();throw error;}
+}
 export function armPrivacy(bridge:PrivacyBridge,owner:AbortSignal,expiresAt:number):PrivacyLease {
  const id=bridge.arm(expiresAt),lease={bridge,id,owner};
  const seal=()=>{void id.then(value=>bridge.seal(value)).catch(()=>{});};
@@ -19,7 +45,9 @@ export async function privacyTicket(lease:PrivacyLease,signal:AbortSignal):Promi
 export async function releasePrivacy(lease:PrivacyLease,epoch:number,signal:AbortSignal):Promise<boolean>{
  const id=await lease.id;
  if(epoch<0||signal.aborted||lease.owner.aborted)return false;
- return lease.bridge.release(id,epoch);
+ const released=await lease.bridge.release(id,epoch);
+ if(released)lease.stopCancel?.();
+ return released;
 }
 
 export type PrivacyActivityState={revision:number;active:boolean};

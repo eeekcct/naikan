@@ -10,6 +10,41 @@ class PrivacyLeaseStateTest {
   private val observing = setOf("runtime")
   private fun state() = PrivacyLeaseState({ elapsed }, { wall })
 
+  @Test fun cancelStopsLateReleaseButKeepsCoverUntilSafeRoot() {
+    val s = state()
+    s.resume(1)
+    val lease = s.arm(1, "runtime", expiry)
+    val request = s.pendingOpening(1)!!
+    val ticket = s.ticket(1, lease)
+    assertTrue(s.cancelOpening(1, request))
+    assertFalse(s.cancelOpening(1, request))
+    assertNull(s.pendingOpening(1))
+    assertTrue(s.hasLease)
+    assertFalse(s.release(1, lease, ticket))
+    assertEquals(-1, s.ticket(1, lease))
+    assertTrue(s.clearAtGate(1, lease, "runtime", s.gateTicket(1, lease, "runtime")))
+    assertFalse(s.hasLease)
+  }
+
+  @Test fun cancelOnlyAppliesToCurrentForegroundOpening() {
+    val s = state()
+    s.resume(1)
+    s.arm(1, "runtime", expiry)
+    val old = s.pendingOpening(1)!!
+    s.pause(1)
+    assertNull(s.pendingOpening(1))
+    assertFalse(s.cancelOpening(1, old))
+    s.resume(2)
+    assertEquals(old, s.pendingOpening(2))
+    val lease = s.arm(2, "runtime", expiry)
+    assertFalse(s.cancelOpening(2, old))
+    val current = s.pendingOpening(2)!!
+    assertTrue(s.release(2, lease, s.ticket(2, lease)))
+    assertFalse(s.cancelOpening(2, current))
+    s.resume(3)
+    assertNull(s.pendingOpening(3))
+  }
+
   @Test fun longOfflineReturnKeepsReaderButInvalidatesOldTickets() {
     val s = state()
     s.resume(1)

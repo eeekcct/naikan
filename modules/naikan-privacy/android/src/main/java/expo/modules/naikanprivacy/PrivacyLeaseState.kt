@@ -12,6 +12,13 @@ internal class PrivacyLeaseState(
   private var expiresAtMs = 0L
   private var elapsedDeadlineMs = 0L
   private var released = false
+  // Only the initial open is cancellable. Rebinding a displayed reader after
+  // Activity recreation must not turn it into a new opening.
+  data class Opening(val id: String, val owner: String)
+  private var opening: Opening? = null
+  fun pendingOpening(generation: Long) = opening?.takeIf { isActive(generation) }
+  fun cancelOpening(generation: Long, request: Opening): Boolean =
+    pendingOpening(generation) == request && seal(request.id)
   private fun unexpired() = elapsedMs() < elapsedDeadlineMs && wallMs() < expiresAtMs
   private var nextLease = 0L
   private var leaseId = ""
@@ -44,6 +51,7 @@ internal class PrivacyLeaseState(
     check(isActive(generation)) { "Activity is not active" }
     leaseId = (++nextLease).toString()
     leaseOwner = owner
+    opening = Opening(leaseId, owner)
     expiresAtMs = expiresAt
     elapsedDeadlineMs = elapsedMs() + (expiresAt - wallMs()).coerceAtLeast(0L)
     released = false
@@ -58,6 +66,7 @@ internal class PrivacyLeaseState(
     if (expectedEpoch < 0 || ticket(generation, lease) != expectedEpoch) return false
     if (!unexpired()) return false
     // A recreated Activity needs a current local ticket from the retained reader.
+    opening = null
     released = true
     leaseGeneration = generation
     return true
@@ -69,6 +78,7 @@ internal class PrivacyLeaseState(
 
   fun seal(lease: String): Boolean {
     if (!hasLease || leaseId != lease) return false
+    opening = null
     sealed = true
     epoch++
     return true
@@ -83,6 +93,7 @@ internal class PrivacyLeaseState(
   }
   fun clearAtGate(generation: Long, lease: String, owner: String, ticket: Int): Boolean {
     if (ticket < 0 || gateTicket(generation, lease, owner) != ticket) return false
+    opening = null
     leaseId = ""
     leaseOwner = ""
     leaseGeneration = 0L
