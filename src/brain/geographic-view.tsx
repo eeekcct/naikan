@@ -53,9 +53,6 @@ function Series({axis,values,selected,choose,format}:{format?:(n:number)=>string
  if(!present.length)return null;
  const x=(i:number)=>4+(axis[i]-axis[0])/(axis[axis.length-1]-axis[0]||1)*(width-8);
  const y=(value:number)=>86-((value-min)/(max-min||1))*78;
- const order=columns.findIndex(c=>c.name===spec.order_by);
- const stamp=row?.[order];
- const pointLabel=columns[order]?.type==='datetime'?stamp?.replace('T',' ').replace(/(?:[.]000)?Z$/,' UTC'):stamp;
  const color=c.dark?'#6ddbc2':'#007563';
  return <View style={{gap:6}}>
   <View accessibilityRole="adjustable" accessibilityLabel={l('Position on route','ルート上の位置')}
