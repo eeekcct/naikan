@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { View, Text, Pressable } from 'react-native';
-import { type Run, trackColumns, trackView, clock } from './runs';
+import { type Run, type RunSummary, runPage, runPageSize, trackColumns, trackView, clock } from './runs';
 import { type Point, geographicProjection } from './geographic';
 import { GeographicView } from './geographic-view';
 import { useLocalMap, Stroke } from './offline-maps';
@@ -155,14 +155,14 @@ function Detail({ run, close }: { run: Run; close: () => void }) {
     </Sheet>
   );
 }
-export function RunList({ runs, map }: { runs: Run[]; map: boolean }) {
+export function RunList({ runs, map }: { runs: RunSummary[]; map: boolean }) {
   const l = useLabel(),
     c = useColors(),
     [detail, open] = useState<Run>(),
     [focus, select] = useState<Run>(),
     [page, turn] = useState(0);
-  const count = 20,
-    visible = useMemo(() => runs.slice(page * count, (page + 1) * count), [runs, page]);
+  const count = runPageSize,
+    visible = useMemo(() => runPage(runs, page), [runs, page]);
   const gps = useMemo(() => visible.filter((r) => r.segments.length), [visible]);
   const active = focus && gps.includes(focus) ? focus : gps[0];
   const timed = runs.filter((r) => r.seconds !== undefined);

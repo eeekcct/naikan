@@ -1,4 +1,4 @@
-import { runRows } from './runs';
+import { runDistanceColumn, runRows } from './runs';
 import { RunList } from './run-views';
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -32,11 +32,7 @@ export function ActivityView({
     [chosen, choose] = useState<string>();
   const a = dict(v.aggregate),
     time = columns.findIndex((c) => c.name === a.time_field);
-  const isRun =
-    columns.some((c) => ['duration_s', 'route', 'laps'].includes(c.name)) &&
-    columns.some(
-      (c) => ['distance', 'distance_km', 'distance_m'].includes(c.name) && ['km', 'm'].includes(c.unit ?? ''),
-    );
+  const isRun = runDistanceColumn(columns, time, geo) >= 0;
   const choices = useMemo(
     () =>
       seriesFields(columns, rows, [geo?.latitude, geo?.longitude]).filter(
@@ -56,9 +52,10 @@ export function ActivityView({
     () => (range === 'all' ? rows : rows.filter((r) => !!label && timeGroup(r[time], range) === label)),
     [range, label, rows, time],
   );
+  const showRuns = mode !== 'chart' && isRun;
   const runs = useMemo(
-    () => (mode === 'chart' ? undefined : runRows(data, columns, time)),
-    [data, columns, time, mode],
+    () => (showRuns ? runRows(data, columns, time, geo) : undefined),
+    [data, columns, time, showRuns, geo],
   );
   const field = (runs && mode !== 'chart' ? undefined : chosen) ?? str(a.field),
     operation = str(a.operation);

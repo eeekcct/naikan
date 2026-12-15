@@ -167,10 +167,13 @@ function Filters({
           ))}
         </View>
         {!candidates.length ? (
-          <Text style={{ color: c.muted }}>{l('No matches', '該当する候補がありません')}</Text>
+          <Text style={{ color: c.muted }}>{status || l('No matches', '該当する候補がありません')}</Text>
         ) : null}
         {candidates.length > limit ? (
-          <Pill title={t('Show more · ') + limit + ' / ' + candidates.length} press={() => more(limit + 40)} />
+          <Pill
+            title={t('Show more · ') + limit + ' / ' + (status || candidates.length)}
+            press={() => more(limit + 40)}
+          />
         ) : null}
       </Sheet>
     );
@@ -222,7 +225,7 @@ function Filters({
                 title={
                   (draft[k].length
                     ? label(k, draft[k][0]) + (draft[k].length > 1 ? ' +' + (draft[k].length - 1) : '')
-                    : l('Choose from ' + values.length, values.length + '件から選ぶ')) + ' ›'
+                    : status || l('Choose from ' + values.length, values.length + '件から選ぶ')) + ' ›'
                 }
                 press={() => {
                   pick(k);

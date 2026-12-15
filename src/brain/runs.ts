@@ -1,3 +1,4 @@
+import type { View as Spec } from './model';
 import type { Column } from './dataset';
 import { geographicRows, type Point } from './geographic';
 import { timeGroup } from './activity';
@@ -13,7 +14,11 @@ export const trackColumns: Column[] = [
 export const trackView = { kind: 'route', latitude: 'latitude', longitude: 'longitude', order_by: 'time' };
 function number(value: unknown) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
-  if (typeof value === 'string' && /^[+-]?\d+(?:\.\d+)?$/.test(value) && Number.isFinite(Number(value)))
+  if (
+    typeof value === 'string' &&
+    /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) &&
+    Number.isFinite(Number(value))
+  )
     return Number(value);
 }
 const positive = (v: unknown) => {
@@ -63,20 +68,26 @@ function splits(text: string) {
   } catch {}
   return [];
 }
-export function runRows(rows: string[][], columns: Column[], time: number) {
-  const fields = new Map(columns.map((c, i) => [c.name, i]));
-  const distance = columns.findIndex(
+// Explicit map/route views describe the rows themselves, which may be samples of a single track.
+export function runDistanceColumn(columns: Column[], time: number, geo?: Spec) {
+  if (
+    geo ||
+    columns[time]?.type !== 'datetime' ||
+    !columns.some((c) => ['duration_s', 'route', 'laps'].includes(c.name))
+  )
+    return -1;
+  return columns.findIndex(
     (c) =>
       ['distance', 'distance_km', 'distance_m'].includes(c.name) &&
       ['km', 'm'].includes(c.unit ?? '') &&
       ['integer', 'number'].includes(c.type),
   );
-  if (
-    distance < 0 ||
-    columns[time]?.type !== 'datetime' ||
-    !['duration_s', 'route', 'laps'].some((k) => fields.has(k))
-  )
-    return;
+}
+
+export function runRows(rows: string[][], columns: Column[], time: number, geo?: Spec) {
+  const distance = runDistanceColumn(columns, time, geo);
+  if (distance < 0) return;
+  const fields = new Map(columns.map((c, i) => [c.name, i]));
   return rows
     .map((r) => {
       const get = (key: string) => r[fields.get(key) ?? -1] ?? '';
@@ -94,10 +105,20 @@ export function runRows(rows: string[][], columns: Column[], time: number) {
         pulse: positive(get('avg_heart_rate')),
         gain: positive(get('elevation_gain_m')),
         memo: get('memo'),
-        laps: get('laps') ? splits(get('laps')) : [],
-        ...decodeTrack(get('route')),
+        lapText: get('laps'),
+        routeText: get('route'),
       };
     })
     .sort((a, b) => b.time - a.time);
 }
-export type Run = NonNullable<ReturnType<typeof runRows>>[number];
+export type RunSummary = NonNullable<ReturnType<typeof runRows>>[number];
+export const runPageSize = 20;
+// Parsing the entire period's JSON expands a small CSV into hundreds of thousands of points.
+export function runPage(runs: RunSummary[], page: number) {
+  return runs.slice(page * runPageSize, (page + 1) * runPageSize).map(({ lapText, routeText, ...summary }) => ({
+    ...summary,
+    laps: lapText ? splits(lapText) : [],
+    ...decodeTrack(routeText),
+  }));
+}
+export type Run = ReturnType<typeof runPage>[number];

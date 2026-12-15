@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { bounds, crop, readLines, regions } from '../src/brain/map-regions';
-import { runRows, decodeTrack, clock } from '../src/brain/runs';
+import { runPage, runRows, decodeTrack, clock } from '../src/brain/runs';
 import { defaultHome, dropHome } from '../src/brain/home-preferences';
 import { appendMatches, evaluate, emptyFilter, catalog } from '../src/brain/catalog';
 import { verticalColumns, upright } from '../src/brain/vertical';
@@ -108,7 +108,7 @@ test('a run can lack route, time, splits or heart rate, generic datasets keep th
     ['', '0', '', 'bad'],
   ];
   expect(runRows(rows, cols.slice(0, 2), 0)).toBeUndefined();
-  const runs = runRows(rows, cols, 0)!;
+  const runs = runPage(runRows(rows, cols, 0)!, 0);
   expect(runs[0].km).toBe(2.5);
   expect(clock(runs[0].pace)).toBe('05:20');
   expect(clock(3601)).toBe('1:00:01');
@@ -117,6 +117,53 @@ test('a run can lack route, time, splits or heart rate, generic datasets keep th
   expect(runs[0].laps.length).toBe(1);
   expect(runs[1].laps).toEqual([]);
   expect(clock(runs[1].pace)).toBe('—');
+});
+test('a declared geographic view keeps precedence over inferred run summaries', () => {
+  const cols = [
+    { name: 'time', type: 'datetime' },
+    { name: 'distance', type: 'number', unit: 'km' },
+    { name: 'duration_s', type: 'number' },
+    { name: 'y', type: 'number' },
+    { name: 'x', type: 'number' },
+  ];
+  const rows = [['2026-01-01T10:00:00Z', '1.2e1', '3.6e3', '35', '135']];
+  for (const kind of ['route', 'map'])
+    expect(runRows(rows, cols, 0, { kind, latitude: 'y', longitude: 'x', order_by: 'time' })).toBeUndefined();
+  expect(runRows(rows, cols, 0)?.[0].pace).toBe(300);
+  expect(
+    runRows(
+      rows,
+      cols.map((c) => (c.name === 'distance' ? { ...c, type: 'string' } : c)),
+      0,
+    ),
+  ).toBeUndefined();
+});
+test('only a visible page expands tracks and laps, and totals still include the last row', () => {
+  const cols = [
+    { name: 'time', type: 'datetime' },
+    { name: 'distance', type: 'number', unit: 'km' },
+    { name: 'duration_s', type: 'number' },
+    { name: 'route', type: 'string' },
+    { name: 'laps', type: 'string' },
+  ];
+  const rows = Array.from({ length: 21 }, (_, i) => [
+    new Date(Date.UTC(2026, 0, 21 - i)).toISOString(),
+    '1',
+    '300',
+    JSON.stringify([
+      [135, i],
+      [136, i],
+    ]),
+    '[{"distance_km":1,"duration_s":300}]',
+  ]);
+  const summaries = runRows(rows, cols, 0)!;
+  expect(summaries.reduce((sum, r) => sum + r.seconds!, 0)).toBe(6300);
+  expect(summaries.every((r) => !('segments' in r) && !('laps' in r))).toBe(true);
+  expect(runPage(summaries, 0)).toHaveLength(20);
+  const last = runPage(summaries, 1);
+  expect(last).toHaveLength(1);
+  expect(last[0].segments[0][0].lat).toBe(20);
+  expect(last[0].laps[0].seconds).toBe(300);
 });
 test('incremental facet counts match one complete pass, including the last window and repeated tags', () => {
   const rows = catalog(

@@ -4,7 +4,7 @@ These are optional display conventions for existing datasets. No manifest change
 
 ## One record per run
 
-An existing rollup chart can use the activity display when its time field is a datetime and the following columns are present.
+An explicit map or route view for the dataset takes precedence over automatic run detection. Otherwise, an existing rollup chart can use the activity display when its time field is a datetime and the following columns are present.
 
 - A numeric `distance`, `distance_km` or `distance_m` with a declared unit of `km` or `m`.
 - At least one of `duration_s`, `route` or `laps`.
