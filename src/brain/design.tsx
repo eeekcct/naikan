@@ -4,6 +4,13 @@ import type {ReactNode} from 'react';
 
 export function useColors(){const dark=useColorScheme()==='dark';return dark?{dark,bg:'#191a1a',surface:'#202222',fg:'#f0f0ed',muted:'#a9adaa',accent:'#e6e9e3',line:'#353837',fill:'#292c2b',quiet:'#202322',onAccent:'#191a1a'}:{dark,bg:'#fcfcfb',surface:'#ffffff',fg:'#202321',muted:'#646a65',accent:'#242b26',line:'#e5e7e3',fill:'#eff1ee',quiet:'#f6f7f4',onAccent:'#ffffff'};}
 const symbols={
+ zoomIn:{ios:'plus',android:'add',web:'add'},
+ zoomOut:{ios:'minus',android:'remove',web:'remove'},
+ fit:{ios:'viewfinder',android:'center_focus_strong',web:'center_focus_strong'},
+ mapLeft:{ios:'chevron.left',android:'keyboard_arrow_left',web:'keyboard_arrow_left'},
+ mapRight:{ios:'chevron.right',android:'keyboard_arrow_right',web:'keyboard_arrow_right'},
+ mapUp:{ios:'chevron.up',android:'keyboard_arrow_up',web:'keyboard_arrow_up'},
+ mapDown:{ios:'chevron.down',android:'keyboard_arrow_down',web:'keyboard_arrow_down'},
  bookmark:{ios:'bookmark',android:'bookmark_border',web:'bookmark_border'},
  filter:{ios:'slider.horizontal.3',android:'tune',web:'tune'},
  rows:{ios:'list.bullet',android:'view_list',web:'view_list'},
