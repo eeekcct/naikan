@@ -24,10 +24,12 @@ const socket = new WebSocket(tab.webSocketDebuggerUrl);
 await once(socket, 'open');
 let id = 0;
 const pending = new Map();
+let chooser;
 const errors = [];
 const external = [];
 socket.onmessage = ({ data }) => {
   const message = JSON.parse(data);
+  if (message.method === 'Page.fileChooserOpened') chooser=message.params.backendNodeId;
   if (message.id) {
     const { resolve, reject } = pending.get(message.id);
     pending.delete(message.id);
@@ -91,7 +93,11 @@ try {
   await type('garden'); await text('Search results'); await click('Filters'); await text('Reset filters');
   await click('concept'); await click('Show 1 result'); await text('concept ×'); await screenshot('19-filtered');
   await click('Knowledge garden'); await text('Next steps');
-  await click('Contents'); await text('Next steps'); await click('Next steps');
+  await press("[...document.querySelectorAll('[role=link],a')].find(e=>e.innerText==='See field notes')",'inline Brain link'); await text('Open article'); await click('Close');
+  await click('Contents'); await click('Next steps');
+  await wait("!document.querySelector('[role=button][aria-label=\"Next steps\"]')",'article contents closed');
+  // Let measureInWindow and the heading jump settle before hit testing the next row.
+  await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true)))))');
   await click('Related knowledge · 1'); await text('Field notes'); await click('Field notes'); await text('Open article'); await screenshot('20-preview');
   await click('Close'); await click('Close');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return to results');
@@ -106,21 +112,40 @@ try {
   await click('A sky of paper, Night Atlas, Mira'); await text('Start reading'); await screenshot('06-work');
   await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader');
   await click('Display and reading'); await click('Vertical'); await click('Done'); await pause(250); await screenshot('23-vertical');
-  await click('Display and reading'); await click('Horizontal'); await click('Done'); await click('Bookmark paragraph'); await text('Choose a paragraph'); await click('Save paragraph 2'); await text('Reading position saved.'); await text('Saved reading position'); await screenshot('15-bookmark'); await click('Increase text size'); await text('She opened her notebook'); await click('Contents'); await text('Continue reading'); await nav('/'); await text('Recent updates'); await clickTab('entry:reading'); await click('A sky of paper, Night Atlas, Mira'); await text('Continue reading'); await click('Continue reading'); await text('Saved reading position'); assert.equal(await js('document.body.innerText.includes("The sky was quiet")'),false); await click('Show earlier text'); await text('The sky was quiet'); await screenshot('16-resume');
+  await click('Display and reading'); await click('Horizontal'); await click('Done'); await click('Bookmark paragraph'); await text('Choose a paragraph'); await click('Save paragraph 2'); await text('Reading position saved.'); await text('Saved reading position'); await screenshot('15-bookmark'); await click('Increase text size'); await text('She opened her notebook'); await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await nav('/'); await text('Recent updates'); await clickTab('entry:reading'); await click('A sky of paper, Night Atlas, Mira'); await text('Continue reading'); await click('Continue reading'); await text('Saved reading position'); assert.equal(await js('document.body.innerText.includes("The sky was quiet")'),false); await click('Show earlier text'); await text('The sky was quiet'); await screenshot('16-resume');
   await click('Next chapter'); await text('Mira followed the trail');
   assert.equal(await js('document.body.innerText.includes("The ferry was waiting")'),false);
-  await click('Next chapter'); await text('The ferry was waiting');
+  await click('Contents'); await text('Harbour lights'); await screenshot('40-chapters');
+  await js(`document.querySelector('input[aria-label="Find a chapter"]').focus()`); await cdp('Input.insertText',{text:'Across'});
+  await click('Across the water'); await text('The ferry was waiting');
   assert.equal(await js('document.body.innerText.includes("Mira followed the trail")'),false);
   await click('Previous chapter'); await text('Mira followed the trail');
-  await click('Contents'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); await js(`(()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('naikan.reading.'));if(key)throw Error('position still stored');})()`);
+  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); await js(`(()=>{const key=Object.keys(localStorage).find(k=>k.startsWith('naikan.reading.'));if(key)throw Error('position still stored');})()`);
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back from work'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await clickTab('entry:knowledge'); await text('Storage architecture'); await screenshot('08-knowledge'); await click('By category'); await text('categories may overlap'); await screenshot('14-category-groups');
   await clickTab('more'); await click('Browse categories'); await text('Root categories'); await screenshot('12-categories'); await click('Technology'); await text('Subcategories'); await text('Storage architecture'); await screenshot('13-category'); assert.ok(await js(`(()=>{const b=[...document.querySelectorAll('[role=button]')].find(e=>e.getAttribute('aria-label')==='Show direct assignments');if(!b)return false;const r=b.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1;})()`),'category toggle stays in viewport'); await click('Show direct assignments'); await text('Direct only'); await text('No matching objects.'); await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/categories"','back to category browser'); await click('No recorded classification'); await text('Active non-category objects'); await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back to tabs'); await clickTab('entry:activity'); await text('2026-01'); await text('2026-06'); await screenshot('03-activity'); await click('2026-01: 24 km'); await wait('document.querySelector("[data-testid=metric-value]")?.getAttribute("aria-label")==="24 km"','selected measurement value');
+  await click('duration_s'); await text('sum · duration_s'); await click('distance');
   await click('Month'); await text('2026-06 UTC'); await click('View records for this period'); await text('2026-06-01');
-  await click('Earlier'); await text('2026-05-01'); await click('Chart'); await text('2026-05 UTC');
+  await click('Map'); await text('GPS'); await screenshot('38-run-map'); await click('View run · 2026-06-01'); await text('Splits'); await text('Avg. pace'); await click('Next point'); await text('2.73 km'); await text('05:28 /km'); await screenshot('39-run-detail'); await click('Close');
+  await click('List'); await click('Earlier'); await text('2026-05-01'); await click('Chart'); await text('2026-05 UTC');
   await clickTab('more'); await text('Navigation'); await screenshot('09-more');
-  await click('Morning run'); await text('Recorded route'); await click('Next point'); await text('0.2 km');
+  await click('Maps and offline'); await text('Saved areas');
+  const path=join(profile,'sample.geojson');
+  await writeFile(path,JSON.stringify({type:'LineString',coordinates:[[-73.99,40.75],[-73.95,40.77]]}));
+  await cdp('Page.setInterceptFileChooserDialog',{enabled:true}); await click('Import GeoJSON');
+  for(let k=0;k<40&&!chooser;k++)await pause(50);
+  assert.ok(chooser,'GeoJSON picker opened'); await cdp('DOM.setFileInputFiles',{backendNodeId:chooser,files:[path]});
+  await cdp('Page.setInterceptFileChooserDialog',{enabled:false});
+  await text('Area name');
+  for(const [label,value] of [['Area name','Test area'],['Attribution','Synthetic map']]){
+    await js(`document.querySelector('input[aria-label="${label}"]').focus()`); await cdp('Input.insertText',{text:value});
+  }
+  await click('Save area · 1 KiB'); await text('Test area ·'); await screenshot('41-offline-area');
+  await nav('/'); await text('Recent updates'); await clickTab('more');
+  await click('Morning run'); await text('Recorded route'); await text('Synthetic map'); await click('Next point'); await text('0.2 km');
   await click('pulse'); await text('136 bpm'); await text('0.2 km'); await screenshot('24-route');
-  await clickTab('more'); await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
+  await clickTab('more'); await click('Maps and offline'); await text('Test area ·'); await click('Remove'); await click('Confirm removal');
+  await wait("!localStorage.getItem('naikan.basemaps.v1')", 'offline map removed');
+  await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
   await clickTab('entry:metrics'); await text('309 km'); await screenshot('05-metrics'); await nav('/'); await text('Engineering library'); await clickTab('entry:metrics'); await text('309 km');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await clickTab('more'); await click('Reset connections'); await click('Confirm reset connections'); await text('Sample library'); await text('Recent updates'); await screenshot('10-dark');
@@ -140,7 +165,13 @@ try {
   await click('文字を大きくする'); await click('表示と読書'); await click('横書き'); await click('完了'); await nav('/'); await text('最近の更新'); await clickTab('entry:reading'); await click('A sky of paper, Night Atlas, Mira'); await text('読み始める'); await click('読み始める'); await text('The sky was quiet'); await click('段落にしおりを付ける'); await text('段落を選択'); await click('段落を保存：2'); await text('読書位置を保存しました。'); await screenshot('18-japanese-reader'); await nav('/'); await text('最近の更新'); await clickTab('more');
   await screenshot('29-more-ja'); await click('Morning run'); await text('0 km'); await screenshot('30-run-ja');
   await clickTab('more'); await click('English'); await clickTab('home'); await text('Recent updates');
-  await clickTab('more'); await click('Edit home'); await text('Knowledge statistics'); await click('Hide section'); await click('Save home'); await text('Navigation');
+  await clickTab('more'); await click('Edit home'); await text('Knowledge statistics');
+  const grip=await js(`(()=>{const e=document.querySelector('[aria-label="Drag to reorder"]'); e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect();return {x:r.x+20,y:r.y+20}})()`);
+  await cdp('Input.dispatchMouseEvent',{type:'mousePressed',...grip,button:'left',clickCount:1});
+  for(const dy of [6,45,120])await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:grip.x,y:grip.y+dy,buttons:1,button:'left'});
+  await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:grip.x,y:grip.y+120,button:'left',clickCount:1});
+  await wait("document.body.innerText.replace(/ +/g,' ').includes('Recent updates / Knowledge statistics')",'home reorder preview');
+  await click('Restore home defaults'); await click('Hide section'); await click('Save home'); await text('Navigation');
   await wait("Object.keys(localStorage).some(k=>k.startsWith('naikan.home.')&&localStorage.getItem(k)==='[\"recent\",\"collections\"]')",'saved home sections');
   await nav('/'); await text('Recent updates'); await clickTab('more'); await click('Edit home'); await text('Show section: Knowledge statistics'); await click('Restore home defaults'); await click('Save home'); await text('Navigation'); await clickTab('home'); await text('Recent updates');
   await clickTab('entry:knowledge');
@@ -170,7 +201,7 @@ try {
   await clickTab('more'); await click('ファイルを閲覧'); await text('objects'); await screenshot('42-files-ja');
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
-  console.log('PASS: indexed sample home, search, books, rollup, brain switching, metric, file navigation, tree, timeline, grid, gallery; no external requests or console errors.');
+  console.log('PASS: indexed sample home, search, chapter picker, inline references, activity maps, offline import and removal, home drag, rollup, brain switching, metric, file navigation, tree, timeline, grid, gallery; no external requests or console errors.');
 } finally { socket.close(); }
 } finally {
   if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {

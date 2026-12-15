@@ -32,7 +32,7 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  const paged=await readMembers(source,m,features);
  const members=ids(m.objects);
  const roots=rootsFor(m,new Set(members),features);
- if(!paged.size && members.length>(m.index===undefined?32:10000))throw Error('Object budget exceeded; generate a bounded portable index');
+ if(!paged.size && members.length>(m.index===undefined?32:20000))throw Error('Object budget exceeded; generate a bounded portable index');
  const base:Omit<Brain,'taxonomy'>={source,roots,features,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
  source.declareObjectRoots?.(new Set(roots.values()));
  if(m.index!==undefined)base.index=await readIndex(source,m,members);

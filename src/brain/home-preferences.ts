@@ -10,3 +10,9 @@ export function moveHome(items:HomeSection[],index:number,delta:-1|1){
  if(!Number.isInteger(index)||index<0||index>=next.length||to<0||to>=next.length)return next;
  [next[index],next[to]]=[next[to],next[index]];return next;
 }
+
+export function dropHome(items:HomeSection[],from:number,delta:number){
+ if(!Number.isInteger(from)||!Number.isInteger(delta)||from<0||from>=items.length)return items;
+ const next=items.slice(),to=Math.max(0,Math.min(items.length-1,from+delta));
+ next.splice(to,0,...next.splice(from,1));return next;
+}

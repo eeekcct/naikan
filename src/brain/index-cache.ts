@@ -16,7 +16,7 @@ export async function readIndex(source:Source,m:Dict,members:string[]):Promise<M
  const epoch=generation;
  if(!source.readBytes)throw Error('Indexed sources must provide exact bytes');
  const index=dict(m.index);if(index.version!==1)throw Error('Unsupported index version');
- const shards=arr(index.shards).map(dict);if(shards.length>32)throw Error('Index shard limit: 32');const ids=new Set(members),entries=new Map<string,Entry>(),paths=new Set<string>();let bytesTotal=0;
+ const shards=arr(index.shards).map(dict);if(shards.length>64)throw Error('Index shard limit: 64');const ids=new Set(members),entries=new Map<string,Entry>(),paths=new Set<string>();let bytesTotal=0;
  for(const shard of shards){const d=descriptor(shard),path=str(shard.path);if(!/^index\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(path)||!path.endsWith('.json')||paths.has(path))throw Error('Invalid index path');paths.add(path);bytesTotal+=d.size;if(bytesTotal>TOTAL)throw Error('Index byte budget exceeded');
  const key=epoch===generation&&!source.sessionOnly&&source.identity&&source.reuseIndex!==false?source.identity+':'+str(m.id)+':'+str(m.version)+':'+d.sha256:undefined;
  let bytes=key?cache.get(key):undefined;if(!bytes){bytes=await exactBytes(source,path);verifyBytes(bytes,d);if(key&&epoch===generation)put(key,bytes);}else verifyBytes(bytes,d);

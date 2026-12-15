@@ -1,3 +1,4 @@
+import {HomeDrag} from './home-drag';
 import {ReadingOptions} from './reading-style';
 import {normalizeClientId} from './client-id';
 import {Browse} from './browse';
@@ -20,7 +21,7 @@ import {canonical,active,search,views,type Brain,type Obj} from './model';
 import {Action,Copy,Heading,Objects,ObjectDetail,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
 import {encodePins,readPins,entryTab,decodeTabs,defaultTabs,resolveTab,scope,ICONS,tabId,type Tab} from './tabs';
 import {readTabs,writeTabs} from './tab-storage';
-import {HOME_SECTIONS,defaultHome,decodeHome,moveHome,type HomeSection} from './home-preferences';
+import {HOME_SECTIONS,defaultHome,decodeHome,dropHome,moveHome,type HomeSection} from './home-preferences';
 import {readHome,writeHome} from './home-storage';
 
 function Section({title}:{title:string}){return <SectionTitle>{title}</SectionTitle>;}
@@ -40,7 +41,7 @@ function AccountPanel(){
 }
 function RepositoryList({compact=false}:{compact?:boolean}){
  const s=useLibrary(),{t}=useLanguage(),l=useLabel(),c=useColors();
- const [query,search]=useState(''),[limit,more]=useState(compact?5:50),[failed,setFailed]=useState(false);
+ const [expanded,expand]=useState(!compact),[query,search]=useState(''),[limit,more]=useState(compact?5:50),[failed,setFailed]=useState(false);
  const access=s.account,selected=s.library?.repository?.identity;
  const matches=access.repositories.filter(r=>normalize(r.name).includes(normalize(query)));
  const reload=<Pill title={t('Reload authorized repositories')} press={s.reloadAccount}/>;
@@ -49,12 +50,12 @@ function RepositoryList({compact=false}:{compact?:boolean}){
  <Pill title={l('GitHub App settings','GitHub App のアクセス設定')} press={()=>{void Linking.openURL('https://github.com/settings/installations').catch(()=>setFailed(true));}}/>
  {failed?<Copy muted size={12}>https://github.com/settings/installations</Copy>:null}{reload}</Empty>;
  return <>
- <Input label={l('Find a repository','リポジトリを検索')} value={query} change={v=>{search(v);more(compact?5:50);}}/>
+ <Input label={l('Find a repository','リポジトリを検索')} value={query} change={v=>{search(v);more(expanded?50:5);}}/>
  <View>{matches.slice(0,limit).map(r=><Pressable key={r.identity} accessibilityRole="button" accessibilityLabel={r.name+' · '+t(r.private?'Private repository':'Public repository')} accessibilityState={{selected:selected===r.identity}} onPress={()=>s.openRepository(r.identity)}
  style={{...row,gap:12,minHeight:53,borderBottomWidth:1,borderColor:c.line}}>
  <Glyph name={r.private?'lock':'folder'} color={c.muted} size={19}/><Text style={{flex:1,fontSize:15,color:c.fg}}>{r.name}</Text>{selected===r.identity?<Glyph name="check" color={c.fg} size={20}/>:null}</Pressable>)}</View>
  {!matches.length?<Copy muted>{l('No results','該当するリポジトリがありません')}</Copy>:null}
- {matches.length>limit?<Pill title={limit===5?l('View all repositories','すべてのリポジトリを見る'):t('Show more · ')+limit+' / '+matches.length} press={()=>more(limit+50)}/>:null}
+ {matches.length>limit?<Pill title={limit===5?l('View all repositories','すべてのリポジトリを見る'):t('Show more · ')+limit+' / '+matches.length} press={()=>{expand(true);more(expanded?limit+50:50)}}/>:null}
  {!compact?reload:null}
  </>;
 }
@@ -62,6 +63,7 @@ function Connect(){
  const s=useLibrary(),a=s.account,{t,language}=useLanguage(),c=useColors(),l=useLabel();
  const [draft,set]=useState(a.clientId??''),[edit,editing]=useState(false),[help,expand]=useState(false);
  const [languages,choose]=useState(false),[details,explain]=useState(false),[invalid,warn]=useState(false);
+ const current=a.signedIn&&a.inventory==="ready"?a.repositories.find(r=>r.identity===s.connecting):undefined;
  const input=!s.accountEnabled||edit;
  function submit(){
  if(!input){s.login();return;}
@@ -71,13 +73,13 @@ function Connect(){
  <View style={row}><Image source={require('../../assets/images/naikan-icon.png')} style={{width:32,height:32,borderRadius:7}}/>
  <Text style={{flex:1,color:c.fg,fontWeight:'600',fontSize:19}}>Naikan</Text><Pill title={language==='ja'?'日本語 ▾':'English ▾'} press={()=>choose(!languages)}/></View>
  {languages?<LanguageSettings/>:null}
- {s.busy?<><Section title={s.refreshing?l('Checking for updates','更新を確認中'):t('Loading library…')}/>
- <View style={{...row,justifyContent:'space-between'}}><Copy muted size={13}>{s.opening==='brain'?l('Reading index','索引を読み込み中'):s.opening==='repository'?t('Repository metadata'):t('Authorization check')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View><Skeleton/></>
+ {s.busy?<>{current?<Section title={current.name}/>:null}
+ <View style={{...row,justifyContent:'space-between'}}><Copy muted size={13}>{s.opening==='brain'?l('Reading index','索引を読み込み中'):s.opening==='repository'?t('Repository metadata'):s.refreshing?l('Checking for updates','更新を確認中'):t('Authorization check')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>{s.refreshing?null:<Skeleton/>}</>
  :!a.configurationReady?<Skeleton/>:a.working?<><Section title={a.userCode?l('Authorize on GitHub','GitHub で認証'):a.signingOut?t('Signing out…'):t('Connecting…')}/>
  {a.userCode?<DeviceChallenge key={a.userCode} code={a.userCode}/>:<Skeleton/>}
  {!a.signingOut?<Pill title={t('Cancel GitHub operation')} press={s.cancelAccount}/>:null}</>
  :a.signedIn?<><Section title={l('Choose a repository','リポジトリを選択')}/>
- {s.error?<><Copy>{t(s.error)}</Copy>{s.connectionIssue?<><Pill title={t('Connection diagnostics')} press={()=>explain(!details)}/>{details?<ConnectionIssuePanel/>:null}</>:null}</>:null}
+ {s.error?<><Copy>{t(s.error)}</Copy>{current&&s.connectionIssue?<Pill title={l('Retry · ','再試行 · ')+current.name} press={()=>s.openRepository(current.identity)}/>:null}{s.connectionIssue?<><Pill title={t('Connection diagnostics')} press={()=>explain(!details)}/>{details?<ConnectionIssuePanel/>:null}</>:null}</>:null}
  <RepositoryList/><AccountPanel/></>:<>
  <Text accessibilityRole="header" style={{marginTop:22,fontWeight:'600',fontSize:24,color:c.fg}}>{l('Connect to GitHub','GitHub 接続')}</Text>
  <Copy muted size={14}>{t('Sign in with your GitHub App to open an authorized repository.')}</Copy>
@@ -207,16 +209,19 @@ export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeS
  </>}/>;}
 const sectionNames={stats:'Knowledge statistics',recent:'Recent updates',collections:'Collections'} as const;
 function HomeEditor({sections,onSave,sessionOnly=false}:{sections:HomeSection[];sessionOnly?:boolean;onSave(next:HomeSection[]):Promise<void>}){
- const {t}=useLanguage();const [draft,setDraft]=useState(sections),[busy,setBusy]=useState(false),[error,setError]=useState(false);
- return <><Heading>{t("Edit home")}</Heading><Copy muted>{t("Search and Brain selection always stay visible.")}</Copy>{draft.map((id,i)=><View key={id} style={{gap:6}}><Copy>{t(sectionNames[id])}</Copy><View style={{flexDirection:'row',gap:6,flexWrap:'wrap'}}>{i>0?<Action label={t("Move up")} onPress={()=>setDraft(v=>moveHome(v,i,-1))}/>:null}{i+1<draft.length?<Action label={t("Move down")} onPress={()=>setDraft(v=>moveHome(v,i,1))}/>:null}<Action label={t("Hide section")} onPress={()=>setDraft(v=>v.filter(x=>x!==id))}/></View></View>)}{HOME_SECTIONS.filter(id=>!draft.includes(id)).map(id=><Action key={id} label={t("Show section: ")+t(sectionNames[id])} onPress={()=>setDraft(v=>[...v,id])}/>)}<Action label={t("Restore home defaults")} onPress={()=>setDraft(defaultHome())}/>{error?<Copy muted>{t("Could not save home preferences.")}</Copy>:null}<Copy muted size={12}>{t(sessionOnly?"Changes apply only while this Brain is open.":"Changes stay on this device.")}</Copy><Action label={busy?t("Saving…"):t(sessionOnly?"Apply for this session":"Save home")} onPress={()=>{if(busy)return;setBusy(true);setError(false);void onSave(draft).catch(()=>setError(true)).finally(()=>setBusy(false));}}/></>;
+ const {t}=useLanguage(),l=useLabel();const [draft,setDraft]=useState(sections),[busy,setBusy]=useState(false),[error,setError]=useState(false);
+ return <><Heading>{t("Edit home")}</Heading><Copy muted>{t("Search and Brain selection always stay visible.")}</Copy><Copy muted size={13}>{l("Preview","プレビュー")}　{draft.map(id=>t(sectionNames[id])).join("  /  ")}</Copy>{draft.map((id,i)=><View key={id} style={{gap:6}}><HomeDrag label={t(sectionNames[id])} drop={delta=>setDraft(v=>dropHome(v,i,delta))}/><View style={{flexDirection:'row',gap:6,flexWrap:'wrap'}}>{i>0?<Action label={t("Move up")} onPress={()=>setDraft(v=>moveHome(v,i,-1))}/>:null}{i+1<draft.length?<Action label={t("Move down")} onPress={()=>setDraft(v=>moveHome(v,i,1))}/>:null}<Action label={t("Hide section")} onPress={()=>setDraft(v=>v.filter(x=>x!==id))}/></View></View>)}{HOME_SECTIONS.filter(id=>!draft.includes(id)).map(id=><Action key={id} label={t("Show section: ")+t(sectionNames[id])} onPress={()=>setDraft(v=>[...v,id])}/>)}<Action label={t("Restore home defaults")} onPress={()=>setDraft(defaultHome())}/>{error?<Copy muted>{t("Could not save home preferences.")}</Copy>:null}<Copy muted size={12}>{t(sessionOnly?"Changes apply only while this Brain is open.":"Changes stay on this device.")}</Copy><Action label={busy?t("Saving…"):t(sessionOnly?"Apply for this session":"Save home")} onPress={()=>{if(busy)return;setBusy(true);setError(false);void onSave(draft).catch(()=>setError(true)).finally(()=>setBusy(false));}}/></>;
 }
 function Editor({b,tabs,onSave,replacing}:{replacing:boolean;b:Brain;tabs:Tab[];onSave(next:Tab[]):Promise<void>}){const {t}=useLanguage();const c=useColors(),[draft,setDraft]=useState(tabs),[adding,setAdding]=useState(replacing),[filter,setFilter]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const l=useLabel();
  const add=(t:Tab)=>{if(draft.length<3&&!draft.some(x=>tabId(x)===tabId(t))){setDraft(a=>[...a,t]);setAdding(false);}};
  const move=(i:number,d:number)=>setDraft(a=>{const n=[...a];[n[i],n[i+d]]=[n[i+d],n[i]];return n;});
  return <><Section title={t("Edit tabs")}/><PreviewTabs tabs={draft}/><Copy muted size={13}>{t("Home and More are fixed. Choose up to three entries.")}</Copy>{draft.map((tab,i)=><View key={tabId(tab)} style={{gap:8,borderBottomWidth:1,borderColor:c.line,paddingBottom:12}}><TextInput accessibilityLabel={t('Tab ')+(i+1)+t(' label')} value={tab.label} maxLength={16} onChangeText={label=>setDraft(a=>a.map((v,j)=>j===i?{...v,label}:v))} style={{color:c.fg,backgroundColor:c.fill,padding:10,borderRadius:6}}/><Copy muted size={12}>{resolveTab(b,tab)?tab.target+(tab.view?' / '+tab.view:''):t('Unavailable target')}</Copy><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{ICONS.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={t(icon)+t(' icon')} accessibilityState={{selected:tab.icon===icon}} onPress={()=>setDraft(a=>a.map((v,j)=>j===i?{...v,icon}:v))} key={icon} style={{padding:8,backgroundColor:tab.icon===icon?c.fill:c.bg}}><Glyph name={icon} color={c.fg}/></Pressable>)}</View><View style={{flexDirection:'row',flexWrap:'wrap',gap:6}}>{i>0?<Action label="↑" onPress={()=>move(i,-1)}/>:null}{i<draft.length-1?<Action label="↓" onPress={()=>move(i,1)}/>:null}<Action label={t("Remove")} onPress={()=>setDraft(a=>a.filter((_,j)=>j!==i))}/></View></View>)}
  {draft.length<3?<Action label={adding?t("Cancel selection"):t("Add tab")} onPress={()=>setAdding(v=>!v)}/>:null}
  {adding&&draft.length<3?<><TextInput accessibilityLabel={t("Filter tab targets")} placeholder={t("Filter targets")} value={filter} onChangeText={setFilter} placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:8}}/><Copy muted size={12}>{t("Up to 100 matching targets. Filter to narrow results.")}</Copy></>:null}
+ {adding&&draft.length<3?<Section title={l('Brain shortcuts','Brain のショートカット')}/>:null}
  {adding&&draft.length<3?(b.entryPoints??[]).filter(e=>!e.unavailable&&e.label.toLowerCase().includes(filter.trim().toLowerCase())&&!draft.some(x=>x.entry===e.id)).slice(0,100).map(e=><Action key={'entry:'+e.id} label={e.label} onPress={()=>add(entryTab(b,e))}/>):null}
+ {adding&&draft.length<3?<Section title={l('Categories and content','カテゴリとコンテンツ')}/>:null}
  {adding&&draft.length<3?[...b.taxonomy.ordered(b.taxonomy.categories.keys()).filter(o=>o.status==='active'),...active(b).filter(o=>!b.taxonomy.categories.has(o.id))].filter(o=>[o.title,o.id,...o.aliases].join(' ').normalize('NFKC').toLowerCase().includes(filter.normalize('NFKC').toLowerCase().trim())).slice(0,100).map(o=><View key={o.id} style={{gap:5}}><Action label={o.title} onPress={()=>add({target:o.id,label:o.title.slice(0,16),icon:o.type==='work'?'book':o.type==='collection'||b.taxonomy.categories.has(o.id)?'folder':'document'})}/>{o.type==='collection'?(()=>{try{return views(o).filter(v=>typeof v.id==='string').map(v=><Action key={String(v.id)} label={'  '+o.title+' · '+String(v.label??v.kind)} onPress={()=>add({target:o.id,view:String(v.id),label:String(v.label??o.title).slice(0,16),icon:v.kind==='bookshelf'?'book':v.kind.includes('chart')?'chart':'folder'})}/>);}catch{return null;}})():null}</View>):null}
  {error?<Copy muted>{t(error)}</Copy>:null}<Copy muted size={12}>{t(b.source.sessionOnly?"Changes apply only while this Brain is open.":"Changes stay on this device.")}</Copy><Action label={busy?t("Saving…"):t(b.source.sessionOnly?"Apply for this session":"Save tabs")} onPress={()=>{if(busy)return;if(!decodeTabs(JSON.stringify(draft))){setError('Enter a valid label for every tab.');return;}setBusy(true);setError('');onSave(draft).catch(()=>setError('Could not save tabs.')).finally(()=>setBusy(false));}}/></>;}
 function TabHistoryPanel({b,tab}:{b:Brain;tab:string}){

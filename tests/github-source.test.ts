@@ -128,18 +128,18 @@ test('authorized SHA-256 refresh fetches blobs again for every repository',async
  const p=mock(true,undefined,'sha256');const privateReader=await githubSource(p.fetch,'test/brain',signal,{expectedPrivate:true,token:fake},'repo-42');expect(await privateReader.read('README.md')).toBe('hello');expect(p.calls.length).toBe(4);
 });
 
-test('flat 10,000-object Git tree supports lazy canonical metadata and body reads',async()=>{
+test('flat 20,000-object Git tree supports lazy canonical metadata and body reads',async()=>{
  const files={...fixture},manifest=JSON.parse(files['brain.json']);
  const template=JSON.parse(files['objects/notes/object.json']);
- while(manifest.objects.length<10000){
+ while(manifest.objects.length<20000){
   const id='extra-'+String(manifest.objects.length).padStart(5,'0');
   manifest.objects.push(id);
   files['objects/'+id+'/object.json']=JSON.stringify({...template,id,title:id});
  }
  files['brain.json']=JSON.stringify(manifest);
- const indexed=indexedFiles(files,16);
+ const indexed=indexedFiles(files,32);
  // Build realistic GitHub JSON for only the directories the lazy reader
- // needs, while the flat objects/ listing contains all 10,000 members.
+ // needs, while the flat objects/ listing contains all 20,000 members.
  const objectTree='c'.repeat(40),indexTree='d'.repeat(40),bookTree='e'.repeat(40);
  const treeEntry=(path:string,sha:string)=>({path,sha,type:'tree',mode:'040000',url:base+'/git/trees/'+sha});
  const blobs=new Map<string,string>();
@@ -168,6 +168,7 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
   const suffix=url.slice(base.length);let body:string|undefined;
   if(suffix==='')body=JSON.stringify({id:42,private:true,full_name:'Test/Brain'});
   else if(suffix==='/commits?per_page=1')body=JSON.stringify([{sha:commit,commit:{tree:{sha:tree}}}]);
+  else if(suffix==='/git/trees/'+tree+'?recursive=1')body=JSON.stringify({truncated:false,tree:manifest.objects.map((id:string)=>({type:'blob',mode:'100644',path:'objects/'+id+'/object.json',sha:'b'.repeat(40)}))});
   else if(suffix.startsWith('/git/trees/'))body=directories.get(suffix.slice('/git/trees/'.length));
   else if(suffix.startsWith('/git/blobs/'))body=blobs.get(suffix.slice('/git/blobs/'.length));
   const response=new Response(body??'',{status:body===undefined?404:200});
@@ -176,7 +177,7 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
  const owner=new AbortController();
  const source=await githubSource(fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake},'repo-42');
  const brain=(await openBrain(source))!;
- expect(brain.objects.size+brain.redirects.size).toBe(10000);
+ expect(brain.objects.size+brain.redirects.size).toBe(20000);
  expect(calls).not.toContain(base+'/git/trees/'+objectTree);
  const o=brain.objects.get('guide')!;
  expect((await fullObject(brain,o)).id).toBe('guide');
@@ -188,6 +189,7 @@ test('flat 10,000-object Git tree supports lazy canonical metadata and body read
  const chapter=brain.objects.get('chapter')!;
  expect(await content(brain,chapter,chapter.content[0])).toBe(indexed['objects/chapter/body.md']);
  expect(calls.filter(x=>x===base+'/git/trees/'+objectTree)).toHaveLength(1);
+ expect(await source.listPaths!()).toHaveLength(20000);
  owner.abort();
  // Above the object-count ceiling, reject before requesting any index/tree.
  const over=JSON.parse(indexed['brain.json']);over.objects.push('one-too-many');
