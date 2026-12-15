@@ -7,12 +7,9 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.ViewTreeObserver
-import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.TextView
-import android.view.Gravity
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.views.ExpoView
 import expo.modules.kotlin.functions.Queues
@@ -45,10 +42,18 @@ object PrivacyCover {
     }
   }
 
-  private fun contentDescriptionFor(a: Activity) =
-    if (a.resources.configuration.locales[0].language == "ja") "内観" else "Naikan"
+  // The cover sits above React, including its repository loading status.
+  // Keep the background snapshot neutral and update a reused cover on resume.
+  private fun updateStatus(a: Activity, s: State, cover: View) {
+    val loading = leases.isActive(s.generation)
+    val status = requireNotNull(cover.findViewById<View>(R.id.naikan_cover_status))
+    status.visibility = if (loading) View.VISIBLE else View.GONE
+    val title = a.getString(R.string.naikan_cover_title)
+    cover.contentDescription = if (loading) "$title, ${a.getString(R.string.naikan_cover_loading)}" else title
+  }
   private fun show(a: Activity, s: State) {
-    if (s.cover != null) {
+    s.cover?.let { cover ->
+      updateStatus(a, s, cover)
       a.window.decorView.invalidate()
       return
     }
@@ -58,19 +63,9 @@ object PrivacyCover {
       s.accessibility[child] = child.importantForAccessibility
       child.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
-    val cover = FrameLayout(a).apply {
-      setBackgroundColor(Color.BLACK)
-      isClickable = true
-      isFocusable = true
-      importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-      contentDescription = contentDescriptionFor(a)
-      elevation = 10000f
-      addView(TextView(a).apply {
-        text = contentDescriptionFor(a)
-        setTextColor(Color.WHITE)
-        gravity = Gravity.CENTER
-      }, FrameLayout.LayoutParams(-1, -1))
-    }
+    val cover = a.layoutInflater.inflate(R.layout.naikan_cover, decor, false)
+    cover.elevation = 10000f
+    updateStatus(a, s, cover)
     decor.addView(cover, FrameLayout.LayoutParams(-1, -1))
     cover.bringToFront()
     s.cover = cover
