@@ -1,4 +1,4 @@
-import {canonical,views,isId,list,type Obj,type Brain,type EntryPoint} from './model';
+import {canonical,current,views,isId,list,type Obj,type Brain,type EntryPoint} from './model';
 export type Tab={target:string;view?:string;projection?:string;entry?:string;label:string;icon:'book'|'folder'|'chart'|'document'};
 export const ICONS:Tab['icon'][]=['book','folder','chart','document'];
 export function scope(b:Brain){return (b.source.identity??'demo')+'.'+b.id;}
@@ -39,4 +39,28 @@ export function readPins(b:Brain,raw:string|null){
     return {...t,label:t.label??base?.label??t.entry.slice(0,16),icon:t.icon??base?.icon??'folder'};
   })));
  }catch{return null;}
+}
+
+// A book icon may also link to a single work. Follow the resolved view.
+export function shelfDestination(b: Brain, tabs: Tab[]): Tab | undefined {
+  function isShelf(tab: Tab) {
+    try {
+      const dest = resolveTab(b, tab);
+      if (!dest || dest.projection || dest.object.type !== 'collection' ||
+          dest.object.status !== 'active' || !current(b, dest.object)) return false;
+      const choices = views(dest.object);
+      const index = dest.index ?? Math.max(0, choices.findIndex(v => v.id === dest.object.data.default_view));
+      return choices[index]?.kind === 'bookshelf';
+    } catch {
+      return false;
+    }
+  }
+  const pinned = tabs.find(isShelf);
+  if (pinned) return pinned;
+  for (const entry of b.entryPoints ?? []) {
+    if (entry.unavailable) continue;
+    const tab = entryTab(b, entry);
+    if (isShelf(tab)) return tab;
+  }
+  return defaultTabs(b).find(isShelf);
 }

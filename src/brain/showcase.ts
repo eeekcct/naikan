@@ -14,7 +14,7 @@ export function showcaseSource(engineering=false):Source {
  files['objects/chapter/body.md']='# The observatory\n\nThe sky was quiet when the lanterns came on.\n\nShe opened her notebook and began to draw. On the far side of the valley, the windows of the observatory shone like small squares of amber.\n\nFor a while she listened to the wind moving through the trees. There was no need to hurry. The notes she had gathered over the summer were waiting on the desk, arranged in careful stacks.\n\nWhen the first star appeared above the ridge, she turned to a fresh page and wrote down the date.\n\nSome things were worth remembering simply because they had happened.';
  const book=JSON.parse(files['objects/book/object.json']);book.data.shelf='Fiction';
  book.tags=['source-work:Night Atlas','lead:Mira'];
- const second='Mira followed the trail of lanterns down to the harbour.\n';
+ const second='## Harbour　lights\n\nMira followed the trail of lanterns down to the harbour.\n';
  const third='The ferry was waiting under a pale moon.\n';
  const block=utf8(second+third),path='chapters/harbour.md';
  book.content=[{role:'chapter',path,media_type:'text/markdown',size:block.length,sha256:sha256(block)}];

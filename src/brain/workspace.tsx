@@ -14,12 +14,13 @@ export type WorkspaceSlot='home'|'one'|'two'|'three'|'more';
 type Config={brain:Brain;tabs:Tab[];home:HomeSection[]};
 const Context=createContext<Config|null>(null);
 export const workspaceEnabled=process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1';
-function openDetail(slot:WorkspaceSlot,id:string){
+function openDetail(slot:WorkspaceSlot,id:string,fromShelf?:string){
+ const params=fromShelf?{id,fromShelf}:{id};
  switch(slot){
-  case 'home':router.push({pathname:'/workspace/home/object/[id]',params:{id}});break;
-  case 'one':router.push({pathname:'/workspace/one/object/[id]',params:{id}});break;
-  case 'two':router.push({pathname:'/workspace/two/object/[id]',params:{id}});break;
-  case 'three':router.push({pathname:'/workspace/three/object/[id]',params:{id}});break;
+  case 'home':router.push({pathname:'/workspace/home/object/[id]',params});break;
+  case 'one':router.push({pathname:'/workspace/one/object/[id]',params});break;
+  case 'two':router.push({pathname:'/workspace/two/object/[id]',params});break;
+  case 'three':router.push({pathname:'/workspace/three/object/[id]',params});break;
  }
 }
 export function WorkspaceLayout(){
@@ -38,7 +39,7 @@ export function WorkspaceStack(){
 }
 function Origin({slot,children}:{slot:WorkspaceSlot;children:ReactNode}){
  const cfg=useContext(Context),index=slot==='one'?0:slot==='two'?1:slot==='three'?2:-1,tab=index>=0?cfg?.tabs[index]:undefined;
- return <HistoryOrigin.Provider value={tab?tabId(tab):slot}><WorkspaceOpenObject.Provider value={id=>openDetail(slot,id)}>{children}</WorkspaceOpenObject.Provider></HistoryOrigin.Provider>;
+ return <HistoryOrigin.Provider value={tab?tabId(tab):slot}><WorkspaceOpenObject.Provider value={(id,fromShelf)=>openDetail(slot,id,fromShelf)}>{children}</WorkspaceOpenObject.Provider></HistoryOrigin.Provider>;
 }
 export function WorkspaceRoot({slot}:{slot:WorkspaceSlot}){
  const cfg=useContext(Context),{t}=useLanguage();if(!cfg)return null;const {brain:b}=cfg;

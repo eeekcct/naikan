@@ -77,3 +77,9 @@ export function chapterTexts(o:Obj,ch:Dict) {
   return o.content.filter(c=>(ch.path===undefined?c.role==='primary':c.role==='chapter'&&c.path===ch.path)
     && ['text/markdown','text/plain'].includes(c.media_type));
 }
+
+// Some editions already number their chapters, including Japanese episode titles.
+export function verticalTitle(title: string, number: number, japanese: boolean) {
+  if (/^\s*(?:第\s*[0-9〇零一二三四五六七八九十百千万]+\s*[章話節部巻回編]|chapter\s+(?:\d+|[ivxlcdm]+)\b)/iu.test(title.normalize('NFKC'))) return title;
+  return (japanese ? '第' + number + '章' : 'Chapter ' + number) + '　' + title;
+}

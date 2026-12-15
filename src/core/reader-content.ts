@@ -29,6 +29,17 @@ const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
 const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
 const lfsPointer = (text: string) => /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r\n|\n|\r|$)/.test(text);
 const whitespace = (text: string) => text.normalize('NFKC').replace(/\s+/gu, ' ').trim();
+// Only collapse a leading heading when its text is already displayed outside
+// the document. Keep the original blocks and paragraph anchors intact.
+export function titleOffset(first: Block | undefined, title?: string): 0 | 1 {
+  if (!title || first?.kind !== 'heading') return 0;
+  const key = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
+  const hasAction = (node: Inline): boolean => node.kind === 'link' || node.kind === 'image' ||
+    ('children' in node && node.children.some(hasAction));
+  const expected = key(title);
+  return expected && key(first.heading.text) === expected && !first.inlines.some(hasAction) ? 1 : 0;
+}
+
 const slug = (text: string) => whitespace(text).toLowerCase().replace(/ /g, '-').replace(/[^\p{L}\p{N}\p{M}_-]/gu, '') || 'section';
 
 // Stable 64-bit non-cryptographic fingerprint; this is a reading locator,

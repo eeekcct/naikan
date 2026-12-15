@@ -3,7 +3,7 @@ import { View, Text, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { useLanguage } from '../brain/language';
 import { useLibrary } from '../brain/session';
-import { Screen } from '../brain/ui';
+import { StackPage } from '../brain/ui';
 import { QuietRow, SectionTitle, useColors } from '../brain/design';
 import { Input, Pill, Empty, Skeleton, useLabel, wrap, row } from '../brain/controls';
 import { directory, pageSlice } from '../brain/viewer-model';
@@ -13,13 +13,13 @@ export default function Explore() {
   const source = useLibrary().library?.source,
     { t } = useLanguage();
   return (
-    <Screen>
+    <StackPage>
       {source ? (
         <Browser key={source.key} source={source} />
       ) : (
         <Empty icon="broken" title={t('File tree unavailable')} hint={t('Brain unavailable.')} />
       )}
-    </Screen>
+    </StackPage>
   );
 }
 function Browser({ source }: { source: Source }) {
