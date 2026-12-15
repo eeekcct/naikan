@@ -1,13 +1,38 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { Text, View, Pressable } from 'react-native';
 import { canonical, list, str, isId, type Brain, type Obj, type Dict } from './model';
 import { objectPath } from './storage';
-import { Sheet, Input, Pill, wrap, useLabel } from './controls';
+import { router } from 'expo-router';
+import { Sheet, Icon, Input, Pill, wrap, useLabel } from './controls';
 import { SectionTitle, useColors } from './design';
 import { useOpenObject } from './tab-history-context';
 import { normalize } from './catalog';
 import { useLanguage } from './language';
 import type { Position } from './reading-position';
+
+// Only a pushed detail route owns a stack header. A reader embedded in a
+// repository tab already has its own navigation and safe area.
+export const ChapterRoute = createContext<((reading: boolean) => void) | null>(null);
+
+export function ChapterToolbar({ visible, children }: { visible: boolean; children: ReactNode }) {
+  const setReading = useContext(ChapterRoute);
+  const c = useColors();
+  const l = useLabel();
+  useLayoutEffect(() => {
+    setReading?.(true);
+    return () => setReading?.(false);
+  }, [setReading]);
+
+  if (!visible) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, borderBottomWidth: 1, borderColor: c.line, paddingBottom: 6 }}>
+      {setReading ? (
+        <Icon name="back" label={l('Back', '戻る')} press={() => router.canGoBack() ? router.back() : router.replace('/')} />
+      ) : null}
+      {children}
+    </View>
+  );
+}
 
 export function BookContents({
   editions,

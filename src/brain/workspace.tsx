@@ -6,7 +6,7 @@ import {readTabs} from './tab-storage';
 import {defaultHome,decodeHome,type HomeSection} from './home-preferences';
 import {readHome} from './home-storage';
 import {useLanguage} from './language';
-import {Action,Copy,Heading,ObjectDetail,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
+import {Action,Copy,Heading,ObjectDetail,ObjectScreen,Screen,ViewBoundary,ViewPanel,useColors} from './ui';
 import {canonical,type Brain} from './model';
 import {Home} from './navigation';
 import {HistoryOrigin,WorkspaceOpenObject} from './tab-history-context';
@@ -48,5 +48,5 @@ export function WorkspaceRoot({slot}:{slot:WorkspaceSlot}){
 }
 export function WorkspaceDetail({slot,id}:{slot:WorkspaceSlot;id:string|undefined}){
  const cfg=useContext(Context),{t}=useLanguage(),b=cfg?.brain,o=b&&id?canonical(b,id):undefined;
- return <Origin slot={slot}><Screen>{b&&o&&!b.invalid?<ViewBoundary key={b.source.key+':'+o.id}><ObjectDetail b={b} o={o}/></ViewBoundary>:<Copy muted>{t('Object unavailable.')}</Copy>}</Screen></Origin>;
+ return <Origin slot={slot}><ObjectScreen tabbed>{b&&o&&!b.invalid?<ViewBoundary key={b.source.key+':'+o.id}><ObjectDetail b={b} o={o}/></ViewBoundary>:<Copy muted>{t('Object unavailable.')}</Copy>}</ObjectScreen></Origin>;
 }

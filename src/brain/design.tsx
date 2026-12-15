@@ -11,6 +11,7 @@ const symbols={
  mapRight:{ios:'chevron.right',android:'keyboard_arrow_right',web:'keyboard_arrow_right'},
  mapUp:{ios:'chevron.up',android:'keyboard_arrow_up',web:'keyboard_arrow_up'},
  mapDown:{ios:'chevron.down',android:'keyboard_arrow_down',web:'keyboard_arrow_down'},
+ back:{ios:'arrow.left',android:'arrow_back',web:'arrow_back'},
  bookmark:{ios:'bookmark',android:'bookmark_border',web:'bookmark_border'},
  filter:{ios:'slider.horizontal.3',android:'tune',web:'tune'},
  rows:{ios:'list.bullet',android:'view_list',web:'view_list'},

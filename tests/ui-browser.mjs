@@ -110,7 +110,30 @@ try {
   await type('garden'); await text('Search results'); await text('Knowledge garden');
   await clickTab('entry:reading'); await text('A sky of paper'); await text('The quiet sea'); await text('Source work · Night Atlas'); await text('Lead characters · Mira'); await screenshot('02-books');
   await click('A sky of paper, Night Atlas, Mira'); await text('Start reading'); await screenshot('06-work');
+  // Simulate the system bars on a phone with three-button navigation.
+  await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{top:32,bottom:48}});
+  await cdp('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader');
+  const readerBack = `document.querySelector('[role=button][aria-label="Back"]')`;
+  const detailsButton = `document.querySelector('[role=button][aria-label="Book details"]')`;
+  await wait(`(${readerBack})?.getBoundingClientRect().top >= 32 && (${readerBack}).getBoundingClientRect().top < 44`,'reader starts just below status bar');
+  assert.ok(await js(`Math.abs((${readerBack}).getBoundingClientRect().top - document.querySelector('[aria-label="Contents"]').getBoundingClientRect().top)<3`),'one toolbar');
+  await js(`(() => {
+    let scroller = (${detailsButton}).parentElement;
+    while (scroller && !['auto','scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    scroller.scrollTop = scroller.scrollHeight;
+  })()`);
+  await wait(`(${readerBack}).getBoundingClientRect().bottom <= 32`,'toolbar scrolls away');
+  await wait(`(${detailsButton}).getBoundingClientRect().bottom <= innerHeight-48-12`,'book details clears the navigation bar');
+  assert.ok(await js(`(${detailsButton}).getBoundingClientRect().height>=48`),'large book details target');
+  await screenshot('46-reader-footer');
+  await click('Book details');await text('Continue reading');
+  await click('Start reading');await text('The sky was quiet');
+  await click('Back');await wait('location.pathname === "/"','back from chapter');
+  await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{}});
+  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+  await clickTab('entry:reading');await click('A sky of paper, Night Atlas, Mira');
+  await click('Start reading');await text('The sky was quiet');
   assert.equal(await js(`!!document.querySelector('[aria-label="Increase text size"],[aria-label="Decrease text size"],[role=switch]')`),false,'reader tools stay in Aa');
   assert.equal(await js('document.body.innerText.includes("Reading position saved.")'),false,'opening a chapter is silent');
   await click('Display and reading'); await text('Auto-save reading position');
