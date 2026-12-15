@@ -1,6 +1,5 @@
-import {watchAuthorization} from '../src/brain/authorization-monitor';
 import {test,expect} from 'bun:test';
-import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,type PrivacyActivityBridge,type PrivacyActivityState,type PrivacyBridge} from '../src/brain/privacy-core';
+import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,watchPrivacyLease,type PrivacyActivityBridge,type PrivacyActivityState,type PrivacyBridge} from '../src/brain/privacy-core';
 function native(){
  let id=0,epoch=0,active='',covered=false;
  const bridge:PrivacyBridge={
@@ -17,7 +16,7 @@ test('the native lease receives the snapshot token expiry in milliseconds',async
  const lease=armPrivacy({...bridge,arm:async expiresAt=>{expect(expiresAt).toBe(expiry);return '1';}},new AbortController().signal,expiry);
  expect(await lease.id).toBe('1');
 });
-test('fresh authorization can uncover the same lease, old epoch cannot',async()=>{
+test('a current local ticket can uncover the same lease, old epoch cannot',async()=>{
  const n=native(),owner=new AbortController(),check=new AbortController();
  const lease=armPrivacy(n.bridge,owner.signal,Date.now()+60_000),old=await privacyTicket(lease,check.signal);
  expect(n.covered()).toBe(true);
@@ -60,26 +59,43 @@ test('native lifecycle snapshots cannot overwrite newer recreation events',async
  listener?.({revision:5,active:false});
  expect(seen).toHaveLength(3);
 });
-test('coalesced Activity recreation cancels pending authorization and starts a new check',async()=>{
- const n=native(),owner=new AbortController(),requests:{signal:AbortSignal;finish:(value:'valid'|'removed')=>void}[]=[];
+const flush=()=>new Promise<void>(resolve=>setTimeout(resolve,0));
+test('coalesced Activity recreation supersedes pending local tickets without contacting GitHub',async()=>{
+ const n=native(),owner=new AbortController();
+ const tickets:((epoch:number)=>void)[]=[];
  let listener:((state:PrivacyActivityState)=>void)|undefined;
  const bridge:PrivacyActivityBridge={...n.bridge,
+  ticket:()=>new Promise(resolve=>tickets.push(resolve)),
   activityState:async()=>({revision:1,active:true}),
   addListener(_event,fn){listener=fn;return {remove(){listener=undefined;}};}
  };
- const failures:string[]=[];
- const monitor=watchAuthorization(owner.signal,signal=>new Promise(resolve=>requests.push({signal,finish:resolve})),result=>failures.push(result),1000,100,false);
- const watch=observePrivacyActivity(bridge,state=>{monitor.setActive(false);monitor.setActive(state.active);},()=>{throw Error('unexpected lifecycle error');});
- await Promise.resolve();await Promise.resolve();
- expect(requests).toHaveLength(1);
- listener?.({revision:3,active:true});
- await Promise.resolve();
- expect(requests[0].signal.aborted).toBe(true);
- expect(requests).toHaveLength(2);
- requests[0].finish('removed');
- await Promise.resolve();await Promise.resolve();
- expect(failures).toEqual([]);
- requests[1].finish('valid');
- await Promise.resolve();await Promise.resolve();
- watch.stop();monitor.stop();
+ const lease=armPrivacy(bridge,owner.signal,Date.now()+300_000);
+ let closed=0;
+ const stop=watchPrivacyLease(bridge,lease,()=>{closed++;});
+ await flush();
+ n.pause();listener?.({revision:3,active:true});
+ await flush();
+ expect(tickets).toHaveLength(2);
+ tickets[0](1);await flush();
+ expect(n.covered()).toBe(true);
+ tickets[1](2);await flush();
+ expect(n.covered()).toBe(false);
+ expect(closed).toBe(0);
+ stop();owner.abort();
+});
+test('an expired native lease closes on resume even when JS timers were suspended',async()=>{
+ const n=native(),owner=new AbortController();
+ let active=false,closed=0;
+ let listener:((state:PrivacyActivityState)=>void)|undefined;
+ const bridge:PrivacyActivityBridge={...n.bridge,
+  release:async()=>false,
+  activityState:async()=>({revision:active?2:1,active}),
+  addListener(_event,fn){listener=fn;return {remove(){listener=undefined;}};}
+ };
+ const lease=armPrivacy(bridge,owner.signal,Date.now()-1);
+ const stop=watchPrivacyLease(bridge,lease,()=>{closed++;owner.abort();});
+ await flush();expect(closed).toBe(0);
+ active=true;listener?.({revision:2,active:true});await flush();
+ expect(closed).toBe(1);expect(n.covered()).toBe(true);
+ stop();
 });

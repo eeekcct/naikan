@@ -7,11 +7,12 @@ internal class PrivacyLeaseState(
   private val elapsedMs: () -> Long,
   private val wallMs: () -> Long
 ) {
-  // Match the active reader's verification interval. Only a successful
-  // current-epoch release starts a new window, never a pause or resume.
-  private val resumeWindowMs = 60_000L
+  // Set once at open. Sleep counts toward expiry and a clock rollback
+  // or repeated foreground transitions cannot extend the original lifetime.
   private var expiresAtMs = 0L
-  private var resumeUntilMs = 0L
+  private var elapsedDeadlineMs = 0L
+  private var released = false
+  private fun unexpired() = elapsedMs() < elapsedDeadlineMs && wallMs() < expiresAtMs
   private var nextLease = 0L
   private var leaseId = ""
   private var leaseOwner = ""
@@ -27,7 +28,7 @@ internal class PrivacyLeaseState(
   private fun lifecycleChanged() { epoch++; revision++ }
   fun resume(generation: Long): Boolean {
     if (activeGeneration == generation) return false
-    if (generation != leaseGeneration) resumeUntilMs = 0L
+    if (generation != leaseGeneration) released = false
     activeGeneration = generation
     lifecycleChanged()
     return true
@@ -44,7 +45,8 @@ internal class PrivacyLeaseState(
     leaseId = (++nextLease).toString()
     leaseOwner = owner
     expiresAtMs = expiresAt
-    resumeUntilMs = 0L
+    elapsedDeadlineMs = elapsedMs() + (expiresAt - wallMs()).coerceAtLeast(0L)
+    released = false
     leaseGeneration = generation
     sealed = false
     epoch++
@@ -54,19 +56,16 @@ internal class PrivacyLeaseState(
     if (isActive(generation) && hasLease && !sealed && leaseId == lease) epoch else -1
   fun release(generation: Long, lease: String, expectedEpoch: Int): Boolean {
     if (expectedEpoch < 0 || ticket(generation, lease) != expectedEpoch) return false
-    val remaining = expiresAtMs - wallMs()
-    if (remaining <= 0) return false
-    resumeUntilMs = elapsedMs() + minOf(resumeWindowMs, remaining)
-    // A retained session may survive Activity recreation, but only a fresh
-    // authorization ticket for the resumed generation may rebind its lease.
+    if (!unexpired()) return false
+    // A recreated Activity needs a current local ticket from the retained reader.
+    released = true
     leaseGeneration = generation
     return true
   }
-  // This affects presentation only. Every resume still invalidates tickets
-  // and starts a new membership check, including quick app switches.
+  // Only the same live reader may return before JS processes the resume.
   fun canResumeImmediately(generation: Long, observingOwners: Set<String>): Boolean =
     isActive(generation) && hasLease && !sealed && generation == leaseGeneration &&
-      leaseOwner in observingOwners && elapsedMs() < resumeUntilMs && wallMs() < expiresAtMs
+      released && leaseOwner in observingOwners && unexpired()
 
   fun seal(lease: String): Boolean {
     if (!hasLease || leaseId != lease) return false

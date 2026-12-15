@@ -26,6 +26,31 @@ test('authenticated candidate reads only selected repository at pinned snapshot 
  expect(JSON.stringify(source)).not.toContain(fake);
  c.abort();await expect(source.read('README.md')).rejects.toThrow('closed');expect(m.calls.length).toBe(4);
 });
+test('an open cached reader survives a network outage and closes on a denied request',async()=>{
+ const m=mock(),c=new AbortController();
+ let mode:'online'|'offline'|'denied'='online',closed=0;
+ const fetch:GitHubFetch=async(url,request)=>{
+  if(mode==='offline')throw Error('offline');
+  const result=await m.fetch(url,request);
+  return mode==='denied'?{...result,ok:false,status:403}:result;
+ };
+ const source=await githubSource(fetch,'test/brain',c.signal,{expectedPrivate:true,token:fake,expiresAt:Date.now()+300_000,onClose:()=>{closed++;}});
+ expect(await source.read('README.md')).toBe('hello');
+ mode='offline';
+ await expect(source.listPaths!()).rejects.toThrow('GitHub request failed');
+ expect(await source.read('README.md')).toBe('hello');
+ expect(closed).toBe(0);
+ mode='denied';
+ await expect(source.listPaths!()).rejects.toThrow('denied');
+ expect(closed).toBe(1);
+ await expect(source.read('README.md')).rejects.toThrow('closed');
+ c.abort();
+});
+test('an already expired token closes the snapshot before any network request',async()=>{
+ const m=mock();let closed=0;
+ await expect(githubSource(m.fetch,'test/brain',new AbortController().signal,{expectedPrivate:true,token:fake,expiresAt:Date.now()-1,onClose:()=>{closed++;}})).rejects.toThrow('closed');
+ expect(closed).toBe(1);expect(m.calls).toHaveLength(0);
+});
 test('no anonymous transport even for public repositories',async()=>{
  const m=mock(false);
  await expect(githubSource(m.fetch,'test/brain',new AbortController().signal,{expectedPrivate:false,token:''})).rejects.toThrow();

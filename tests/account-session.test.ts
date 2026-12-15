@@ -49,8 +49,25 @@ test('a repository removed from the app installation cannot be authorized, even 
 test('unlisted public repository cannot start authorization or reach repository transport',async()=>{const m=setup();await m.account.login();let calls=0;m.io.list=async()=>{calls++;return [repo];};await expect(m.account.authorize('repo-999',new AbortController().signal)).rejects.toThrow('Choose an authorized repository');expect(calls).toBe(0);});
 
 test('successful empty inventory is distinct from unavailable inventory',async()=>{const m=setup();await m.account.login();expect(m.view.inventory).toBe('ready');m.io.list=async()=>[];await m.account.reload();expect(m.view.inventory).toBe('ready');expect(m.view.repositories).toEqual([]);m.io.list=async()=>{throw Error('network')};await m.account.reload();expect(m.view.inventory).toBe('unavailable');expect(m.view.repositories).toEqual([]);});
-test('live membership check rejects removal and visibility changes, and keeps verified inventory',async()=>{const m=setup();await m.account.login();const c=new AbortController();expect(await m.account.revalidate(repo,c.signal)).toBe('valid');m.io.list=async()=>[{...repo,private:false}];expect(await m.account.revalidate(repo,c.signal)).toBe('removed');expect(m.view.inventory).toBe('ready');expect(m.view.repositories[0].private).toBe(false);m.io.list=async()=>[];expect(await m.account.revalidate(repo,c.signal)).toBe('removed');expect(m.view.inventory).toBe('ready');});
-test('late membership results cannot republish after logout',async()=>{const m=setup();await m.account.login();let release!:()=>void,entered!:()=>void;const started=new Promise<void>(r=>{entered=r});m.io.list=async()=>{entered();await new Promise<void>(r=>{release=r});return [repo];};const check=m.account.revalidate(repo,new AbortController().signal);await started;await m.account.logout();release();expect(await check).toBe('unavailable');expect(m.view.signedIn).toBe(false);expect(m.view.repositories).toEqual([]);});
+test('opening a snapshot uses current repository metadata and the original expiry',async()=>{
+ const m=setup();await m.account.login();
+ const updated={...repo,private:false};
+ m.io.list=async()=>[updated];
+ const snapshot=await m.account.authorize(repo.identity,new AbortController().signal);
+ expect(snapshot.repo).toEqual(updated);
+ expect(snapshot.expiresAt).toBe(tokens.expiresAt);
+ expect(m.view.repositories).toEqual([updated]);
+});
+test('late repository authorization cannot republish after logout',async()=>{
+ const m=setup();await m.account.login();
+ let release!:()=>void,entered!:()=>void;
+ const started=new Promise<void>(r=>{entered=r});
+ m.io.list=async()=>{entered();await new Promise<void>(r=>{release=r});return [repo];};
+ const check=m.account.authorize(repo.identity,new AbortController().signal);
+ await started;await m.account.logout();release();
+ await expect(check).rejects.toThrow('Could not verify');
+ expect(m.view.signedIn).toBe(false);expect(m.view.repositories).toEqual([]);
+});
 
 test('connect starts device flow only after saving a valid client ID',async()=>{
  const calls:string[]=[];

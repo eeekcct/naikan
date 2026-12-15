@@ -10,7 +10,7 @@ class PrivacyLeaseStateTest {
   private val observing = setOf("runtime")
   private fun state() = PrivacyLeaseState({ elapsed }, { wall })
 
-  @Test fun quickReturnKeepsReaderButStillInvalidatesOldChecks() {
+  @Test fun longOfflineReturnKeepsReaderButInvalidatesOldTickets() {
     val s = state()
     s.resume(1)
     val lease = s.arm(1, "runtime", expiry)
@@ -19,7 +19,8 @@ class PrivacyLeaseStateTest {
     assertTrue(s.release(1, lease, ticket))
     s.pause(1)
     assertFalse(s.canResumeImmediately(1, observing))
-    elapsed += 59_999
+    elapsed += 180_000
+    wall += 180_000
     s.resume(1)
     assertFalse(s.canResumeImmediately(1, setOf("other")))
     assertTrue(s.canResumeImmediately(1, observing))
@@ -27,7 +28,7 @@ class PrivacyLeaseStateTest {
     s.pause(1)
     elapsed++
     s.resume(1)
-    assertFalse(s.canResumeImmediately(1, observing))
+    assertTrue(s.canResumeImmediately(1, observing))
     assertTrue(s.release(1, lease, s.ticket(1, lease)))
     assertTrue(s.canResumeImmediately(1, observing))
   }
@@ -38,8 +39,14 @@ class PrivacyLeaseStateTest {
     val lease = s.arm(1, "runtime", wall + 100)
     assertTrue(s.release(1, lease, s.ticket(1, lease)))
     s.pause(1)
-    elapsed += 100
+    elapsed += 50
+    wall -= 5_000
     s.resume(1)
+    assertTrue(s.release(1, lease, s.ticket(1, lease)))
+    s.pause(1)
+    elapsed += 50
+    s.resume(1)
+    assertFalse(s.release(1, lease, s.ticket(1, lease)))
     assertFalse(s.canResumeImmediately(1, observing))
 
     val next = s.arm(1, "runtime", wall + 500)

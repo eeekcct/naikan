@@ -43,3 +43,27 @@ export function observePrivacyActivity(bridge:PrivacyActivityBridge,onState:(sta
  void refresh();
  return {refresh,stop(){live=false;sub.remove();}};
 }
+
+// Rebind the existing reader locally. A new lifecycle revision supersedes
+// pending native calls even if pause and resume arrived as a single event.
+export function watchPrivacyLease(bridge:PrivacyActivityBridge,lease:PrivacyLease,onClosed:()=>void){
+ let current:AbortController|undefined;
+ const activity=observePrivacyActivity(bridge,state=>{
+  current?.abort();
+  if(!state.active||lease.owner.aborted)return;
+  current=new AbortController();
+  void reveal(current.signal);
+ },onClosed);
+ async function reveal(signal:AbortSignal){
+  try{
+   const epoch=await privacyTicket(lease,signal);
+   if(epoch>=0&&await releasePrivacy(lease,epoch,signal))return;
+  }catch{/* A replaced Activity can also reject a pending native operation. */}
+  if(signal.aborted||lease.owner.aborted)return;
+  // A newer native revision can precede its event. Refresh before treating
+  // a rejected ticket as expiry or loss of the current reader.
+  await activity.refresh();
+  if(!signal.aborted&&!lease.owner.aborted)onClosed();
+ }
+ return ()=>{current?.abort();activity.stop();};
+}

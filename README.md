@@ -63,7 +63,7 @@ See [v0.1.0 acceptance checklist](docs/release-checklist.md) and [Android previe
 
 ## GitHub repositories
 
-The authorized installation list is the only native repository picker. A lock marks a private repository, a folder marks a public repository, and accessibility labels include visibility. All repositories use the same authenticated read-only transport, session-only history, bookmarks and layout preferences. Refresh, switching, account reload and sign-out close the session. Naikan checks the selected repository ID, name and visibility before reading and on revalidation.
+The authorized installation list is the only native repository picker. A lock marks a private repository, a folder marks a public repository, and accessibility labels include visibility. All repositories use the same authenticated read-only transport, session-only history, bookmarks and layout preferences. Refresh, switching, account reload and sign-out close the session. Naikan checks the selected repository ID, name and visibility on open and refresh. Returning to a live reader requires no network check. Loaded content can remain readable after revocation until token expiry or a denied request.
 
 The app no longer registers repositories locally or saves or opens offline snapshots. Upgrades with old registrations or offline copies offer a confirmed cleanup action. This leaves credentials, unrelated preferences and GitHub data alone. See [connection and acceptance](docs/private-connection.md).
 

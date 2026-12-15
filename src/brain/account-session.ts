@@ -1,4 +1,3 @@
-import type {AuthorizationResult} from './authorization-monitor';
 import {decodeAccount,encodeAccount,type Account,type AuthorizedRepository} from './account-core';
 import type {Credentials,DeviceCode} from './device-flow-core';
 import {beginAuthorization,finishAuthorization,renewAuthorization} from './device-flow';
@@ -73,23 +72,6 @@ export class AccountSession{
   return {repo,token,expiresAt:this.current!.credentials.expiresAt};
  }catch(e){if(!(e instanceof RepositoryRemoved))this.failure(g,'Could not verify selected repository');throw Error('Could not verify selected repository');}finally{signal.removeEventListener('abort',abort);}
  }
- // Revalidate using the current snapshot's token. Never refresh underneath a
- // published snapshot; its own expiry still ends the session.
- async revalidate(expected:AuthorizedRepository,signal:AbortSignal):Promise<AuthorizationResult>{
-  const g=this.generation,a=this.current;
-  if(signal.aborted||!this.enabled||this.erasing||this.view.working||!a||a.credentials.expiresAt<=this.io.now())return 'unavailable';
-  try{
-   const repositories=await this.io.list(a.credentials.accessToken,signal);
-   if(signal.aborted||g!==this.generation||this.current!==a||this.view.working)return 'unavailable';
-   const match=repositories.find(r=>r.identity===expected.identity),valid=!!match&&match.name===expected.name&&match.private===expected.private;
-   this.publish({repositories,inventory:'ready',error:valid?undefined:'Repository access or visibility changed.'});
-   return valid?'valid':'removed';
-  }catch{
-   if(!signal.aborted&&g===this.generation&&this.current===a&&!this.view.working)this.invalidateInventory();
-   return 'unavailable';
-  }
- }
- invalidateInventory(){if(!this.view.working&&this.current)this.publish({repositories:[],inventory:'unavailable',error:'Could not verify GitHub access. Check your connection and retry.'});}
  cancel(){if(this.erasing)return;this.controller?.abort();this.generation++;this.publish({working:false,userCode:undefined,repositories:[],inventory:'idle',signedIn:!!this.current,error:'GitHub operation canceled'});}
  async logout(){if(this.erasing)return;this.cancel();this.erasing=true;this.current=null;const g=this.generation;this.publish({signedIn:false,working:true,signingOut:true,error:undefined});try{await this.serialize(()=>this.io.write('null'));this.check(g);this.publish({working:false,signingOut:false});}catch{if(g===this.generation)this.publish({working:false,signingOut:false,error:'Could not erase saved login. Retry sign out before closing the app.'});}finally{this.erasing=false;}}
  dispose(){this.controller?.abort();this.generation++;this.current=null;}

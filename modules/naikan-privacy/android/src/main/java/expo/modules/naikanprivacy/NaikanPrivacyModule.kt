@@ -46,7 +46,7 @@ object PrivacyCover {
   }
 
   private fun contentDescriptionFor(a: Activity) =
-    if (a.resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
+    if (a.resources.configuration.locales[0].language == "ja") "内観" else "Naikan"
   private fun show(a: Activity, s: State) {
     if (s.cover != null) {
       a.window.decorView.invalidate()
@@ -63,7 +63,7 @@ object PrivacyCover {
       isClickable = true
       isFocusable = true
       importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-      contentDescription = if (resources.configuration.locales[0].language == "ja") "アクセス権を確認中" else "Checking access"
+      contentDescription = contentDescriptionFor(a)
       elevation = 10000f
       addView(TextView(a).apply {
         text = contentDescriptionFor(a)

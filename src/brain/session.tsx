@@ -1,8 +1,7 @@
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AppState} from 'react-native';
-import {watchAuthorization} from './authorization-monitor';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
-import {armPrivacy,privacyTicket,releasePrivacy,observePrivacyActivity,type PrivacyLease} from './privacy-core';
+import {armPrivacy,watchPrivacyLease,type PrivacyLease} from './privacy-core';
 import {bindPrivateReading} from './private-reading-session';
 import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
@@ -16,7 +15,7 @@ import {clearIndexCache} from './index-cache';
 import {readSources,writeSources} from './source-storage';
 
 type Sample='sample'|'engineering';
-type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository};
+type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository;session?:{expiresAt:number;lease?:PrivacyLease;close():void}};
 type State={
  privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
  configureAccount(value:string):void;login(id?:string):void;connecting?:string;opening?:ConnectionStage;refreshing:boolean;reloadAccount():void;cancelAccount():void;logout():void;
@@ -27,7 +26,6 @@ const Context=createContext<State|null>(null);
 export function LibraryProvider({children}:{children:ReactNode}){
  const [library,setLibrary]=useState<Library>(),[busy,setBusy]=useState<boolean>(!accountAvailable),[error,setError]=useState<string>(),[storageWarning,setStorageWarning]=useState<string>(),[ready,setReady]=useState<boolean>(accountAvailable);
  const [privacy,setPrivacy]=useState<PrivacyLease>();
- const privacyRef=useRef<PrivacyLease|undefined>(undefined);
  const [connecting,setConnecting]=useState<string>();
  const [opening,setOpening]=useState<ConnectionStage>(),[refreshing,setRefreshing]=useState(false);
  const [connectionIssue,setConnectionIssue]=useState<ConnectionIssue>();
@@ -67,12 +65,12 @@ export function LibraryProvider({children}:{children:ReactNode}){
   ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setConnectionIssue(undefined);setBusy(true);
   setConnecting(identity);setRefreshing(library?.repository?.identity===identity);setOpening('authorization');
   let stage:ConnectionStage='authorization';
-  const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
+  const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);clearIndexCache();setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
   try{
    const {repo,token,expiresAt}=await accountRef.current.authorize(identity,c.signal);if(c.signal.aborted)return;
-   if(androidPrivacy){
-    const lease=armPrivacy(privacyBridge(),c.signal,expiresAt);
-    privacyRef.current=lease;setPrivacy(lease);
+   const lease=androidPrivacy?armPrivacy(privacyBridge(),c.signal,expiresAt):undefined;
+   if(lease){
+    setPrivacy(lease);
     await lease.id;
     if(c.signal.aborted)return;
    }
@@ -83,45 +81,22 @@ export function LibraryProvider({children}:{children:ReactNode}){
    if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');setConnectionIssue({stage:'brain',reason:'Indexed metadata does not match canonical object'});c.abort();setBusy(false);}};
    gate.publish();
    if(brain)bindPrivateReading(brain,c.signal);
-   setLibrary({source,brain,repository:repo,snapshot:snapshotStatus(source,Date.now())});
+   setLibrary({source,brain,repository:repo,session:{expiresAt,lease,close:gate.close},snapshot:snapshotStatus(source,Date.now())});
   }catch(e){if(!c.signal.aborted){const issue=gate.failure(e,stage);setError(openingFailureMessage(issue));setConnectionIssue(issue);c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
- // Recheck exactly the repository metadata returned by the authorized inventory.
+ // githubSource closes on expiry and denied reads. Resume needs no GitHub
+ // requests, even when timers were suspended while the app was inactive.
  useEffect(()=>{
-  if(!accountAvailable||!library?.repository||!accountRef.current)return;
-  const c=ref.current,a=accountRef.current;if(!c||c.signal.aborted)return;
-  const expected=library.repository;
-  const lease=androidPrivacy?privacyRef.current:undefined;
-  let activity:ReturnType<typeof observePrivacyActivity>|undefined;
-  const close=(result:'removed'|'unavailable')=>{
-   if(c.signal.aborted||ref.current!==c)return;
-   if(result==='unavailable')a.invalidateInventory();
-   c.abort();setLibrary(undefined);setBusy(false);clearIndexCache();
-   setError(result==='removed'?'Repository access or visibility changed.':'Could not verify GitHub access. Check your connection and retry.');
-   setConnectionIssue({stage:'authorization',reason:result==='removed'?'Repository access or visibility changed.':'Could not verify selected repository'});
-  };
-  const monitor=watchAuthorization(c.signal,async signal=>{
-   if(androidPrivacy&&(!lease||lease.owner!==c.signal))return 'unavailable';
-   const epoch=lease?await privacyTicket(lease,signal):-1;
-   if(lease&&epoch<0){await activity?.refresh();return 'unavailable';}
-   const result=await a.revalidate(expected,signal);
-   if(result!=='valid'||!lease)return result;
-   if(await releasePrivacy(lease,epoch,signal))return 'valid';
-   // A lifecycle transition may invalidate the ticket before JS receives its
-   // event. Refresh the revision and cancel that check rather than releasing.
-   if(!signal.aborted)await activity?.refresh();
-   return 'unavailable';
-  },close,undefined,undefined,!lease&&AppState.currentState!=='background'&&AppState.currentState!=='inactive');
+  if(!library?.session)return;
+  const {expiresAt,lease,close}=library.session;
   if(lease){
-   try{
-    activity=observePrivacyActivity(privacyBridge(),state=>{
-     monitor.setActive(false);monitor.setActive(state.active);
-    },()=>close('unavailable'));
-   }catch{close('unavailable');}
-   return()=>{activity?.stop();monitor.stop();};
+   try{return watchPrivacyLease(privacyBridge(),lease,close);}
+   catch{close();return;}
   }
-  const sub=AppState.addEventListener('change',state=>monitor.setActive(state==='active'));
-  return()=>{sub.remove();monitor.stop();};
+  const checkExpiry=()=>{if(Date.now()>=expiresAt)close();};
+  const sub=AppState.addEventListener('change',state=>{if(state==='active')checkExpiry();});
+  checkExpiry();
+  return()=>sub.remove();
  },[library]);
  function closeLibrary(){
   ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
