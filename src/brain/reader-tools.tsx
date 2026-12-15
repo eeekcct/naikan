@@ -1,8 +1,8 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
-import { Text, View, Pressable } from 'react-native';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { BackHandler, Platform, Text, View, Pressable } from 'react-native';
 import { canonical, list, str, isId, type Brain, type Obj, type Dict } from './model';
 import { objectPath } from './storage';
-import { router } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import { Sheet, Icon, Input, Pill, wrap, useLabel } from './controls';
 import { SectionTitle, useColors } from './design';
 import { useOpenObject } from './tab-history-context';
@@ -14,7 +14,7 @@ import type { Position } from './reading-position';
 // repository tab already has its own navigation and safe area.
 export const ChapterRoute = createContext<((reading: boolean) => void) | null>(null);
 
-export function ChapterToolbar({ visible, children }: { visible: boolean; children: ReactNode }) {
+export function ChapterToolbar({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   const setReading = useContext(ChapterRoute);
   const c = useColors();
   const l = useLabel();
@@ -23,12 +23,21 @@ export function ChapterToolbar({ visible, children }: { visible: boolean; childr
     return () => setReading?.(false);
   }, [setReading]);
 
-  if (!visible) return null;
+  // A chapter is local to the work. Let sheets handle Back first and only
+  // intercept it while this reader is focused.
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') return;
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        onBack();
+        return true;
+      });
+      return () => subscription.remove();
+    }, [onBack]),
+  );
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, borderBottomWidth: 1, borderColor: c.line, paddingBottom: 6 }}>
-      {setReading ? (
-        <Icon name="back" label={l('Back', '戻る')} press={() => router.canGoBack() ? router.back() : router.replace('/')} />
-      ) : null}
+      <Icon name="back" label={l('Back to book details', '作品詳細に戻る')} press={onBack} />
       {children}
     </View>
   );

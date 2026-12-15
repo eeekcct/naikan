@@ -114,10 +114,17 @@ try {
   await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{top:32,bottom:48}});
   await cdp('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
   await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader');
-  const readerBack = `document.querySelector('[role=button][aria-label="Back"]')`;
+  const readerBack = `document.querySelector('[role=button][aria-label="Back to book details"]')`;
   const detailsButton = `document.querySelector('[role=button][aria-label="Book details"]')`;
   await wait(`(${readerBack})?.getBoundingClientRect().top >= 32 && (${readerBack}).getBoundingClientRect().top < 44`,'reader starts just below status bar');
   assert.ok(await js(`Math.abs((${readerBack}).getBoundingClientRect().top - document.querySelector('[aria-label="Contents"]').getBoundingClientRect().top)<3`),'one toolbar');
+  const paragraph = `Array.from(document.querySelectorAll('div,span')).find(e=>!e.children.length && e.textContent.includes('The sky was quiet')).closest('div')`;
+  const paragraphLayout = `[ (${paragraph}).getBoundingClientRect().top, getComputedStyle(${paragraph}).fontSize ]`;
+  const beforeTap = await js(paragraphLayout);
+  await press(paragraph,'chapter text');
+  await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  assert.deepEqual(await js(paragraphLayout),beforeTap,'tapping text preserves its position and size');
+  assert.ok(await js(`!!(${readerBack}) && !!(${detailsButton})`),'tapping text keeps reader controls');
   await js(`(() => {
     let scroller = (${detailsButton}).parentElement;
     while (scroller && !['auto','scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -128,8 +135,14 @@ try {
   assert.ok(await js(`(${detailsButton}).getBoundingClientRect().height>=48`),'large book details target');
   await screenshot('46-reader-footer');
   await click('Book details');await text('Continue reading');
-  await click('Start reading');await text('The sky was quiet');
-  await click('Back');await wait('location.pathname === "/"','back from chapter');
+  const workPath = await js('location.pathname');
+  await click('Continue reading');await text('The sky was quiet');
+  await click('Next chapter');await text('Mira followed the trail');
+  await click('Back to book details');await text('Start reading');await text('Continue reading');
+  assert.equal(await js('location.pathname'),workPath,'chapter back stays on the work');
+  await click('Continue reading');await text('Mira followed the trail');
+  await click('Back to book details');await text('Start reading');
+  await js('history.back()');await wait('location.pathname === "/"','back from details returns to the shelf');
   await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{}});
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await clickTab('entry:reading');await click('A sky of paper, Night Atlas, Mira');
@@ -218,6 +231,9 @@ try {
   await click('リスト表示'); await screenshot('28-list-ja'); await click('タイル表示');
   await click('The quiet sea'); await click('読み始める'); await text('港町に朝が来た');
   await click('表示と読書'); await click('縦書き'); await click('完了'); await pause(300); await screenshot('27-reading-ja');
+  await press(`document.querySelector('[aria-label^="港町に朝"]')`, 'vertical chapter text');
+  await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
+  assert.ok(await js(`!!document.querySelector('[aria-label="作品詳細に戻る"]') && !!document.querySelector('[aria-label="作品詳細へ"]')`),'vertical tap keeps reader controls');
   await click('表示と読書');await text('110%'); await click('文字を大きくする'); await text('120%');await screenshot('43-reader-options-ja'); await click('横書き'); await click('完了'); await nav('/'); await text('最近の更新'); await clickTab('entry:reading'); await click('A sky of paper, Night Atlas, Mira'); await text('読み始める'); await click('読み始める'); await text('The sky was quiet'); await click('段落にしおりを付ける'); await text('段落を選択'); await click('段落を保存：2'); await text('読書位置を保存しました。'); await screenshot('18-japanese-reader'); await nav('/'); await text('最近の更新'); await clickTab('more');
   await clickTab('entry:activity'); await text('合計距離');await text('月別の距離'); await screenshot('44-activity-ja');
   await click('時間');await text('合計時間');await click('距離');await click('月');await click('地図');await click('拡大'); await click('全体を表示');

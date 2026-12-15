@@ -301,7 +301,6 @@ export function Prose({
   children,
   onVisible,
   title,
-  tap,
   paragraph,
 }: {
   paragraph?: number;
@@ -309,7 +308,6 @@ export function Prose({
   children: ReactNode;
   onVisible?: (i: number) => void;
   title?: string;
-  tap?: () => void;
 }) {
   const { p, bg, fg, font } = useReadingStyle(),
     l = useLabel();
@@ -349,9 +347,7 @@ export function Prose({
     <View style={{ backgroundColor: bg, padding: p.margin ? 22 : 8, borderRadius: 8, gap: 14 }}>
       {data ? (
         <>
-          <Pressable
-            accessible={false}
-            onPress={tap}
+          <View
             onLayout={(e) => measure(e.nativeEvent.layout.width)}
             style={{ flexDirection: 'row-reverse', minHeight: rows * step }}
           >
@@ -383,7 +379,7 @@ export function Prose({
                   ))}
               </Text>
             ))}
-          </Pressable>
+          </View>
           <View style={{ ...row, justifyContent: 'space-between' }}>
             {at + 1 < pages ? (
               <Pill title="←" label={l('Next page', '次のページ')} press={() => go(at + 1)} />
@@ -408,9 +404,7 @@ export function Prose({
             </Text>
           ) : null}
           {p.vertical && title ? <Text style={{ ...font, fontWeight: '600' }}>{title}</Text> : null}
-          <Pressable accessible={false} onPress={tap}>
-            {children}
-          </Pressable>
+          <View>{children}</View>
         </>
       )}
     </View>
