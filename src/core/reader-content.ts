@@ -3,8 +3,9 @@ import { gfmTableFromMarkdown } from 'mdast-util-gfm-table';
 import { gfmTable } from 'micromark-extension-gfm-table';
 import { decodeUtf8 } from './config-input';
 
+export type Mention = {start:number; end:number; target:string};
 export type Inline =
-  | { kind: 'text' | 'code'; text: string }
+  | { kind: 'text' | 'code'; text: string; target?: string }
   | { kind: 'emphasis' | 'strong'; children: Inline[] }
   | { kind: 'link'; href: string; children: Inline[] }
   | { kind: 'image'; href: string; alt: string }
@@ -23,7 +24,7 @@ export type Block =
 export type DocumentModel = { kind: 'markdown' | 'text'; blocks: Block[]; headings: Heading[]; paragraphs: Paragraph[] };
 export type DocumentResult = { status: 'ready'; document: DocumentModel } | { status: 'size' | 'format' | 'unsupported' };
 
-type Ast = { type: string; children?: readonly Ast[]; value?: string; url?: string; alt?: string | null;
+type Ast = { type: string; position?: {start:{offset?:number}}; children?: readonly Ast[]; value?: string; url?: string; alt?: string | null;
   depth?: number; lang?: string | null; ordered?: boolean | null; start?: number | null; identifier?: string; align?: readonly ('left' | 'right' | 'center' | null)[] | null };
 const remoteImage = /^(?:[a-z][a-z0-9+.-]*:|[\\/])/i;
 const badText = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/u;
@@ -34,7 +35,7 @@ const titleKey = (s: string) => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
 // the document. Keep the original blocks and paragraph anchors intact.
 export function titleOffset(first: Block | undefined, title?: string): 0 | 1 {
   if (!title || first?.kind !== 'heading') return 0;
-  const hasAction = (node: Inline): boolean => node.kind === 'link' || node.kind === 'image' ||
+  const hasAction = (node: Inline): boolean => node.kind === 'link' || node.kind === 'image' || (node.kind === 'text' && !!node.target) ||
     ('children' in node && node.children.some(hasAction));
   const expected = titleKey(title);
   return expected && titleKey(first.heading.text) === expected && !first.inlines.some(hasAction) ? 1 : 0;
@@ -82,7 +83,7 @@ function renderedText(inlines: readonly Inline[]): string {
 }
 
 const maxNesting = 128;
-export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): DocumentResult {
+export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind'], mentions:readonly Mention[]=[]): DocumentResult {
   if (bytes.length > 2 * 1024 * 1024) return { status: 'size' };
   const source = decodeUtf8(bytes);
   if (source === undefined || badText.test(source)) return { status: 'format' };
@@ -98,9 +99,30 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): D
     const paragraphIndex = document.paragraphs.push({ text, headingId: currentHeading, anchor: { hash, occurrence } }) - 1;
     return { kind: 'paragraph', inlines, paragraphIndex };
   }
+  function annotated(text:string, offset?:number):Inline[]{
+    // Require an exact mapping to a single visible text node. Never replace
+    // markup, escaped text, existing hyperlinks, or inline code.
+    if(!mentions.length||offset===undefined||source!.slice(offset,offset+text.length)!==text)
+      return [{kind:'text',text}];
+    let pos=0;
+    const output:Inline[]=[];
+    for(const {start,end,target} of mentions){
+      if(start<offset+pos||end>offset+text.length)continue;
+      if(start>offset+pos)output.push({kind:'text',text:text.slice(pos,start-offset)});
+      output.push({kind:'text',text:text.slice(start-offset,end-offset),target});
+      pos=end-offset;
+    }
+    if(pos<text.length)output.push({kind:'text',text:text.slice(pos)});
+    return output;
+  }
   if (kind === 'text') {
+    let cursor=0;
     document.blocks = source ? source.split(/(?:\r\n|\n|\r)(?:[^\S\r\n]*(?:\r\n|\n|\r))+/u)
-      .filter(Boolean).map(text => paragraph([{ kind: 'text', text }])) : [];
+      .filter(Boolean).map(text => {
+        const start=source.indexOf(text,cursor);
+        cursor=start+text.length;
+        return paragraph(annotated(text,start));
+      }) : [];
     return { status: 'ready', document };
   }
   let root: Ast;
@@ -113,17 +135,17 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind']): D
     if (node.children) for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]);
   }
   let nestingExceeded = false, tableCells = 0;
-  function inlineNodes(nodes: readonly Ast[] = [], depth = 0): Inline[] {
+  function inlineNodes(nodes: readonly Ast[] = [], depth = 0, linked = false): Inline[] {
     if (depth > maxNesting) { nestingExceeded = true; return []; }
     return nodes.flatMap((node): Inline[] => {
       switch (node.type) {
-        case 'text': return [{ kind: 'text', text: node.value ?? '' }];
+        case 'text': return annotated(node.value ?? '',linked?undefined:node.position?.start.offset);
         case 'inlineCode': return [{ kind: 'code', text: node.value ?? '' }];
         case 'break': return [{ kind: 'break' }];
-        case 'strong': case 'emphasis': return [{ kind: node.type, children: inlineNodes(node.children, depth + 1) }];
+        case 'strong': case 'emphasis': return [{ kind: node.type, children: inlineNodes(node.children, depth + 1, linked) }];
         case 'link': case 'linkReference': {
           const href = node.type === 'link' ? node.url : definitions.get(node.identifier ?? '');
-          const children = inlineNodes(node.children, depth + 1);
+          const children = inlineNodes(node.children, depth + 1, true);
           return href ? [{ kind: 'link', href, children }] : children;
         }
         case 'image': case 'imageReference': {

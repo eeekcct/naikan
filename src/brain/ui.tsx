@@ -1,3 +1,9 @@
+import {backlinks,mentions} from './entity-graph';
+import {GraphPanel} from './graph-panel';
+import {GRAPH,MENTIONS,profile} from './graph-profiles';
+import {decode} from './index-cache';
+import {objectPath} from './storage';
+import type {Mention} from '../core/reader-content';
 import {metricTitle,timeFormat} from './activity-labels';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -78,7 +84,11 @@ export function Objects({items,compact=false,record}:{record?:()=>void;items:Obj
 export class ViewBoundary extends Component<{children:ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true};}render(){return this.state.failed?<Copy muted><LocalText message="Invalid or unsupported content. Return to the list."/></Copy>:this.props.children;}}
 function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=useState<{key:string;value?:T;error?:string}>({key:''});useEffect(()=>{let live=true;load().then(value=>{if(live)setResult({key,value});},e=>{if(live)setResult({key,error:e instanceof Error?e.message:'Unavailable'});});return()=>{live=false;};/* key identifies immutable snapshot and request */ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key]);return result.key===key?result:{key};}
-function Inlines({items}:{items:Inline[]}){const {t}=useLanguage();return <>{items.map((a,i)=>a.kind==='text'||a.kind==='code'?<Text key={i}>{a.text}</Text>:a.kind==='break'?<Text key={i}>{'\n'}</Text>:a.kind==='link'?<InlineLink key={i} href={a.href}><Inlines items={a.children}/></InlineLink>:a.kind==='image'?<Text key={i}>{a.alt?'['+t('Image: ')+a.alt+']':'['+t('Image')+']'}</Text>:<Text key={i} style={a.kind==='strong'?{fontWeight:'bold'}:a.kind==='emphasis'?{fontStyle:'italic'}:undefined}><Inlines items={'children' in a?a.children:[]}/></Text>)}</>;}
+function MentionLink({target,text}:{target:string;text:string}){
+ const open=useOpenObject();
+ return <Text accessibilityRole="link" style={{textDecorationLine:'underline',fontWeight:'600'}} onPress={()=>open(target)}>{text}</Text>;
+}
+function Inlines({items}:{items:Inline[]}){const {t}=useLanguage();return <>{items.map((a,i)=>a.kind==='text'&&a.target?<MentionLink key={i} target={a.target} text={a.text}/>:a.kind==='text'||a.kind==='code'?<Text key={i}>{a.text}</Text>:a.kind==='break'?<Text key={i}>{'\n'}</Text>:a.kind==='link'?<InlineLink key={i} href={a.href}><Inlines items={a.children}/></InlineLink>:a.kind==='image'?<Text key={i}>{a.alt?'['+t('Image: ')+a.alt+']':'['+t('Image')+']'}</Text>:<Text key={i} style={a.kind==='strong'?{fontWeight:'bold'}:a.kind==='emphasis'?{fontStyle:'italic'}:undefined}><Inlines items={'children' in a?a.children:[]}/></Text>)}</>;}
 type MediaContext={b:Brain;o:Obj;c:Content};
 type InlineMedia=MediaContext&{selected:string|null;select:(key:string)=>void};
 function ParagraphImages({media,block}:{media:InlineMedia;block:Extract<Block,{kind:'paragraph'}>}){
@@ -125,7 +135,7 @@ function Related({b,o}:{b:Brain;o:Obj}){
  const [mode,filter]=useState(0);
  const links=useMemo(()=>{
  const out=o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).map(r=>({item:canonical(b,r.target),kind:r.type,direction:1}));
- const incoming=[...b.objects.values()].filter(x=>x.status==='active'&&x.id!==o.id&&x.relations.some(r=>r.type!=='part_of'&&canonical(b,r.target)?.id===o.id));
+ const incoming=backlinks(b,o.id);
  return [...out,...incoming.map(item=>({item,kind:'',direction:2}))];
  },[b,o]);
  if(!links.length)return null;
@@ -175,8 +185,24 @@ function MarkdownBlocks({blocks,scale,source,onVisible,title}:{blocks:Block[];ti
 }
 function MarkdownTable({block,scale}:{block:Extract<Block,{kind:'table'}>;scale:number}){const c=useColors();const width=Math.max(112,Math.min(220,144*scale));return <ScrollView horizontal style={{maxWidth:'100%',alignSelf:'stretch'}}><View style={{borderWidth:1,borderColor:c.line,borderRadius:6,overflow:'hidden'}}>{block.rows.map((row,i)=><View key={i} style={{flexDirection:'row',borderTopWidth:i?1:0,borderColor:c.line,backgroundColor:i===0?c.fill:c.bg}}>{row.map((cell,j)=><View key={j} style={{width,padding:10,borderLeftWidth:j?1:0,borderColor:c.line}}><Text selectable style={{color:c.fg,fontSize:14*scale,lineHeight:21*scale,fontWeight:i===0?'600':'400',textAlign:block.align[j]??'left'}}><Inlines items={cell}/></Text></View>)}</View>)}</View></ScrollView>;}
 function Blocks({blocks,scale=1,media,tracking,outline,prose}:{blocks:Block[];scale?:number;media?:InlineMedia;tracking?:ScrollTracking;prose?:boolean;outline?:{root:ScrollTracking['root'];mark:(i:number,y:number)=>void}}){const c=useColors(),style=useReadingStyle();return <View ref={tracking?.root??outline?.root} collapsable={!tracking&&!outline} style={{gap:15}}>{blocks.map((b,i)=>{if(b.kind==='heading')return <Text key={i} onLayout={outline?e=>outline.mark(i,e.nativeEvent.layout.y):undefined} accessibilityRole="header" style={{color:prose?style.fg:c.fg,fontSize:(b.heading.level===1?26:20)*scale,fontWeight:'600',lineHeight:(b.heading.level===1?33:27)*scale}}><Inlines items={b.inlines}/></Text>;if(b.kind==='paragraph')return <View key={i} onLayout={tracking?event=>tracking.layout(b.paragraphIndex,event):undefined} style={{gap:8}}><Text selectable style={prose?style.font:{color:c.fg,fontSize:17*scale,lineHeight:29*scale}}><Inlines items={b.inlines}/></Text>{media?<ParagraphImages media={media} block={b}/>:null}</View>;if(b.kind==='table')return <MarkdownTable key={i} block={b} scale={scale}/>;if(b.kind==='code')return <CodeBlock key={i} text={b.text} scale={scale}/>;if(b.kind==='quote')return <View key={i} style={{borderLeftWidth:3,borderColor:c.line,paddingLeft:12}}><Blocks blocks={b.blocks} scale={scale} media={media} prose={prose}/></View>;if(b.kind==='list')return <View key={i} style={{gap:6}}>{b.items.map((item,j)=><View key={j} style={{flexDirection:'row',gap:8}}><Copy>{b.ordered?String(b.start+j)+'.':'•'}</Copy><View style={{flex:1}}><Blocks blocks={item} scale={scale} media={media} prose={prose}/></View></View>)}</View>;return <View key={i} style={{height:1,backgroundColor:c.line}}/>;})}</View>;}
-export function Document({text,markdown=true,scale=1,title,source}:{text:string;markdown?:boolean;scale?:number;title?:string;source?:MediaContext}){const {t}=useLanguage();const m=useMemo(()=>documentModel(utf8(text),markdown?'markdown':'text'),[text,markdown]);if(m.status!=='ready')return <Copy muted>{t("Document unavailable: ")}{m.status}</Copy>;const blocks=titleOffset(m.document.blocks[0],title)?m.document.blocks.slice(1):m.document.blocks;return <Article blocks={blocks} scale={scale} source={source}/>;}
-function Body({b,o,c,scale=1,title}:{b:Brain;o:Obj;c:Content;scale?:number;title?:string}){const {t}=useLanguage();const r=useLoad(b.source.key+':'+o.id+':'+o.revision+':'+c.path,()=>content(b,o,c));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(r.value===undefined)return <Skeleton/>;return <Document text={r.value} markdown={c.media_type==='text/markdown'} scale={scale} title={title} source={{b,o,c}}/>;}
+export function Document({text,markdown=true,scale=1,title,source,anchors}:{text:string;anchors?:Mention[];markdown?:boolean;scale?:number;title?:string;source?:MediaContext}){const {t}=useLanguage();const m=useMemo(()=>documentModel(utf8(text),markdown?'markdown':'text',anchors),[text,markdown,anchors]);if(m.status!=='ready')return <Copy muted>{t("Document unavailable: ")}{m.status}</Copy>;const blocks=titleOffset(m.document.blocks[0],title)?m.document.blocks.slice(1):m.document.blocks;return <Article blocks={blocks} scale={scale} source={source}/>;}
+async function articleBody(b:Brain,o:Obj,c:Content){
+ if(b.features.includes(GRAPH)&&profile(o.raw,MENTIONS)&&b.source.readBytes){
+  if(b.invalid||!o.content.includes(c))throw Error('Unavailable content');
+  const bytes=await b.source.readBytes(objectPath(b,o.id,c.path));
+  if(b.invalid)throw Error('Snapshot index invalid');
+  const text=decode(bytes);
+  return {text,anchors:mentions(b,o,c.path,bytes,text)};
+ }
+ return {text:await content(b,o,c),anchors:undefined};
+}
+function Body({b,o,c,scale=1,title}:{b:Brain;o:Obj;c:Content;scale?:number;title?:string}){
+ const {t}=useLanguage();
+ const r=useLoad(b.source.key+':'+o.id+':'+o.revision+':'+c.path,()=>articleBody(b,o,c));
+ if(r.error)return <Copy muted>{t(r.error)}</Copy>;
+ if(!r.value)return <Skeleton/>;
+ return <Document text={r.value.text} anchors={r.value.anchors} markdown={c.media_type==='text/markdown'} scale={scale} title={title} source={{b,o,c}}/>;
+}
 function BodyList({b,o,scale=1,title}:{b:Brain;o:Obj;scale?:number;title?:string}){const {t}=useLanguage();return <>{o.content.map((c,i)=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)?<Body key={c.path} b={b} o={o} c={c} scale={scale} title={i===0?title:undefined}/>:<Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported (metadata only)")}</Copy>)}</>;}
 function TablePages({b,o,v}:{b:Brain;o:Obj;v?:ViewSpec}){
  const {t}=useLanguage(),l=useLabel(),[offset,setOffset]=useState(0),[attempt,retry]=useState(0),[hidden,hide]=useState(new Set<number>());
@@ -406,10 +432,10 @@ function Collection({b,o}:{b:Brain;o:Obj}){
 }
 export function Page({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();return <>{list(o.data.sections).map(sec=><Card key={str(sec.id)}><SectionTitle>{str(sec.label)}</SectionTitle><ViewBoundary>{typeof sec.object==='string'?(()=>{const target=canonical(b,sec.object);return target&&!['collection','page'].includes(target.type)?<><ObjectLink o={target}/></>:<Copy muted>{t("Unavailable section.")}</Copy>;})():(()=>{const target=canonical(b,str(sec.collection));if(!target||target.type!=='collection')return <Copy muted>{t("Unavailable collection.")}</Copy>;const i=views(target).findIndex(v=>v.id===sec.view);return i<0?<Copy muted>{t("Unavailable view.")}</Copy>:<ViewPanel b={b} o={target} index={i}/>;})()}</ViewBoundary></Card>)}</>;}
 function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':full:'+o.id,()=>fullObject(b,o));return <Card><Copy muted size={13}>{o.id} · {o.type} · revision {o.revision} · {o.status}</Copy>{o.type==='work'?o.content.filter(c=>c.role!=='chapter').map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}</Copy>):null}{r.error?<Copy muted>{t(r.error)}</Copy>:r.value?.raw.provenance!==undefined?<Copy size={13}>{JSON.stringify(r.value.raw.provenance,null,2)}</Copy>:!r.value?<Copy muted>{t("Loading metadata…")}</Copy>:null}</Card>;}
-function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const footer=<><MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
+function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const graph=b.features.includes(GRAPH)&&current(b,o)?<GraphPanel key={b.source.key+':'+o.id} b={b} o={o}/>:null;const footer=<>{o.type==='work'||b.taxonomy.categories.has(o.id)?graph:null}<MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
- return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
+ return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{graph}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
 
 
-export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':detail:'+o.id,()=>o.type==='work'?fullObject(b,o):Promise.resolve(o));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}
+export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':detail:'+o.id,()=>o.type==='work'||(b.features.includes(GRAPH)&&o.type!=='dataset'&&o.type!=='collection'&&o.type!=='page'&&current(b,o))?fullObject(b,o):Promise.resolve(o));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}

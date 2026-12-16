@@ -1,0 +1,139 @@
+import {canonical,cmp,current,fullObject,type Brain,type Obj} from './model';
+import {ENTITY,EVENT,GRAPH,MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
+import {compareInstants,instant} from './instant';
+import {sha256} from './hash';
+import type {Mention} from '../core/reader-content';
+
+export type Neighbor={item:Obj;direction:'in'|'out';roles:string[]};
+type Edges=Map<string,Map<string,Set<string>>>;
+const incoming=new WeakMap<Brain,Edges>();
+
+// A new snapshot has its own map, even when the individual revision is unchanged.
+function reverse(b:Brain){
+  let map=incoming.get(b);
+  if(map)return map;
+  map=new Map();
+  for(const obj of b.objects.values()){
+    if(obj.status!=='active')continue;
+    for(const r of obj.relations){
+      const target=canonical(b,r.target);
+      if(!target)continue;
+      let sources=map.get(target.id);
+      if(!sources){sources=new Map();map.set(target.id,sources);}
+      let roles=sources.get(obj.id);
+      if(!roles){roles=new Set();sources.set(obj.id,roles);}
+      roles.add(r.type);
+    }
+  }
+  incoming.set(b,map);
+  return map;
+}
+
+export function backlinks(b:Brain,id:string){
+  return [...(reverse(b).get(id)??[])].flatMap(([key,roles])=>{
+    const obj=b.objects.get(key);
+    return obj&&key!==id&&[...roles].some(role=>role!=='part_of')&&current(b,obj)?[obj]:[];
+  });
+}
+
+export function occurrence(o:Obj){
+  const event=profile(o.raw,EVENT);
+  const at=typeof event?.at==='string'?event.at:'';
+  const on=at?new Date(instant(at).seconds).toISOString().slice(0,10):String(event?.on??'');
+  return {kind:String(event?.kind??''),on,at};
+}
+export function entityKind(o:Obj){return String(profile(o.raw,ENTITY)?.kind??'');}
+
+export function neighborhood(b:Brain,o:Obj):Neighbor[]{
+  if(!b.features.includes(GRAPH)||b.invalid||!current(b,o))return [];
+  const out=new Map<string,Set<string>>();
+  for(const edge of o.relations){
+    const obj=canonical(b,edge.target);
+    if(!obj)continue;
+    let labels=out.get(obj.id);
+    if(!labels){labels=new Set();out.set(obj.id,labels);}
+    labels.add(edge.type);
+  }
+  const rows:Neighbor[]=[];
+  for(const direction of ['in','out'] as const){
+    const group=direction==='in'?reverse(b).get(o.id):out;
+    group?.forEach((labels,key)=>{
+      const item=b.objects.get(key);
+      if(item&&item.status==='active'&&current(b,item))
+        rows.push({item,direction,roles:[...labels].sort(cmp)});
+    });
+  }
+  const dated=rows.map(row=>({row,...occurrence(row.item)}));
+  dated.sort((x,y)=>cmp(y.on,x.on)||(x.at&&y.at?compareInstants(y.at,x.at):Number(!!y.at)-Number(!!x.at))
+    ||cmp(x.row.item.id,y.row.item.id)||cmp(x.row.direction,y.row.direction));
+  return dated.map(x=>x.row);
+}
+
+export function attributes(o:Obj){
+  const values=profile(o.raw,PROPERTIES)?.values;
+  const fields:{key:string;value:string}[]=[];
+  if(record(values))for(const [key,v] of Object.entries(values)){
+    if(!record(v))continue;
+    const value=typeof v.text==='string'?v.text:typeof v.boolean==='boolean'?String(v.boolean):
+      typeof v.amount==='string'&&typeof v.currency==='string'?v.amount+' '+v.currency:
+      typeof v.number==='string'&&typeof v.unit==='string'?v.number+(v.unit==='1'?'':' '+v.unit):undefined;
+    if(value)fields.push({key,value});
+  }
+  return fields;
+}
+
+export function usageRecords(rows:Neighbor[]){
+  return rows.filter(r=>r.direction==='in'&&r.roles.includes('brain:instrument')
+    &&['run','use'].includes(occurrence(r.item).kind)).map(r=>r.item);
+}
+
+// Use exact decimal digits; absent measurements are never interpreted as zero.
+export async function usage(b:Brain,records:Obj[],live:()=>boolean){
+  let uses=0,runs=0,measured=0,scale=0,total=BigInt(0);
+  for(const item of records){
+    if(!live()||b.invalid)throw Error('Unavailable snapshot');
+    const obj=await fullObject(b,item), proof=obj.raw.provenance;
+    if(!record(proof)||proof.review!=='confirmed'||!['statement','observation'].includes(String(proof.assertion)))continue;
+    uses++;
+    if(occurrence(obj).kind!=='run')continue;
+    runs++;
+    const values=profile(obj.raw,PROPERTIES)?.values;
+    if(!record(values)||!Object.hasOwn(values,'brain:distance'))continue;
+    const d=values['brain:distance'];
+    if(!record(d)||d.unit!=='m'||typeof d.number!=='string'||d.number.length>128||
+       !/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(d.number))throw Error('Invalid distance');
+    const [whole,frac='']=d.number.split('.');
+    const places=Math.max(scale,frac.length);
+    total=total*BigInt(10)**BigInt(places-scale)+BigInt(whole+frac.padEnd(places,'0'));
+    measured++;scale=places;
+  }
+  const digits=total.toString().padStart(scale+1,'0');
+  return {uses,runs,measured,meters:!measured?null:scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits};
+}
+
+export function mentions(b:Brain,o:Obj,path:string,bytes:Uint8Array,text:string):Mention[]{
+  const anchors=profile(o.raw,MENTIONS)?.anchors;
+  if(b.invalid||!b.features.includes(GRAPH)||!Array.isArray(anchors)||anchors.length>512||
+    !o.content.some(f=>f.path===path&&f.role==='primary'&&['text/plain','text/markdown'].includes(f.media_type)))return [];
+  const targets=new Set(o.relations.map(r=>canonical(b,r.target)?.id));
+  const digest=sha256(bytes),spans:Mention[]=[];
+  for(const a of anchors){
+    if(!record(a)||a.path!==path||a.sha256!==digest||typeof a.quote!=='string'||!a.quote||typeof a.target!=='string')continue;
+    const object=canonical(b,a.target);
+    if(!object||!targets.has(object.id)||object.status!=='active'||!current(b,object))continue;
+    const prefix=a.prefix??'',suffix=a.suffix??'';
+    if(typeof prefix!=='string'||typeof suffix!=='string')continue;
+    const needle=prefix+a.quote+suffix;
+    const index=text.indexOf(needle);
+    if(index<0||text.indexOf(needle,index+1)>=0)continue;
+    const start=index+prefix.length;
+    spans.push({start,end:start+a.quote.length,target:object.id});
+  }
+  spans.sort((a,b)=>a.start-b.start);
+  let end=0;
+  return spans.filter((span,i)=>{
+    const keep=span.start>=end&&(!spans[i+1]||span.end<=spans[i+1].start);
+    end=Math.max(span.end,end);
+    return keep;
+  });
+}
