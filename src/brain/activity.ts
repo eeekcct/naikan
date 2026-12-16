@@ -1,8 +1,10 @@
+import {localDay} from './instant';
 import type { Column } from './dataset';
 import type { Point } from './geographic';
 export type Range = 'all' | 'week' | 'month' | 'year';
 export function timeGroup(value: string, range: Range) {
-  const d = new Date(value);
+  const day=localDay(value);
+  const d = new Date(day);
   if (!Number.isFinite(d.getTime())) return '';
   if (range === 'all') return 'all';
   if (range === 'week') d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));

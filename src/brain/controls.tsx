@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { type ComponentRef, useRef,createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import {
   View,
   Text,
@@ -21,11 +21,14 @@ export const row = { flexDirection: 'row', alignItems: 'center', gap: 5 } as con
 const Portal = createContext<((content: ReactNode) => void) | null>(null);
 export function SheetHost({ children }: { children: ReactNode }) {
   const [body, set] = useState<ReactNode>(null);
+  const parent=useContext(Portal);
+  if(parent)return <>{children}</>;
   return (
     <Portal.Provider value={set}>
       <View style={{ flex: 1, minHeight: 0 }}>
         <View
           style={{ flex: 1, minHeight: 0 }}
+          pointerEvents={body?'none':'auto'}
           accessibilityElementsHidden={!!body}
           importantForAccessibility={body ? 'no-hide-descendants' : 'auto'}
         >
@@ -39,33 +42,38 @@ export function SheetHost({ children }: { children: ReactNode }) {
 export function Sheet({
   title,
   close,
+  back=close,
+  offset,
   children,
   footer,
   header,
 }: {
   title: string;
   close: () => void;
+  back?: () => void;
+  offset?: {current:number};
   children: ReactNode;
   footer?: ReactNode;
   header?: ReactNode;
 }) {
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null),restore=useRef(offset?.current??0);
   const portal = useContext(Portal),
     c = useColors(),
     l = useLabel();
   useEffect(() => {
     if (Platform.OS === 'web') {
       const key = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') close();
+        if (e.key === 'Escape') back();
       };
       document.addEventListener('keydown', key);
       return () => document.removeEventListener('keydown', key);
     }
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      close();
+      back();
       return true;
     });
     return () => sub.remove();
-  }, [close]);
+  }, [back]);
   useLayoutEffect(() => {
     portal?.(
       <KeyboardAvoidingView
@@ -96,6 +104,12 @@ export function Sheet({
           </View>
           {header}
           <ScrollView
+            ref={scroll}
+            onContentSizeChange={()=>{
+              if(restore.current>0){scroll.current?.scrollTo({y:restore.current,animated:false});restore.current=0;}
+            }}
+            scrollEventThrottle={16}
+            onScroll={offset?e=>{offset.current=e.nativeEvent.contentOffset.y;}:undefined}
             keyboardShouldPersistTaps="handled"
             style={{ flexShrink: 1 }}
             contentContainerStyle={{ gap: 12, paddingBottom: 8 }}

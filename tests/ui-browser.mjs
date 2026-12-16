@@ -273,6 +273,14 @@ try {
   assert.ok(bar.top>=0&&bar.bottom<=390+2&&bar.height>=44,'landscape tabs remain on screen');
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await clickTab('more'); await click('日本語'); await text('言語');
+  assert.ok(await js(`(async()=>{
+    await document.fonts.ready;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    canvas.width=canvas.height=48;
+    ctx.font='32px '+getComputedStyle(document.querySelector('[aria-label="日本語"]')??document.body).fontFamily;
+    const glyph=ch=>{ctx.clearRect(0,0,48,48);ctx.fillText(ch,4,36);return canvas.toDataURL();};
+    return new Set(['内','観','語','あ','。','\u0378'].map(glyph)).size===6;
+  })()`),'Japanese glyphs must render distinctly before taking screenshots');
   await clickTab('home'); await text('最近の更新'); await text('Sample library'); await nav('/'); await text('最近の更新'); await screenshot('17-japanese-home');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await clickTab('entry:reading'); await text('6作品'); await screenshot('25-shelf-ja');

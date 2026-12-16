@@ -150,7 +150,7 @@ function Filters({
           <Pill
             wide
             active
-            title={l('Done', '決定') + ' · ' + selected.size + l(' selected', '件を選択中')}
+            title={l('Back to filters', '条件に戻る') + ' · ' + selected.size + l(' selected', '件を選択中')}
             press={() => pick(undefined)}
           />
         }
@@ -475,9 +475,10 @@ export function Browse({
               icon="search"
               title={l('No results', '該当する項目がありません')}
               hint={
-                count
+                (q.trim()?l('Searched titles, aliases, summaries, tags and other metadata. Body text is excluded. ', 'タイトル・別名・要約・タグなどを検索しました。本文は対象外です。'):'')+
+                (count
                   ? l('Try clearing filters.', '条件を減らしてもう一度お試しください。')
-                  : t('No matching metadata. Try a shorter or different search term.')
+                  : t('No matching metadata. Try a shorter or different search term.'))
               }
             >
               {count ? (

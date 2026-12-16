@@ -1,7 +1,7 @@
 import {evidence} from './usage-records';
 import {canonical,cmp,current,type Brain,type Obj} from './model';
 import {ENTITY,EVENT,GRAPH,MENTIONS,MAX_MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
-import {compareInstants,instant} from './instant';
+import {compareInstants,localDay} from './instant';
 import {sha256} from './hash';
 import type {Mention} from '../core/reader-content';
 
@@ -37,13 +37,6 @@ export function backlinks(b:Brain,id:string){
   });
 }
 
-// The history uses the device display zone. A date-only observation must
-// keep its recorded calendar day when the user travels.
-function localDay(value:string){
-  const d=new Date(instant(value).seconds);
-  return [String(d.getFullYear()).padStart(4,'0'),String(d.getMonth()+1).padStart(2,'0'),
-    String(d.getDate()).padStart(2,'0')].join('-');
-}
 export function occurrence(o:Obj){
   const event=profile(o.raw,EVENT);
   const at=typeof event?.at==='string'?event.at:'';
@@ -110,7 +103,7 @@ export function usageRecords(rows:Neighbor[]){
 }
 
 // Use exact decimal digits; absent measurements are never interpreted as zero.
-export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void){
+export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void,measure?:(obj:Obj,meters:string)=>void){
   let uses=0,runs=0,measured=0,scale=0,total=BigInt(0);
   let count=0;
   for await(const obj of evidence(b,records,live)){
@@ -132,6 +125,7 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(co
     const [whole,frac='']=d.number.split('.');
     const places=Math.max(scale,frac.length);
     total=total*BigInt(10)**BigInt(places-scale)+BigInt(whole+frac.padEnd(places,'0'));
+    measure?.(obj,d.number);
     measured++;scale=places;
   }
   if(!live()||b.invalid||count!==records.length)throw Error('Incomplete usage');

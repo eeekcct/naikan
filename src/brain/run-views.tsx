@@ -1,3 +1,4 @@
+import {deviceZone} from './instant';
 import { MapControls, inset, bottomInset } from './map-controls';
 import { useState, useMemo } from 'react';
 import { View, Text, Pressable } from 'react-native';
@@ -114,7 +115,7 @@ function Detail({ run, close }: { run: Run; close: () => void }) {
         </Text>
       }
     >
-      <Text style={{ color: c.muted }}>{run.date} UTC</Text>
+      <Text style={{ color: c.muted }}>{run.date} {deviceZone()}</Text>
       <Text style={{ color: c.fg, fontSize: 32, fontWeight: '600' }}>{distance(run)}</Text>
       <View style={wrap}>
         {stats.map(([key, value]) => (
@@ -219,7 +220,7 @@ export function RunList({ runs, map }: { runs: RunSummary[]; map: boolean }) {
             {!map && r.segments.length ? <Routes runs={[r]} small /> : null}
             <View style={{ flex: 1, gap: 4 }}>
               <Text style={{ color: c.muted, fontSize: 12 }}>
-                {r.date} UTC{!r.segments.length ? l(' · No GPS', ' · GPSなし') : ''}
+                {r.date} {deviceZone()}{!r.segments.length ? l(' · No GPS', ' · GPSなし') : ''}
               </Text>
               {r.name ? <Text style={{ color: c.fg, fontSize: 16, fontWeight: '600' }}>{r.name}</Text> : null}
               <Text style={{ color: c.fg }}>
