@@ -225,7 +225,7 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
                 </Text>
                 <Text style={{ color: c.muted, fontSize: 12 }}>
                   {settings
-                    ? l('Applies to all books on this device', 'この端末のすべての作品に適用')
+                    ? l('All books · GitHub positions last only while this Brain is open', '全作品に適用。GitHubの読書位置はこのBrainを開いている間のみ保持')
                     : position?.sessionOnly
                       ? l('Only while this Brain is open', 'この Brain を開いている間のみ')
                       : l('Save on this device as you read', '読み進めた位置をこの端末に保存')}

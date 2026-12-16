@@ -222,7 +222,9 @@ try {
   await click('Across the water'); await text('The ferry was waiting');
   assert.equal(await js('document.body.innerText.includes("Mira followed the trail")'),false);
   await click('Previous chapter'); await text('Mira followed the trail');
-  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); assert.deepEqual(await js(positionKeys),otherBooks,'clear removes only the current work position');
+  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Go to bookmark · First edition · The observatory'); await text('Saved reading position');
+  await click('Book details');await click('Remove bookmark');await text('Restore bookmark');
+  await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); assert.deepEqual(await js(positionKeys),otherBooks,'clear removes only the current work position');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back from work'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await clickTab('entry:knowledge'); await text('Storage architecture'); await screenshot('08-knowledge'); await click('By category'); await text('categories may overlap'); await screenshot('14-category-groups');
   await clickTab('more'); await click('Browse categories'); await text('Root categories');
   assert.equal(await js('document.body.innerText.split("Categories").length'),2,'no duplicate category title');

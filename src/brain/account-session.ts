@@ -1,4 +1,4 @@
-import {decodeAccount,encodeAccount,type Account,type AuthorizedRepository} from './account-core';
+import {AccessRemoved,decodeAccount,encodeAccount,type Account,type AuthorizedRepository} from './account-core';
 import type {Credentials,DeviceCode} from './device-flow-core';
 import {beginAuthorization,finishAuthorization,renewAuthorization} from './device-flow';
 import {accountAvailable,readClientId,writeClientId,readAccount,writeAccount,listAuthorized,openVerification,copyVerificationCode} from './account-platform';
@@ -62,15 +62,27 @@ export class AccountSession{
  }
  async login(){if(!this.enabled||this.erasing||this.view.working||this.current)return;const {g,c}=this.begin();try{const code:DeviceCode=await this.io.begin(this.clientId,c.signal);this.check(g);this.publish({userCode:code.userCode});const credentials=await this.io.finish(this.clientId,code,c.signal);await this.store(credentials,g);await this.list(g,c.signal);}catch{this.failure(g,'GitHub authorization did not complete. Retry or sign out.');}}
  async reload(){if(!this.enabled||this.erasing||!this.current||this.view.working)return;const {g,c}=this.begin();try{await this.list(g,c.signal);}catch{this.failure(g,'Could not verify GitHub access. Sign out and authorize again if needed.');}}
+ // Recheck the installation under the current lease. Never extend a live session.
+ async verifyOpen(repo:AuthorizedRepository,signal:AbortSignal){
+  const current=this.current;
+  if(!current||current.credentials.expiresAt<=this.io.now())throw new AccessRemoved();
+  const token=current.credentials.accessToken;
+  const list=await this.io.list(token,signal);
+  if(signal.aborted)throw Error('Canceled');
+  if(current!==this.current||!list.some(r=>r.identity===repo.identity&&r.private===repo.private&&r.name===repo.name))
+   throw new AccessRemoved();
+  return token;
+ }
  async authorize(identity:string,signal:AbortSignal){if(!this.enabled||this.erasing||this.view.working||!this.view.repositories.some(r=>r.identity===identity))throw Error('Choose an authorized repository first');
- const {g,c}=this.begin();const abort=()=>c.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
+ const previous=this.view.repositories;const {g,c}=this.begin();const abort=()=>c.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();
  try{
   const token=await this.token(g,c.signal),repositories=await this.io.list(token,c.signal);this.check(g);if(signal.aborted)throw Error('Canceled');
   const repo=repositories.find(r=>r.identity===identity);
   this.publish({working:false,signedIn:true,repositories,inventory:'ready',error:repo?undefined:'Repository access or visibility changed.'});
   if(!repo)throw new RepositoryRemoved();
   return {repo,token,expiresAt:this.current!.credentials.expiresAt};
- }catch(e){if(!(e instanceof RepositoryRemoved))this.failure(g,'Could not verify selected repository');throw Error('Could not verify selected repository');}finally{signal.removeEventListener('abort',abort);}
+ }catch(e){if(signal.aborted&&g===this.generation)this.publish({working:false,error:undefined,repositories:previous,inventory:'ready',signedIn:!!this.current});
+ else if(!(e instanceof RepositoryRemoved))this.failure(g,'Could not verify selected repository');throw Error('Could not verify selected repository');}finally{signal.removeEventListener('abort',abort);}
  }
  cancel(){if(this.erasing)return;this.controller?.abort();this.generation++;this.publish({working:false,userCode:undefined,repositories:[],inventory:'idle',signedIn:!!this.current,error:'GitHub operation canceled'});}
  async logout(){if(this.erasing)return;this.cancel();this.erasing=true;this.current=null;const g=this.generation;this.publish({signedIn:false,working:true,signingOut:true,error:undefined});try{await this.serialize(()=>this.io.write('null'));this.check(g);this.publish({working:false,signingOut:false});}catch{if(g===this.generation)this.publish({working:false,signingOut:false,error:'Could not erase saved login. Retry sign out before closing the app.'});}finally{this.erasing=false;}}

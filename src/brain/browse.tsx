@@ -1,3 +1,5 @@
+import {useTabState} from './tab-memory';
+import {names} from './subject-labels';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
@@ -90,7 +92,7 @@ function Filters({
     tags: t('Tags'),
     types: l('Type', '種類'),
   };
-  const label = (k: Field, v: string) => (k === 'types' ? t(v) : v);
+  const label = (k: Field, v: string) => (k === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v);
   const { matches, counts, status } = useMatches(rows, q, draft);
   const keys: Field[] = shelf ? ['sources', 'leads', 'tags'] : ['types', 'tags'];
   const chosenCounts = key ? counts[key] : undefined;
@@ -99,8 +101,8 @@ function Filters({
     if (!key) return [];
     const needle = normalize(query), selected = new Set(draft[key]);
     const values = [...selected, ...choices.filter(v => !selected.has(v))];
-    return needle ? values.filter(v => normalize(key === 'types' ? t(v) : v).includes(needle)) : values;
-  }, [key, query, draft, choices, t]);
+    return needle ? values.filter(v => normalize(key === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v).includes(needle)) : values;
+  }, [key, query, draft, choices, t,language]);
   const choose = (k: Field, v: string) => set((old) => toggle(old, k, v));
   if (key) {
     const selected = new Set(draft[key]);
@@ -290,10 +292,10 @@ export function Browse({
   const { t, language } = useLanguage(),
     c = useColors(),
     l = useLabel();
-  const [q, change] = useState(''),
-    [filter, setFilter] = useState(emptyFilter),
-    [order, sort] = useState<'default' | 'title' | 'date'>('default');
-  const [grid, setGrid] = useState(true),
+  const [q, change] = useTabState('query',''),
+    [filter, setFilter] = useTabState('filter',emptyFilter),
+    [order, sort] = useTabState<'default' | 'title' | 'date'>('order','default');
+  const [grid, setGrid] = useTabState('grid',true),
     [editing, edit] = useState(false),
     [sheet, show] = useState<'sort' | 'filter'>();
   const [history, setHistory] = useState(() => histories.get(scope) ?? []);
@@ -307,7 +309,7 @@ export function Browse({
   const searching = shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
   const rows = useMemo(() => createCatalog(searching ? items : [], shelf), [items, shelf, searching]);
   const { matches, counts, status } = useMatches(rows, q, filter);
-  const results = useMemo(() => ordered(matches, order).map((r) => r.o), [matches, order]);
+  const results = useMemo(() => ordered(matches, order,q).map((r) => r.o), [matches, order,q]);
   const labels = {
     default: l('Default', '標準順'),
     date: l('Recently updated', '更新日順'),
@@ -421,7 +423,7 @@ export function Browse({
               {chips.slice(0, 3).map(({ k, v }) => (
                 <Pill
                   key={k + ':' + v}
-                  title={(k === 'types' ? t(v) : v) + ' ×'}
+                  title={(k === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v) + ' ×'}
                   press={() => apply(toggle(filter, k, v))}
                 />
               ))}
@@ -453,7 +455,7 @@ export function Browse({
               <Glyph name="down" size={16} color={c.muted} />
             </Pressable>
           </View>
-          {results.length ? (
+           {status&&q.trim()?<Text style={{color:c.muted}}>{status}</Text>:results.length ? (
             render(results, grid, record)
           ) : status ? (
             <Text style={{ color: c.muted }}>{status}</Text>
