@@ -253,6 +253,14 @@ try {
   await clickTab('more'); await click('Maps and offline'); await text('Test area ·'); await click('Remove'); await click('Confirm removal');
   await wait("!localStorage.getItem('naikan.basemaps.v1')", 'offline map removed');
   await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
+  await clickTab('home'); await type('Storage architecture'); await text('Search results');
+  await click('Storage architecture'); await text('Explore connections'); await click('Explore connections');
+  await click('Explore Database internals · Technology · ← Part of');
+  await text('One step back'); await click('Explore Systems lab · Project · Referenced by');
+  await text('No further connections on this path.'); await screenshot('50-entity-trail');
+  await click('One step back'); await click('Return to Storage architecture'); await click('Close');
+  await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return from exploration');
+  await text('Search results'); await click('Cancel');
   await clickTab('entry:metrics'); await text('309 km'); await screenshot('05-metrics'); await nav('/'); await text('Engineering library'); await clickTab('entry:metrics'); await text('309 km');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
   await clickTab('more'); await click('Reset connections'); await click('Confirm reset connections'); await text('Sample library'); await text('Recent updates'); await screenshot('10-dark');

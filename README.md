@@ -100,3 +100,9 @@ Flat indexed snapshots may opt in via manifest extension `org.brain-tools:usage-
 1. Sort all active records of kind `run` or `use` with at least one `brain:instrument` relation by ASCII ID, once per record. Include even disputed or stale entries for layout. Resolve redirects and apply status, currency, evidence and instrument checks when computing results.
 2. Concatenate the unmodified bytes of their object.json files with **no separator**. Start a new file before a record would exceed 524,288 bytes. Use `usage-packs/00000.pack`, then `00001.pack`, etc. Rebuild on record changes and remove obsolete generated parts.
 3. The reader computes offsets from the portable index. Only needed files are read, one at a time. Every selected slice must match its indexed size, SHA-256 and projected metadata. A missing or inconsistent file cancels the calculation. Without this extension ordinary object reads are used within the request budget. Rebuild the cache for histories that would exceed the budget.
+
+### Exploring entities
+
+In a graph-enabled Brain, open an entity to see its aliases, related items grouped by subject, and event history. For example, technology pages prioritize learning notes, projects and books. Equipment pages show events first. Only recorded relations participate. Each section can be narrowed by kind or role when multiple choices exist. Changing the chronological order keeps undated events at the end. Usage totals always refer to the full set of verified usage records, independent of display filters.
+
+Choose **Explore connections** to follow one relationship at a time. Select a previous title to return to it, or **Open details** to leave the trail and open the current item. Each step uses the current snapshot's index, excludes items already on the trail, and displays up to 20 matches per page. The trail stays in memory. An indirect path does not create a new relation.

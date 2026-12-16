@@ -115,6 +115,15 @@ export function showcaseSource(engineering=false):Source {
  files['objects/palette/object.json']=JSON.stringify(palette);
  add('samples','collection','Gallery','Colour studies.',{query:{ids:['palette']},views:[{kind:'gallery',id:'colours'}]});
  manifest.entry_points.push({id:'swatches',label:'Gallery',target:'samples',view:'colours'},{id:'samples',label:'Route data',target:'track'});
+ if(engineering){
+  manifest.required_features.push('brain:entity-graph-v1');
+  for(const id of ['storage','database','project-lab']){
+    const key='objects/'+id+'/object.json',o=JSON.parse(files[key]);
+    if(id==='project-lab')o.relations=[{type:'references',target:'database'}];
+    else o.profiles={'brain:entity':{version:1,data:{kind:'technology'}}};
+    files[key]=JSON.stringify(o);
+  }
+ }
  if(engineering){manifest.id='engineering-showcase';manifest.title='Engineering library';manifest.entry_points=[{id:'architecture',label:'Architecture',target:'learning',view:'list'},{id:'metrics',label:'Metrics',target:'activity',projection:'total-distance'},{id:'notes',label:'Notes',target:'guide'}];manifest.home=['learning','activity'];}
  else manifest.title='Sample library';
  files['brain.json']=JSON.stringify(manifest);const source=fixtureSource(indexedFiles(files),engineering?'engineering-showcase':'showcase',engineering?'engineering-showcase':'showcase');
