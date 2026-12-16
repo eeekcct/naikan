@@ -87,7 +87,7 @@ test('projects and works participate directly, keeping event history distinct',a
     m.objects.push(id);
     f['brain.json']=JSON.stringify(m);
     f['objects/'+id+'/object.json']=JSON.stringify({...JSON.parse(f['objects/mention/object.json']),
-      id,title:id,type,relations:[edge('references',target)]});
+      id,title:id,type,...(type==='work'?{data:{shelf:'technical',editions:[{id:'first',title:'First',chapters:[{id:'one',title:'First',object:'mention'}]}]}}:{}),relations:[edge('references',target)]});
   }
   const b=(await openBrain(fixtureSource(indexedFiles(f),'mixed')))!;
   expect(connections(b,b.objects.get('tool')!).links[0].item.id).toBe('manual');
