@@ -1,4 +1,5 @@
-import {canonical,cmp,current,fullObject,type Brain,type Obj} from './model';
+import {evidence} from './usage-records';
+import {canonical,cmp,current,type Brain,type Obj} from './model';
 import {ENTITY,EVENT,GRAPH,MENTIONS,MAX_MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
 import {compareInstants,instant} from './instant';
 import {sha256} from './hash';
@@ -109,11 +110,16 @@ export function usageRecords(rows:Neighbor[]){
 }
 
 // Use exact decimal digits; absent measurements are never interpreted as zero.
-export async function usage(b:Brain,records:Obj[],live:()=>boolean){
+export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void){
   let uses=0,runs=0,measured=0,scale=0,total=BigInt(0);
-  for(const item of records){
+  let count=0;
+  for await(const obj of evidence(b,records,live)){
+    if(++count%128===0&&count<records.length){
+      progress?.(count);
+      await new Promise<void>(resolve=>setTimeout(resolve,0));
+    }
     if(!live()||b.invalid)throw Error('Unavailable snapshot');
-    const obj=await fullObject(b,item), proof=obj.raw.provenance;
+    const proof=obj.raw.provenance;
     if(!record(proof)||proof.review!=='confirmed'||!['statement','observation'].includes(String(proof.assertion)))continue;
     uses++;
     if(occurrence(obj).kind!=='run')continue;
@@ -128,6 +134,7 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean){
     total=total*BigInt(10)**BigInt(places-scale)+BigInt(whole+frac.padEnd(places,'0'));
     measured++;scale=places;
   }
+  if(!live()||b.invalid||count!==records.length)throw Error('Incomplete usage');
   const digits=total.toString().padStart(scale+1,'0');
   return {uses,runs,measured,meters:!measured?null:scale?digits.slice(0,-scale)+'.'+digits.slice(-scale):digits};
 }

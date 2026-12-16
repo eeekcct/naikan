@@ -83,10 +83,18 @@ Git snapshots support SHA-1 and SHA-256 object IDs with consistent format valida
 
 ## Entity graph
 
-With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by the device’s local day, while date-only records keep their calendar day. Usage is computed on demand for up to 32 direct use/run records. This bound protects the mobile fetch budget. Larger histories remain browsable without an inferred total. Only confirmed observations and statements contribute, and missing distances are kept separate.
+With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by the device’s local day, while date-only records keep their calendar day. Usage is computed on demand across all direct use/run records, independently of the 20-row display pages. The reader checks the remaining request budget, reserves eight requests for navigation and refuses incomplete totals. Only confirmed observations and statements contribute, and missing distances are kept separate.
 
 Primary plain text and Markdown support digest-verified mentions on a single visible text node. Links in code, existing links, changed files, ambiguous or overlapping quotes, and ranges crossing markup fall back to ordinary text. Access to exact bytes is required. Existing relations remain available through Related knowledge. Older brains do not need to enable the feature.
 
 Connections include directly referenced projects and works. Large groups can be searched by title or alias and filtered independently from event history. Long articles initially collapse these links. Markdown tables support 1,000 data rows plus the header, up to 32 columns and 4,000 cells across the document. Each page renders at most 30 data rows, and filtering searches the full table. The reader accepts up to 1,024 verified mentions per object.
 
 Entity pages can show the verified source paragraph or table row on request. A preview reads at most one declared primary file after checking the source object. If the text changed or the anchor cannot be resolved, open the source directly.
+
+### Optional batch reads for usage
+
+Flat indexed snapshots may opt in via manifest extension `org.brain-tools:usage-packs` with numeric value `1`. Readers can ignore this cache. Generate it alongside the index in the same revision and access scope. Never publish it separately. It contains the original metadata including evidence.
+
+1. Sort all active records of kind `run` or `use` with at least one `brain:instrument` relation by ASCII ID, once per record. Include even disputed or stale entries for layout. Resolve redirects and apply status, currency, evidence and instrument checks when computing results.
+2. Concatenate the unmodified bytes of their object.json files with **no separator**. Start a new file before a record would exceed 524,288 bytes. Use `usage-packs/00000.pack`, then `00001.pack`, etc. Rebuild on record changes and remove obsolete generated parts.
+3. The reader computes offsets from the portable index. Only needed files are read, one at a time. Every selected slice must match its indexed size, SHA-256 and projected metadata. A missing or inconsistent file cancels the calculation. Without this extension ordinary object reads are used within the request budget. Rebuild the cache for histories that would exceed the budget.
