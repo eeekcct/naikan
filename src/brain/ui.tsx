@@ -1,4 +1,4 @@
-import {ReaderPage,ReaderSurface,ReaderOverlay,useReaderSurface} from './reader-overlay';
+import {ReaderPage,ReaderSurface,ReaderOverlay,readerInsets,useReaderSurface} from './reader-overlay';
 import {RunEvents,EventMap} from './run-events-view';
 import {TabMemory,useTabState} from './tab-memory';
 import {subject,names} from './subject-labels';
@@ -86,8 +86,8 @@ export function Screen({children,reading=false}:{children:ReactNode;reading?:boo
   const y=restoreY.current;
   if(y>0&&height>=y){restoreY.current=0;scroll.current?.scrollTo({y,animated:false});}
  }} onScrollBeginDrag={()=>{restoreY.current=0;reader.drag();}}
- style={{flex:1,minHeight:0,backgroundColor:chapter?style.bg:c.bg}}
- contentContainerStyle={{flexGrow:chapter?1:undefined,paddingHorizontal:20,paddingTop:chapter?60:18,gap:18,maxWidth:900,width:'100%',alignSelf:'center',paddingBottom:chapter?104:32}}
+ style={{flex:1,minHeight:0,marginBottom:chapter?readerInsets.progress:0,backgroundColor:chapter?style.bg:c.bg}}
+ contentContainerStyle={{flexGrow:chapter?1:undefined,paddingHorizontal:20,paddingTop:chapter?readerInsets.top:18,gap:18,maxWidth:900,width:'100%',alignSelf:'center',paddingBottom:chapter?readerInsets.bottom-readerInsets.progress:32}}
  keyboardShouldPersistTaps="handled" scrollEventThrottle={chapter?32:100} onScroll={event=>{
   const y=event.nativeEvent.contentOffset.y;if(!Number.isFinite(y)||Math.abs(y-last.current)<1)return;
   reader.scroll(y);

@@ -1,4 +1,4 @@
-import {ReaderSurface} from './reader-overlay';
+import {ReaderSurface,readerInsets} from './reader-overlay';
 import { MapManager, MapProvider } from './offline-maps';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
@@ -322,7 +322,9 @@ export function Prose({
     step = Math.ceil(size * 1.27);
   const surface=useContext(ReaderSurface);
   const padding=p.margin?22:8;
-  const rows = Math.max(3, Math.floor(((surface?.height||height) - 164 - 2*padding) / step));
+  const viewport = surface?.height || height - readerInsets.progress;
+  const available = viewport - readerInsets.top - (readerInsets.bottom - readerInsets.progress);
+  const rows = Math.max(3, Math.floor((available - 2 * padding) / step));
   const cols = Math.max(1, Math.floor((measured || width - 96) / (size * (p.wide ? 2.1 : 1.75))));
   const data = useMemo(() => {
     if (!p.vertical) return;

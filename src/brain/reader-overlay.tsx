@@ -8,6 +8,9 @@ import { row, useLabel } from './controls';
 import { useLanguage } from './language';
 import { fraction, pageAt, pageSwipe, scrollProgress } from './reader-progress';
 
+// Reserve the progress strip even when the full controls cover it.
+export const readerInsets = { top: 60, bottom: 104, progress: 44 } as const;
+
 type Menu = {
   title: string;
   index: number;
@@ -38,6 +41,7 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
   const [shown, show] = useState(false);
   const [height, resize] = useState(0);
   const [percent, report] = useState(0);
+  const [scrollable, setScrollable] = useState(false);
   const size = useRef({ height: 0, content: 0, y: 0 });
   const seeking = useRef<number | null>(null);
   const active = useRef<Pages | null>(null);
@@ -62,7 +66,11 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
 
   function update(patch: Partial<typeof size.current>) {
     const s = Object.assign(size.current, patch);
-    if (menu && !pages) report(Math.round(100 * scrollProgress(s.y, s.content, s.height)));
+    if (!menu) return;
+    if (patch.height !== undefined || patch.content !== undefined) {
+      setScrollable(s.content > s.height);
+    }
+    if (!pages) report(Math.round(100 * scrollProgress(s.y, s.content, s.height)));
   }
   function seek(ratio: number) {
     if (pages) return pages.go(pageAt(ratio, pages.count));
@@ -71,7 +79,7 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
     scrollTo(y);
   }
   return {
-    surface, menu, pages, shown, percent, seek,
+    surface, menu, pages, shown, percent, scrollable, seek,
     layout(value: number) { if (menu) resize(value); update({ height: value }); },
     content(value: number) { update({ content: value }); },
     drag() { seeking.current = null; if (menu) surface.hide(); },
@@ -137,7 +145,7 @@ function Progress({ reader, fg, label }: { reader: Reader; fg: string; label: st
   const position = pages ? (pages.count === 1 ? 1 : fraction(pages.index, pages.count - 1)) : percent / 100;
   const at = pending ?? position;
   const target = (event: GestureResponderEvent) => fraction(event.nativeEvent.locationX - 7, width.current - 14);
-  const disabled = pages ? pages.count <= 1 : false;
+  const disabled = pages ? pages.count <= 1 : !reader.scrollable;
   const change = (delta: number) => {
     if (pages) pages.go(Math.max(0, Math.min(pages.count - 1, pages.index + delta)));
     else seek(fraction(position + delta * .05, 1));
@@ -205,7 +213,7 @@ export function ReaderOverlay({ reader, bg, fg }: Palette & { reader: Reader }) 
         <Pressable testID="reader-progress" accessibilityRole="button"
           accessibilityLabel={l('Show reading controls', '読書メニューを表示') + ' · ' + label}
           onPress={surface.toggle}
-          style={{ ...button, position: 'absolute', bottom: 0, alignSelf: 'center', paddingHorizontal: 16, backgroundColor: bg }}
+          style={{ ...button, position: 'absolute', bottom: 0, width: '100%', minHeight: readerInsets.progress, backgroundColor: bg }}
         >
           <Text style={{ color: fg, opacity: .62, fontSize: 12, fontVariant: ['tabular-nums'] }}>{label}</Text>
         </Pressable>

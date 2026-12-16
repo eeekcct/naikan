@@ -178,6 +178,7 @@ try {
   })()`;
   await js(`(${scrollParent}).scrollTop = (${scrollParent}).scrollHeight`);
   await wait(`!(${menuVisible}) && (${readerProgress})?.innerText==='100%'`,'scroll dismisses menu and updates progress');
+  assert.ok(await js(`(${scrollParent}).getBoundingClientRect().bottom <= (${readerProgress}).getBoundingClientRect().top + 1`),'progress occupies its own strip outside the text');
   await press(readerProgress,'show progress bar');await wait(menuVisible);
   await press(`document.querySelector('[data-testid="reader-seek"]')`,'seek halfway');
   await wait(`Math.abs((${scrollParent}).scrollTop / ((${scrollParent}).scrollHeight - (${scrollParent}).clientHeight) - .5)<.04`,'seek within chapter');
