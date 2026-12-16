@@ -108,7 +108,7 @@ try {
   assert.equal(await js('!!document.querySelector("[role=tablist]")'),true);
   await screenshot('01-home');
   await type('garden'); await text('Search results'); await click('Filters'); await text('Reset filters');
-  await click('concept'); await click('Show 1 result'); await text('concept ×'); await screenshot('19-filtered');
+  await click('Concept'); await click('Show 1 result'); await text('Concept ×'); await screenshot('19-filtered');
   await click('Knowledge garden'); await text('Next steps');
   await press("[...document.querySelectorAll('[role=link],a')].find(e=>e.innerText==='See field notes')",'inline Brain link'); await text('Open article'); await click('Close');
   await click('Contents'); await click('Next steps');
@@ -118,12 +118,13 @@ try {
   await click('Related knowledge · 1'); await text('Field notes'); await click('Field notes'); await text('Open article'); await screenshot('20-preview');
   await click('Close'); await click('Close');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return to results');
-  await text('concept ×'); await click('Cancel');
+  await text('Concept ×'); await click('Cancel');
   await clickTab('entry:reading'); await click('List view'); await click('Filters'); await text('Night Atlas'); await click('Mira');
   await screenshot('21-filter'); await click('Show 1 result'); await text('1 work');
   await click('A sky of paper, Night Atlas, Mira');await click('Start reading');await text('The sky was quiet');
   await click('Go to bookshelf');await wait('location.pathname === "/"','one tap back to the filtered shelf');
   await text('1 work');await text('Mira ×');
+  await clickTab('home');await clickTab('entry:reading');await text('Mira ×');await text('1 work');
   await click('Tile view'); await text('Mira ×'); await click('Mira ×'); await text('6 works');
   await click('List view'); await screenshot('22-list');
   await clickTab('home');

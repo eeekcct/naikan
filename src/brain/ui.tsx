@@ -1,6 +1,6 @@
 import {TabMemory,useTabState} from './tab-memory';
 import {subject,names} from './subject-labels';
-import {backlinks,mentions} from './entity-graph';
+import {backlinks,mentions,connections,entityKind,occurrence} from './entity-graph';
 import {GraphPanel} from './graph-panel';
 import {GRAPH,MENTIONS,profile} from './graph-profiles';
 import {decode} from './index-cache';
@@ -15,6 +15,7 @@ import {ActivityView} from './activity-view';
 import * as Clipboard from 'expo-clipboard';
 import {ReadingOptions,Prose,useReadingStyle} from './reading-style';
 import {QuietRow} from './design';
+import {normalize} from './catalog';
 import {Browse} from './browse';
 import {SheetHost,Sheet,Skeleton,Icon,Input,Pill,useLabel,row,wrap} from './controls';
 import {useLibrary} from './session';
@@ -87,13 +88,21 @@ export function Card({children}:{children:ReactNode}){const c=useColors();return
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
 function typeIcon(type:string):GlyphName{return type==='work'?'book':type==='collection'||type==='project'?'folder':type==='dataset'?'chart':type==='page'?'grid':'document';}
 export function ObjectLink({o,compact=false,record}:{record?:()=>void;o:Obj;compact?:boolean}){const {t:tType,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??tType(kind),c=useColors(),open=useOpenObject();return <Pressable accessibilityRole="button" accessibilityLabel={o.title} onPress={()=>{record?.();open(o.id)}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}><View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View><View style={{flex:1,gap:4}}><Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>{record?<Copy muted size={12}>{kindLabel} · {String(o.raw.updated_at??'').slice(0,10)}</Copy>:o.summary&&!compact?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{o.summary}</Text>:null}{o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}</View><Glyph name="chevron" color={c.muted} size={15}/></Pressable>;}
-export function Objects({items,compact=false,record}:{record?:()=>void;items:Obj[];compact?:boolean}){
+export function Objects({items,compact=false,record,collectionId}:{collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean}){
  const {t}=useLanguage(),{ref,top}=usePageStart();
- const [restored,rememberPage]=useTabState('search-page',0);
- const [position,set]=useState({items,page:record?restored:0});
- const {visible,page,pages}=pageSlice(items,position.items===items?position.page:0,50);
- const change=(next:number)=>{if(record)rememberPage(next);set({items,page:next});top();};
+ const l=useLabel();
+ const [query,search]=useTabState('list-query:'+collectionId,'');
+ const [restored,rememberPage]=useTabState('list-page:'+(collectionId??'results'),0);
+ const canSearch=!!collectionId&&items.length>50;
+ const needle=canSearch?normalize(query):'';
+ const results=useMemo(()=>needle?items.filter(item=>[item.title,...item.aliases].some(x=>normalize(x).includes(needle))):items,[items,needle]);
+ const [position,set]=useState({items,page:record||collectionId?restored:0});
+ const {visible,page,pages}=pageSlice(results,collectionId||position.items===items?position.page:0,50);
+ const change=(next:number)=>{if(record||collectionId)rememberPage(next);set({items,page:next});top();};
  return items.length?<View ref={ref} collapsable={false}>
+   {canSearch?<><Input label={l('Search this list','この一覧を検索')} value={query} change={v=>{search(v);change(0);}}/>
+     <Copy muted size={13}>{results.length} / {items.length}</Copy></>:null}
+   {!results.length?<Copy muted>{t('No matching objects.')}</Copy>:null}
    <Pager page={page} pages={pages} change={change}/>
    {visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record}/>)}
    <Pager page={page} pages={pages} change={change}/>
@@ -154,7 +163,9 @@ function Related({b,o}:{b:Brain;o:Obj}){
  const links=useMemo(()=>{
  const out=o.relations.filter(r=>!(b.taxonomy.categories.has(o.id)&&r.type==='part_of')).map(r=>({item:canonical(b,r.target),kind:r.type,direction:1}));
  const incoming=backlinks(b,o.id);
- return [...out,...incoming.map(item=>({item,kind:'',direction:2}))];
+ const graph=b.features.includes(GRAPH)&&current(b,o)?connections(b,o):undefined;
+ const shown=new Set(graph?[...graph.links,...graph.history].map(x=>x.item.id):[]);
+ return [...out,...incoming.map(item=>({item,kind:'',direction:2}))].filter(x=>!x.item||!shown.has(x.item.id));
  },[b,o]);
  if(!links.length)return null;
  const group=(x:typeof links[number])=>!x.item?4:x.direction===2?2:x.kind==='related_to'?3:1;
@@ -298,6 +309,7 @@ function Books({b,works,grid}:{b:Brain;works:Obj[];grid:boolean}){
  const available=Math.min(measured||width-40,860);
  const cols=grid?Math.max(1,Math.min(6,Math.floor((available+12)/(110*Math.max(1,fontScale))))):1;
  const w=Math.max(1,Math.floor((available-(cols-1)*12)/cols));
+ const l=useLabel();
  const size=showCovers?12:36,pages=Math.ceil(works.length/size),at=Math.min(page,pages-1);
  const hasCovers=!b.source.sessionOnly&&works.some(o=>o.content.some(c=>c.role==='cover'&&imageMediaType(c.media_type)));
  const root=useRef<ComponentRef<typeof View>>(null),bus=useContext(ScrollContext);
@@ -312,9 +324,15 @@ function Books({b,works,grid}:{b:Brain;works:Obj[];grid:boolean}){
  const frame=requestAnimationFrame(()=>{const pos=restore.current&&anchors.current.get(restore.current);if(pos&&root.current)bus?.jump(root.current,pos.y);restore.current=undefined;});
  return()=>cancelAnimationFrame(frame);
  }},[grid,bus]);
- function turn(i:number){setPage(i);bus?.jump(root.current,0);}
- return <View onLayout={e=>setMeasured(e.nativeEvent.layout.width)} style={{gap:12}}>
+ const start=usePageStart();
+ function turn(i:number){setPage(i);start.top();}
+ const controls=pages>1?<View style={{gap:5}}>
+  <Copy muted size={13}>{at*size+1}–{Math.min((at+1)*size,works.length)} / {works.length}{l(' works','作品')}</Copy>
+  <Pager page={at} pages={pages} change={turn}/>
+ </View>:null;
+ return <View ref={start.ref} collapsable={false} onLayout={e=>setMeasured(e.nativeEvent.layout.width)} style={{gap:12}}>
   {hasCovers?<Action label={showCovers?t('Hide book covers'):t('Show book covers')} onPress={()=>{setPage(Math.floor(at*size/(showCovers?36:12)));setShowCovers(!showCovers);}}/>:null}
+  {controls}
   <View ref={root} collapsable={false} style={{flexDirection:'row',flexWrap:'wrap',gap:12,rowGap:grid?20:0}}>
    {works.slice(at*size,(at+1)*size).map(o=><Pressable key={o.id} accessibilityRole="button"
     onLayout={event=>{const {y,height}=event.nativeEvent.layout;anchors.current.set(o.id,{y,h:height})}}
@@ -330,11 +348,7 @@ function Books({b,works,grid}:{b:Brain;works:Obj[];grid:boolean}){
     {!grid?<Glyph name="chevron" size={16} color={c.muted}/>:null}
    </Pressable>)}
   </View>
-  {pages>1?<View style={wrap}>
-   {at>0?<Action label={t('Previous covers')} onPress={()=>turn(at-1)}/>:null}
-   <Copy muted size={12}>{at+1} / {pages}</Copy>
-   {at+1<pages?<Action label={t('Next covers')} onPress={()=>turn(at+1)}/>:null}
-  </View>:null}
+  {controls}
  </View>;
 }
 function MissingItems({count}:{count:number}){
@@ -483,7 +497,7 @@ export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;p
 }
 function CollectionContent({b,o,index,v,resolved}:{b:Brain;o:Obj;index:number;v?:ViewSpec;resolved:ReturnType<typeof projectionItems>}){
  const {t}=useLanguage(),{items}=resolved;
- if(!v)return <Objects items={items}/>;if(v.kind==='table')return <TablePages key={o.id+':'+index} b={b} o={o} v={v}/>;if(['comparison','chart','metric','rollup-chart','map','route'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return <Shelf b={b} items={items} groups={resolved.groups} v={v} o={o}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='summary'||v.kind==='list')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Objects items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
+ if(!v)return <Objects items={items}/>;if(v.kind==='table')return <TablePages key={o.id+':'+index} b={b} o={o} v={v}/>;if(['comparison','chart','metric','rollup-chart','map','route'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return <Shelf b={b} items={items} groups={resolved.groups} v={v} o={o}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='summary'||v.kind==='list')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Objects key={o.id} collectionId={o.id} items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
 function Collection({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage(),vs=views(o);
  const [i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));
@@ -495,10 +509,10 @@ function Collection({b,o}:{b:Brain;o:Obj}){
 }
 export function Page({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();return <>{list(o.data.sections).map(sec=><Card key={str(sec.id)}><SectionTitle>{str(sec.label)}</SectionTitle><ViewBoundary>{typeof sec.object==='string'?(()=>{const target=canonical(b,sec.object);return target&&!['collection','page'].includes(target.type)?<><ObjectLink o={target}/></>:<Copy muted>{t("Unavailable section.")}</Copy>;})():(()=>{const target=canonical(b,str(sec.collection));if(!target||target.type!=='collection')return <Copy muted>{t("Unavailable collection.")}</Copy>;const i=views(target).findIndex(v=>v.id===sec.view);return i<0?<Copy muted>{t("Unavailable view.")}</Copy>:<ViewPanel b={b} o={target} index={i}/>;})()}</ViewBoundary></Card>)}</>;}
 function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':full:'+o.id,()=>fullObject(b,o));return <Card><Copy muted size={13}>{o.id} · {o.type} · revision {o.revision} · {o.status}</Copy>{o.type==='work'?o.content.filter(c=>c.role!=='chapter').map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}</Copy>):null}{r.error?<Copy muted>{t(r.error)}</Copy>:r.value?.raw.provenance!==undefined?<Copy size={13}>{JSON.stringify(r.value.raw.provenance,null,2)}</Copy>:!r.value?<Copy muted>{t("Loading metadata…")}</Copy>:null}</Card>;}
-function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const graph=b.features.includes(GRAPH)&&current(b,o)?<GraphPanel key={b.source.key+':'+o.id} b={b} o={o}/>:null;const footer=<>{o.type==='work'||b.taxonomy.categories.has(o.id)?graph:null}<MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
+function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const article=o.content.length>0&&!entityKind(o)&&!occurrence(o).kind;const graph=b.features.includes(GRAPH)&&current(b,o)?<GraphPanel key={b.source.key+':'+o.id} b={b} o={o}/>:null;const footer=<>{article||o.type==='work'||b.taxonomy.categories.has(o.id)?graph:null}<MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
- return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{graph}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
+ return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{article?null:graph}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
 
 
 export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=useLoad(b.source.key+':detail:'+o.id,()=>o.type==='work'||(b.features.includes(GRAPH)&&o.type!=='dataset'&&o.type!=='collection'&&o.type!=='page'&&current(b,o))?fullObject(b,o):Promise.resolve(o));if(r.error)return <Copy muted>{t(r.error)}</Copy>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}

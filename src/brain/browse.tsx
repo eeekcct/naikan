@@ -283,7 +283,7 @@ export function Browse({
   items: Obj[];
   scope: object;
   shelf?: boolean;
-  home?: ReactNode;
+  home?: (select:(group:number)=>void)=>ReactNode;
   render: (items: Obj[], grid: boolean, record: () => void) => ReactNode;
   body?: (q: string) => ReactNode;
   group?: ReactNode;
@@ -306,8 +306,10 @@ export function Browse({
   function record() {
     if (!shelf && q.trim()) save(remember(history, q));
   }
-  const searching = shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
-  const rows = useMemo(() => createCatalog(searching ? items : [], shelf), [items, shelf, searching]);
+  const [section,select]=useTabState('section',-1);
+  const scoped=useMemo(()=>section<0?items:items.filter(o=>section===1?o.type==='work':section===2?o.type==='project':!['collection','page','work','project'].includes(o.type)),[items,section]);
+  const searching = section>=0 || shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
+  const rows = useMemo(() => createCatalog(searching ? scoped : [], shelf), [scoped, shelf, searching]);
   const { matches, counts, status } = useMatches(rows, q, filter);
   const results = useMemo(() => ordered(matches, order,q).map((r) => r.o), [matches, order,q]);
   const labels = {
@@ -321,7 +323,7 @@ export function Browse({
     setFilter(next);
     show(undefined);
   }
-  const popular = !shelf && !q && !count && editing;
+  const popular = section<0 && !shelf && !q && !count && editing;
   const tags = useMemo(() => popular ? options(counts.tags).slice(0, 8) : [], [popular, counts.tags]);
   return (
     <>
@@ -351,7 +353,7 @@ export function Browse({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              edit(false);
+              edit(false);select(-1);
               change('');
               apply(emptyFilter);
               sort('default');
@@ -382,8 +384,8 @@ export function Browse({
         </Sheet>
       ) : null}
       {!searching ? (
-        home
-      ) : !shelf && !q.trim() && !count ? (
+        home?.(select)
+      ) : section<0 && !shelf && !q.trim() && !count ? (
         <>
           <SectionTitle>{l('Recent searches', '最近の検索')}</SectionTitle>
           {history.map((term) => (
@@ -418,6 +420,7 @@ export function Browse({
         </>
       ) : (
         <>
+          {section>=0?<Pill title={t(['Knowledge','Works','Projects'][section])+' ×'} press={()=>select(-1)}/>:null}
           {count ? (
             <View style={wrap}>
               {chips.slice(0, 3).map(({ k, v }) => (
@@ -482,7 +485,7 @@ export function Browse({
               ) : null}
             </Empty>
           )}
-          {!status && q.trim() && !count ? body?.(q) : null}
+          {!status && q.trim() && !count && section<0 ? body?.(q) : null}
         </>
       )}
     </>

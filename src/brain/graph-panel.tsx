@@ -1,3 +1,4 @@
+import {usePageStart} from './viewer-controls';
 import {useEffect,useMemo,useState} from 'react';
 import {ScrollView,Text,View} from 'react-native';
 import {Sheet,Input,Pill,useLabel,wrap} from './controls';
@@ -91,15 +92,25 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
   const matched=useMemo(()=>filterLinks(links,kind,role,query),[links,kind,role,query]);
   const groups=useMemo(()=>groupLinks(o,matched),[o,matched]);
   const first=page*20;
-  return <View style={{gap:8}}>
-    <SectionTitle detail={String(matched.length)}>{l('Connections','つながり')}</SectionTitle>
+  const start=usePageStart();
+  const [preview,peek]=useState<Obj>();
+  const pages=<Pages count={matched.length} page={page} go={n=>{show(n);start.top();}}/>;
+  return <View ref={start.ref} collapsable={false} style={{gap:8}}>
+    {preview?<Sheet title={l('Preview','プレビュー')} close={()=>peek(undefined)}>
+      <SectionTitle>{preview.title}</SectionTitle>
+      {preview.summary?<Text style={{color:c.fg}}>{preview.summary}</Text>:null}
+      <Text style={{color:c.muted}}>{preview.tags.join(' · ')}</Text>
+      <Pill wide active title={l('Open details','詳細を開く')} press={()=>{peek(undefined);open(preview.id);}}/>
+    </Sheet>:null}
+    <SectionTitle detail={matched.length+' / '+links.length}>{l('Connections','つながり')}</SectionTitle>
     <Choices title={l('Type','種類')} value={kind} options={new Map([...types].map(key=>[key,label(l,key)]))}
       choose={key=>{choose(key);show(0);}}/>
     <Choices title={l('Role','役割')} value={role} options={roleOptions(l,links)}
       choose={key=>{assign(key);show(0);}}/>
     {links.length>12?<Input label={l('Find a connection','つながりを検索')} value={query} change={q=>{change(q);show(0);}}/>:null}
     {!matched.length?<Text style={{color:c.muted}}>{l('No matching connections','条件に合うつながりはありません')}</Text>:null}
-    <Pages count={matched.length} page={page} go={show}/>
+    {kind||role||query?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{choose('');assign('');change('');show(0);}}/>:null}
+    {pages}
     {groups.map(({key,items,start})=>{
       if(start+items.length<=first||start>=first+20)return null;
       return <View key={key} style={{gap:5}}>
@@ -107,12 +118,13 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
         {items.slice(Math.max(0,first-start),first+20-start).map(({item,direction,roles})=>
           <View key={direction+':'+item.id}>
             <QuietRow label={item.title} detail={[label(l,linkType(item)),...roles.map(r=>roleName(l,direction,r))].join(' · ')}
-              onPress={()=>open(item.id)}/>
+              onPress={()=>peek(item)}/>
             {entityKind(o)&&direction==='in'&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
               ?<SourcePreview b={b} item={item} target={o.id}/>:null}
           </View>)}
       </View>;
     })}
+    {pages}
   </View>;
 }
 
@@ -121,11 +133,13 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
   const [filter,select]=useState(''),[role,assign]=useState(''),[page,more]=useState(0),[oldest,sort]=useState(false);
   const kinds=useMemo(()=>new Set(history.map(x=>occurrence(x.item).kind)),[history]);
   const rows=useMemo(()=>eventRows(history,filter,role,oldest),[history,filter,role,oldest]);
+  const start=usePageStart();
+  const pages=<Pages count={rows.length} page={page} go={n=>{more(n);start.top();}}/>;
   const heading=['item','product-model'].includes(entity)?l('Equipment history','機材の履歴'):
     ['place','organization'].includes(entity)?l('Place and organization history','場所・事業者に関する記録'):
     l('History','関連する出来事');
-  return <View style={{gap:8}}>
-    <SectionTitle detail={String(rows.length)}>{heading}</SectionTitle>
+  return <View ref={start.ref} collapsable={false} style={{gap:8}}>
+    <SectionTitle detail={rows.length+' / '+history.length}>{heading}</SectionTitle>
     <Choices title={l('Event','出来事')} value={filter} options={new Map([...kinds].map(key=>[key,label(l,key)]))}
       choose={kind=>{select(kind);more(0);}}/>
     <Choices title={l('Role','役割')} value={role} options={roleOptions(l,history)}
@@ -135,13 +149,15 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
       <Pill title={l('Oldest first','古い順')} active={oldest} press={()=>{sort(true);more(0);}}/>
     </View>:null}
     {!rows.length?<Text style={{color:c.muted}}>{l('No matching events','条件に合う出来事はありません')}</Text>:null}
-    <Pages count={rows.length} page={page} go={more}/>
+    {filter||role?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{select('');assign('');more(0);}}/>:null}
+    {pages}
     {rows.slice(page*20,(page+1)*20).map(({item,roles})=>{
       const event=occurrence(item);
       return <QuietRow key={item.id} label={item.title}
         detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...roles.map(r=>label(l,r))].join(' · ')}
         onPress={()=>open(item.id)}/>;
     })}
+    {pages}
   </View>;
 }
 
