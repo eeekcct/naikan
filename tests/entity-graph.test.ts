@@ -29,7 +29,7 @@ function files(){
   f['objects/alias/object.json']=JSON.stringify({id:'alias',type:'redirect',revision:1,target:'first'});
   for(const [i,number] of ['0.1','0.2',null,'88'].entries()){
     add('run-'+i,{[EVENT]:profile({kind:'run',at:'2026-01-02T12:00:00.00000000'+i+'Z'}),
-      ...(number?{[PROPERTIES]:profile({values:{'brain:distance':{number,unit:'m'}})}:{})},
+      ...(number?{[PROPERTIES]:profile({values:{'brain:distance':{number,unit:'m'}}})}:{})},
       [edge('brain:instrument','first'),edge('brain:instrument','alias')],
       i===3?{provenance:{review:'disputed',assertion:'statement',sources:[{locator:'synthetic'}]}}:{});
   }
