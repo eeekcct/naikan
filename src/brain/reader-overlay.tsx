@@ -67,7 +67,7 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
   function seek(ratio: number) {
     if (pages) return pages.go(pageAt(ratio, pages.count));
     const y = Math.round(ratio * Math.max(0, size.current.content - size.current.height));
-    seeking.current = y;
+    seeking.current = Math.abs(y - size.current.y) < 1 ? null : y;
     scrollTo(y);
   }
   return {
@@ -85,7 +85,7 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
   };
 }
 
-export function ReaderPage({ menu, children }: { menu: Menu; children: ReactNode }) {
+export function ReaderPage({ menu, children, singleText }: { menu: Menu; children: ReactNode; singleText: boolean }) {
   const surface = useContext(ReaderSurface);
   const start = useRef<{x: number; y: number} | null>(null);
   const moved = useRef(false);
@@ -120,7 +120,8 @@ export function ReaderPage({ menu, children }: { menu: Menu; children: ReactNode
       onPress={() => { if (!moved.current) surface?.toggle(); }}
       style={{ gap: 12, width: '100%', maxWidth: 600, alignSelf: 'center', flexGrow: 1 }}
     >
-      {children}
+      {/* Multiple files have independent page numbers. Keep their controls local. */}
+      <ReaderSurface.Provider value={singleText ? surface : null}>{children}</ReaderSurface.Provider>
     </Pressable>
   );
 }

@@ -391,6 +391,21 @@ export function Prose({
               </Text>
             ))}
           </View>
+          {!surface ? <View style={{ ...row, justifyContent: 'space-between' }}>
+            {at + 1 < pages ? (
+              <Pill title="←" label={l('Next page', '次のページ')} press={() => go(at + 1)} />
+            ) : (
+              <View />
+            )}
+            <Text style={{ color: fg }}>
+              {at + 1} / {pages}
+            </Text>
+            {at > 0 ? (
+              <Pill title="→" label={l('Previous page', '前のページ')} press={() => go(at - 1)} />
+            ) : (
+              <View />
+            )}
+          </View> : null}
         </>
       ) : (
         <>

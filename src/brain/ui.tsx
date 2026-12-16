@@ -518,7 +518,7 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
    return ed?[ed.title,list(ed.chapters).find(x=>x.id===at.chapter)?.title].filter(Boolean).join(' · '):'';
  }
  function resumeReading(){if(resume?.kind==='ready')enter(resume.position.edition,resume.position.chapter,resume.position);}
- if(ch)return <ReaderPage menu={{
+ if(ch)return <ReaderPage singleText={primary.length===1} menu={{
    title:o.title,index:pos,count:chapters.length,onBack:showDetails,shelf:openShelf,
    contents:()=>toc(true),move:index=>enter(str(edition.id),str(chapters[index].id)),
    bookmark:primary.length===1?()=>setBookmark(true):undefined,
@@ -530,7 +530,7 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
       <Text accessibilityLiveRegion="polite" style={{color:c.onAccent,fontSize:13}}>{t(key?'Reading position saved.':'Position is available only in this session.')}</Text>
     </View>:null}
   {contents?<BookContents editions={editions} edition={str(edition.id)} chapter={chapter} saved={saved} close={()=>toc(false)} enter={enter}/>:null}
-  {!p.vertical?<View style={{gap:10,paddingVertical:12}}><Copy muted size={12}>{str(edition.title)} · {t("Chapter")} {pos+1} / {chapters.length}</Copy><Text accessibilityRole="header" style={{color:fg,fontSize:25*scale,lineHeight:34*scale,fontWeight:'500',fontFamily:'serif'}}>{str(ch.title)}</Text></View>:null}
+  {!p.vertical?<View style={{gap:10,paddingVertical:12}}><Text style={{color:fg,opacity:.72,fontSize:12}}>{str(edition.title)} · {t("Chapter")} {pos+1} / {chapters.length}</Text><Text accessibilityRole="header" style={{color:fg,fontSize:25*scale,lineHeight:34*scale,fontWeight:'500',fontFamily:'serif'}}>{str(ch.title)}</Text></View>:null}
   {target&&current(b,target)&&reading?<>{primary.map(c=><ReadingDocument workTitle={o.title} number={pos+1} key={reading.edition+':'+reading.chapter+':'+target.id+':'+target.revision+':'+c.path+':'+(reading.anchor?.hash??'start')+':'+(reading.anchor?.occurrence??0)} b={b} o={target} c={c} scale={scale} title={str(ch.title)} position={reading} ready={ready} save={next=>{bus?.jump(null,0);updateMark(next);persist(next,true,true)}} autoSave={p.autoSave&&primary.length===1&&!bookmark?p=>persist(p,false):undefined} bookmarkMode={bookmark} done={()=>setBookmark(false)}/>)}{!bookmark&&ch.path===undefined?target.content.filter(c=>c.role!=='chapter'&&!primary.includes(c)).map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported")}</Copy>):null}
   {!bookmark&&reading.anchor?<Action label={t("Start of chapter")} onPress={()=>{bus?.jump(null,0);persist({...reading,anchor:undefined},true,true);}}/>:null}
   {primary.length!==1?<Copy muted size={12}>{t("Paragraph bookmarks require one primary text file.")}</Copy>:null}

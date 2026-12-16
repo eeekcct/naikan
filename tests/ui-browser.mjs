@@ -234,6 +234,19 @@ try {
   await click('A sky of paper, Night Atlas, Mira'); await click('Start reading from the beginning'); await text('The sky was quiet');
   await readerClick('Display and reading'); await wait(`(${tracking})?.getAttribute('aria-checked')==='false'`,'off after reload');
   await click('Vertical'); await click('Done'); await pause(250); await screenshot('23-vertical');
+  const swipePage = async (from, to) => {
+    const send = (type,x) => cdp('Input.dispatchTouchEvent', { type, touchPoints: x ? [{x,y:350}] : [] });
+    await send('touchStart', from);
+    await send('touchMove', (from+to)/2);
+    await send('touchMove', to);
+    await send('touchEnd');
+  };
+  await cdp('Emulation.setTouchEmulationEnabled',{enabled:true});
+  await swipePage(100,265);
+  await wait(`(${readerProgress})?.innerText.startsWith('2 / ')`,'swipe forward in vertical text');
+  await swipePage(265,100);
+  await wait(`(${readerProgress})?.innerText.startsWith('1 / ')`,'swipe back in vertical text');
+  await cdp('Emulation.setTouchEmulationEnabled',{enabled:false});
   await readerClick('Display and reading'); await click('Horizontal'); await click('Done'); await readerClick('Bookmark paragraph'); await text('Choose a paragraph'); await click('Save paragraph 2'); await text('Reading position saved.'); await text('Saved reading position'); await screenshot('15-bookmark');
   await wait('!document.body.innerText.includes("Reading position saved.")','confirmation dismisses itself');
   await readerClick('Display and reading'); await click('Increase text size'); await text('110%'); await click('Done'); await text('She opened her notebook'); await readerClick('Contents'); await text('Reading'); await click('Close'); await readerClick('Back to book details'); await text('Continue reading'); await nav('/'); await text('Recent updates'); await clickTab('entry:reading'); await click('A sky of paper, Night Atlas, Mira'); await text('Continue reading'); await click('Continue reading'); await text('Saved reading position'); assert.equal(await js('document.body.innerText.includes("The sky was quiet")'),false); await click('Show earlier text'); await text('The sky was quiet'); await screenshot('16-resume');
