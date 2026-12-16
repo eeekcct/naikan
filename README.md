@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `43d453003c38bf83ee13949d510c036635b0c2e6`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `b3c31017b1bcb3562d5d7962568d5ed3b27821bf`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -80,3 +80,9 @@ The app icon and web favicon use a black geometric mark based on 内 on a white 
 Object details offer explicit, single-image previews of declared static 8-bit non-interlaced PNG or baseline single-scan JPEG primary files, attachments and covers. On GitHub the existing EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES preview flag applies to every repository. Files are bounded to 512 KiB and 4 Mi pixels, PNG chunks and checksums are checked, ancillary metadata is removed, and the renderer receives an in-memory data URI with caching disabled. Bundled sample covers also appear on work details and on opt-in bookshelf pages (12 works per group). Other formats and animation are not supported by this candidate. Markdown paragraphs offer explicit previews of local declared PNG/JPEG images in the same object; arbitrary external URLs are never fetched. Gallery views list up to 10,000 declared PNG/JPEG images with 20 entries per page and one on-demand preview. JPEG metadata is removed except for a reconstructed, validated EXIF orientation tag; progressive JPEG and Adobe color transforms are not supported. Native decoding and lifecycle acceptance remain pending.
 
 Git snapshots support SHA-1 and SHA-256 object IDs with consistent format validation and exact-byte Git blob hashing. Portable Brain Protocol SHA-256 integrity checks remain unchanged. See [private connection design](docs/private-connection.md).
+
+## Entity graph
+
+With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by the device’s local day, while date-only records keep their calendar day. Usage is computed on demand for up to 32 direct use/run records. This bound protects the mobile fetch budget. Larger histories remain browsable without an inferred total. Only confirmed observations and statements contribute, and missing distances are kept separate.
+
+Primary plain text and Markdown support digest-verified mentions on a single visible text node. Links in code, existing links, changed files, ambiguous or overlapping quotes, and ranges crossing markup fall back to ordinary text. Access to exact bytes is required. Existing relations remain available through Related knowledge. Older brains do not need to enable the feature.

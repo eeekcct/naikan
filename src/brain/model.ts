@@ -1,3 +1,4 @@
+import {GRAPH,checkGraphProfiles} from './graph-profiles';
 import {compareInstants} from './instant';
 import { ROOTS, CHAPTERS, PARTS, PAGING, objectPath, rootsFor, readMembers, restoreParts } from './storage';
 import { checkChapters } from './chapters';
@@ -28,7 +29,7 @@ const types=new Set(['record','concept','claim','experience','decision','prefere
 export async function openBrain(source:Source):Promise<Brain|null>{
  if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
  const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
- const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
+ const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  const paged=await readMembers(source,m,features);
  const members=ids(m.objects);
  const roots=rootsFor(m,new Set(members),features);
@@ -80,6 +81,7 @@ function parseObject(id:string,raw:Dict,features:string[]):Obj{if(Object.keys(ra
   if(new Set(content.map(c=>c.path)).size!==content.length)throw Error('Duplicate content path');
   const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>{if(!isId(r.target))throw Error('Invalid relation');return {type:str(r.type),target:r.target};});
   const result={id,type,title:str(raw.title),revision:Number(raw.revision),status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw};
+  checkGraphProfiles(raw,features.includes(GRAPH));
   checkChapters(result,features.includes(CHAPTERS));
   return result;
 }
@@ -97,7 +99,7 @@ export function fullObject(b:Brain,o:Obj):Promise<Obj>{
  const pending=(async()=>{
   const bytes=await exactBytes(b.source,objectPath(b,o.id,'object.json'));
   if(b.invalid)throw Error('Snapshot index invalid; refresh required');
-  try{verifyBytes(bytes,entry);const raw=parse(decode(bytes));verifyMetadata(raw,entry);return parseObject(o.id,raw,b.features);}
+  try{verifyBytes(bytes,entry);const raw=parse(decode(bytes));verifyMetadata(raw,entry,b.features.includes(GRAPH));return parseObject(o.id,raw,b.features);}
   catch(err){b.invalid=true;b.full.clear();b.fullBytes=0;b.onInvalid?.();throw err;}
  })();
  b.full.set(o.id,pending);b.fullBytes+=entry.size;
