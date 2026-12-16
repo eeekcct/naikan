@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
   appendMatches,
-  catalog,
   emptyFilter,
   evaluate,
   fields,
@@ -13,6 +12,9 @@ import {
   type Field,
   type Filter,
 } from './catalog';
+import { createCatalog, batchSize } from './catalog-index';
+import { Pager } from './viewer-controls';
+import { pageSlice } from './viewer-model';
 import { Empty, Input, Icon, Pill, Sheet, useLabel, row, wrap } from './controls';
 import { Glyph, SectionTitle, useColors } from './design';
 import { useLanguage } from './language';
@@ -20,21 +22,31 @@ import type { Obj } from './model';
 const options = (map: Map<string, number>) =>
   [...map.keys()].sort((a, b) => map.get(b)! - map.get(a)! || a.localeCompare(b));
 const period = (d: number, ja: boolean) => (ja ? '過去' + d + '日間' : 'Last ' + d + ' days');
-// Keep the first window usable while calculating full facet counts.
-function useMatches(rows: ReturnType<typeof catalog>, q: string, f: Filter) {
+type Catalog = ReturnType<typeof createCatalog>;
+
+// The first window can render while later windows are indexed. A cancelled
+// query never publishes its result. The next query can reuse completed rows.
+function useMatches(index: Catalog, q: string, f: Filter) {
   const [now] = useState(() => Date.now());
-  const initial = useMemo(() => ({ first: evaluate(rows.slice(0, 512), q, f, now), now }), [rows, q, f, now]);
+  const initial = useMemo(() => {
+    const ready = index.lookup(q, f);
+    return {
+      first: ready ?? evaluate(index.rows.slice(0, batchSize), q, f, now),
+      complete: !!ready || index.size <= batchSize,
+    };
+  }, [index, q, f, now]);
   const [done, finish] = useState<{ request: typeof initial; result?: ReturnType<typeof evaluate> }>();
   useEffect(() => {
-    if (rows.length <= 512) return;
-    let at = 512;
-    const result = evaluate([], q, f, initial.now);
+    if (initial.complete) return;
+    let at = batchSize;
+    const result = evaluate([], q, f, now);
     appendMatches(result, initial.first);
     function step() {
       try {
-        appendMatches(result, evaluate(rows.slice(at, at + 512), q, f, initial.now));
-        at += 512;
-        if (at < rows.length) timer = setTimeout(step, 0);
+        if (index.rows.length <= at) index.extend();
+        appendMatches(result, evaluate(index.rows.slice(at, at + batchSize), q, f, now));
+        at += batchSize;
+        if (at < index.size) timer = setTimeout(step, 0);
         else finish({ request: initial, result });
       } catch {
         finish({ request: initial });
@@ -42,16 +54,11 @@ function useMatches(rows: ReturnType<typeof catalog>, q: string, f: Filter) {
     }
     let timer = setTimeout(step, 0);
     return () => clearTimeout(timer);
-  }, [initial, rows, q, f]);
+  }, [initial, index, q, f, now]);
   const l = useLabel();
-  const status =
-    rows.length <= 512
-      ? ''
-      : done?.request !== initial
-        ? l('Counting…', '集計中…')
-        : done.result
-          ? ''
-          : l('Count unavailable', '集計できません');
+  const status = initial.complete || (done?.request === initial && done.result)
+    ? ''
+    : done?.request === initial ? l('Count unavailable', '集計できません') : l('Counting…', '集計中…');
   return { ...((done?.request === initial && done.result) || initial.first), status };
 }
 function Filters({
@@ -62,7 +69,7 @@ function Filters({
   apply,
   close,
 }: {
-  rows: ReturnType<typeof catalog>;
+  rows: Catalog;
   shelf: boolean;
   q: string;
   filter: Filter;
@@ -72,7 +79,7 @@ function Filters({
   const [draft, set] = useState(filter),
     [key, pick] = useState<Field>(),
     [query, search] = useState(''),
-    [limit, more] = useState(40);
+    [page, go] = useState(0);
   const { t, language } = useLanguage(),
     l = useLabel(),
     c = useColors(),
@@ -86,22 +93,18 @@ function Filters({
   const label = (k: Field, v: string) => (k === 'types' ? t(v) : v);
   const { matches, counts, status } = useMatches(rows, q, draft);
   const keys: Field[] = shelf ? ['sources', 'leads', 'tags'] : ['types', 'tags'];
-  const list = useMemo(
-    () => ({
-      tags: options(counts.tags),
-      types: options(counts.types),
-      sources: options(counts.sources),
-      leads: options(counts.leads),
-    }),
-    [counts],
-  );
+  const chosenCounts = key ? counts[key] : undefined;
+  const choices = useMemo(() => chosenCounts ? options(chosenCounts) : [], [chosenCounts]);
+  const candidates = useMemo(() => {
+    if (!key) return [];
+    const needle = normalize(query), selected = new Set(draft[key]);
+    const values = [...selected, ...choices.filter(v => !selected.has(v))];
+    return needle ? values.filter(v => normalize(key === 'types' ? t(v) : v).includes(needle)) : values;
+  }, [key, query, draft, choices, t]);
   const choose = (k: Field, v: string) => set((old) => toggle(old, k, v));
   if (key) {
-    const needle = normalize(query),
-      selected = new Set(draft[key]);
-    const candidates = [...selected, ...list[key].filter((v) => !selected.has(v))].filter((v) =>
-      normalize(label(key, v)).includes(needle),
-    );
+    const selected = new Set(draft[key]);
+    const window = pageSlice(candidates, page, 40);
     return (
       <Sheet
         title={labels[key]}
@@ -113,7 +116,7 @@ function Filters({
               value={query}
               change={(v) => {
                 search(v);
-                more(40);
+                go(0);
               }}
             />
             {selected.size ? (
@@ -151,7 +154,8 @@ function Filters({
         }
       >
         <View>
-          {candidates.slice(0, limit).map((v) => (
+          <Pager page={window.page} pages={window.pages} change={go} />
+          {window.visible.map((v) => (
             <Pressable
               key={v}
               accessibilityRole="checkbox"
@@ -168,12 +172,6 @@ function Filters({
         </View>
         {!candidates.length ? (
           <Text style={{ color: c.muted }}>{status || l('No matches', '該当する候補がありません')}</Text>
-        ) : null}
-        {candidates.length > limit ? (
-          <Pill
-            title={t('Show more · ') + limit + ' / ' + (status || candidates.length)}
-            press={() => more(limit + 40)}
-          />
         ) : null}
       </Sheet>
     );
@@ -198,10 +196,11 @@ function Filters({
       }
     >
       {keys.map((k) => {
-        const values = [...new Set([...draft[k], ...list[k]])];
-        if (!values.length) return null;
+        const total = counts[k].size + draft[k].filter(v => !counts[k].has(v)).length;
+        if (!total) return null;
+        const values = total <= 5 ? [...new Set([...draft[k], ...options(counts[k])])] : [];
         const small =
-          values.length <= 5 &&
+          total <= 5 &&
           values.reduce((n, v) => n + label(k, v).length * 14 * fontScale + 58, 0) <
             Math.min(width - 48, 560) * 1.75;
         return (
@@ -225,12 +224,12 @@ function Filters({
                 title={
                   (draft[k].length
                     ? label(k, draft[k][0]) + (draft[k].length > 1 ? ' +' + (draft[k].length - 1) : '')
-                    : status || l('Choose from ' + values.length, values.length + '件から選ぶ')) + ' ›'
+                    : status || l('Choose from ' + total, total + '件から選ぶ')) + ' ›'
                 }
                 press={() => {
                   pick(k);
                   search('');
-                  more(40);
+                  go(0);
                 }}
               />
             )}
@@ -305,7 +304,8 @@ export function Browse({
   function record() {
     if (!shelf && q.trim()) save(remember(history, q));
   }
-  const rows = useMemo(() => catalog(items, shelf), [items, shelf]);
+  const searching = shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
+  const rows = useMemo(() => createCatalog(searching ? items : [], shelf), [items, shelf, searching]);
   const { matches, counts, status } = useMatches(rows, q, filter);
   const results = useMemo(() => ordered(matches, order).map((r) => r.o), [matches, order]);
   const labels = {
@@ -314,13 +314,13 @@ export function Browse({
     title: l('Title', 'タイトル順'),
   };
   const chips = fields.flatMap((k) => filter[k].map((v) => ({ k, v })));
-  const count = chips.length + Number(!!filter.days),
-    searching = shelf || editing || !!q.trim() || !!count;
+  const count = chips.length + Number(!!filter.days);
   function apply(next: Filter) {
     setFilter(next);
     show(undefined);
   }
-  const tags = !shelf && !q && !count && editing ? options(counts.tags).slice(0, 8) : [];
+  const popular = !shelf && !q && !count && editing;
+  const tags = useMemo(() => popular ? options(counts.tags).slice(0, 8) : [], [popular, counts.tags]);
   return (
     <>
       <View style={row}>
