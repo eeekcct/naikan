@@ -12,6 +12,7 @@ const labels:Record<string,[string,string]>={
   'hardware:ram':['RAM','メモリ'],technology:['Technology','技術'],service:['Service','サービス'],character:['Character','登場人物'],
   'media-title':['Media title','作品名'],book:['Book','蔵書'],project:['Project','プロジェクト'],
   concept:['Concept','概念'],work:['Work','作品'],record:['Record','記録'],preference:['Preference','好み'],
+  'life:request':['Request','申請'],'data:import':['Import','取り込み'],
   'life:reservation':['Reservation','予約'],'life:selection':['Choice','選択'],
   'tech:migration':['Migration','移行'],'tech:deployment':['Deployment','導入'],
   'life:cancellation':['Cancellation','取消'],'tech:update':['Update','更新'],
