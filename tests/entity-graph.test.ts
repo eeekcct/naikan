@@ -1,8 +1,8 @@
 import {expect,test} from 'bun:test';
-import {documentModel} from '../src/core/reader-content';
+import {documentModel,tableWindow} from '../src/core/reader-content';
 import {openBrain,fullObject,utf8} from '../src/brain/model';
 import {fixtureSource,indexedFiles} from '../src/brain/fixture';
-import {attributes,mentions,neighborhood,occurrence,usage,usageRecords} from '../src/brain/entity-graph';
+import {attributes,connections,mentions,neighborhood,occurrence,usage,usageRecords} from '../src/brain/entity-graph';
 import {GRAPH,ENTITY,EVENT,PROPERTIES,MENTIONS} from '../src/brain/graph-profiles';
 import {sha256} from '../src/brain/hash';
 
@@ -78,4 +78,48 @@ test('local event days and date-only days are distinct',async()=>{
   const date=(data:object)=>occurrence({...o,raw:{profiles:{[EVENT]:profile(data)}}}).on;
   expect(date({kind:'purchase',at})).toBe('2026-01-02');
   expect(date({kind:'purchase',on:'2026-01-02'})).toBe('2026-01-02');
+});
+
+test('projects and works participate directly, keeping event history distinct',async()=>{
+  const f=files();
+  for(const [id,type,target] of [['tool','project','manual'],['manual','work','first']]){
+    const m=JSON.parse(f['brain.json']);
+    m.objects.push(id);
+    f['brain.json']=JSON.stringify(m);
+    f['objects/'+id+'/object.json']=JSON.stringify({...JSON.parse(f['objects/mention/object.json']),
+      id,title:id,type,relations:[edge('references',target)]});
+  }
+  const b=(await openBrain(fixtureSource(indexedFiles(f),'mixed')))!;
+  expect(connections(b,b.objects.get('tool')!).links[0].item.id).toBe('manual');
+  expect(connections(b,b.objects.get('manual')!).links.map(x=>x.item.id)).toEqual(['first','tool']);
+  const item=connections(b,b.objects.get('first')!);
+  expect(item.links.some(x=>x.item.id==='manual')).toBe(true);
+  expect(item.history).toHaveLength(5);
+});
+
+test('long linked tables preserve last-row targets, header, filtering and cell limits',async()=>{
+  const f=files();
+  const titles=Array.from({length:800},(_,i)=>'Volume '+String(i).padStart(3,'0'));
+  const text='| Title | Value |\n|---|---|\n'+titles.map(t=>'| '+t+' | sample |').join('\n');
+  const bytes=utf8(text),sha=sha256(bytes);
+  const key='objects/buy/object.json',raw=JSON.parse(f[key]);
+  raw.profiles[MENTIONS]=profile({anchors:titles.map(quote=>({quote,sha256:sha,path:'body.md',target:'first'}))});
+  f[key]=JSON.stringify(raw);
+  f['objects/buy/body.md']=text;
+  const b=(await openBrain(fixtureSource(indexedFiles(f),'long-table')))!;
+  const o=await fullObject(b,b.objects.get('buy')!);
+  const spans=mentions(b,o,'body.md',bytes,text);
+  expect(spans).toHaveLength(800);
+  const result=documentModel(bytes,'markdown',spans);
+  if(result.status!=='ready')throw Error('missing document');
+  const table=result.document.blocks[0];
+  if(table.kind!=='table')throw Error('missing table');
+  expect(tableWindow(table.rows,'',0).rows.length).toBe(31);
+  const last=tableWindow(table.rows,'',999);
+  expect(last.pages).toBe(27);
+  expect(last.rows[0]).toBe(table.rows[0]);
+  expect(last.rows.at(-1)?.[0][0]).toMatchObject({text:'Volume 799',target:'first'});
+  expect(tableWindow(table.rows,'volume 799',4).rows).toEqual([table.rows[0],table.rows[800]]);
+  expect(tableWindow(table.rows,'absent',0).total).toBe(0);
+  expect(documentModel(utf8('|a|b|c|d|\n|---|---|---|---|\n'+'|a|b|c|d|\n'.repeat(1000)),'markdown').status).toBe('size');
 });

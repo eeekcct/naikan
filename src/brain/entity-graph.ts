@@ -76,6 +76,20 @@ export function neighborhood(b:Brain,o:Obj):Neighbor[]{
   return dated.map(x=>x.row);
 }
 
+// Projects and works are already stable graph targets. They do not need a
+// duplicate concept just to appear next to an entity in the reader.
+export function connections(b:Brain,o:Obj){
+  const history:Neighbor[]=[],links:Neighbor[]=[];
+  const subject=entityKind(o)||occurrence(o).kind||o.type==='work'||o.type==='project';
+  for(const entry of neighborhood(b,o)){
+    const other=entry.item;
+    if(entry.direction==='in'&&occurrence(other).kind)history.push(entry);
+    else if(subject||entityKind(other)||occurrence(other).kind||other.type==='work'||other.type==='project'||
+      entry.roles.some(role=>role.startsWith('brain:')))links.push(entry);
+  }
+  return {history,links};
+}
+
 export function attributes(o:Obj){
   const values=profile(o.raw,PROPERTIES)?.values;
   const fields:{key:string;value:string}[]=[];
@@ -120,7 +134,7 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean){
 
 export function mentions(b:Brain,o:Obj,path:string,bytes:Uint8Array,text:string):Mention[]{
   const anchors=profile(o.raw,MENTIONS)?.anchors;
-  if(b.invalid||!b.features.includes(GRAPH)||!Array.isArray(anchors)||anchors.length>512||
+  if(b.invalid||!b.features.includes(GRAPH)||!Array.isArray(anchors)||anchors.length>1024||
     !o.content.some(f=>f.path===path&&f.role==='primary'&&['text/plain','text/markdown'].includes(f.media_type)))return [];
   const targets=new Set(o.relations.map(r=>canonical(b,r.target)?.id));
   const digest=sha256(bytes),spans:Mention[]=[];
