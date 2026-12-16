@@ -1,5 +1,6 @@
+import {ReaderSurface,readerInsets} from './reader-overlay';
 import { MapManager, MapProvider } from './offline-maps';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import type { Block } from '../core/reader-content';
 import { Pill, Sheet, useLabel, wrap, row } from './controls';
@@ -91,7 +92,7 @@ export function useReadingStyle() {
 }
 type PositionOption = { sessionOnly: boolean };
 export function ReadingOptions({ settings = false, position }: { settings?: boolean; position?: PositionOption }) {
-  const { p, update, font, bg, warning } = useReadingStyle(),
+  const { p, update, font, bg, fg, warning } = useReadingStyle(),
     l = useLabel(),
     [open, set] = useState(false),
     [map, show] = useState(false),
@@ -125,7 +126,10 @@ export function ReadingOptions({ settings = false, position }: { settings?: bool
           ) : null}
         </>
       ) : (
-        <Pill title="Aa" label={label} press={() => set(true)} />
+        <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => set(true)}
+          style={{width:44,minHeight:48,alignItems:'center',justifyContent:'center'}}>
+          <Text style={{fontSize:19,color:fg}}>Aa</Text>
+        </Pressable>
       )}
       {open ? (
         <Sheet
@@ -316,7 +320,11 @@ export function Prose({
   const [anchor, set] = useState<Pick<Column, 'block' | 'start'>>();
   const size = Math.ceil(17 * p.scale * fontScale),
     step = Math.ceil(size * 1.27);
-  const rows = Math.max(3, Math.floor((height - 345) / step));
+  const surface=useContext(ReaderSurface);
+  const padding=p.margin?22:8;
+  const viewport = surface?.height || height - readerInsets.progress;
+  const available = viewport - readerInsets.top - (readerInsets.bottom - readerInsets.progress);
+  const rows = Math.max(3, Math.floor((available - 2 * padding) / step));
   const cols = Math.max(1, Math.floor((measured || width - 96) / (size * (p.wide ? 2.1 : 1.75))));
   const data = useMemo(() => {
     if (!p.vertical) return;
@@ -343,8 +351,13 @@ export function Prose({
     const n = data?.slice(page * cols, (page + 1) * cols).find((x) => x.paragraph !== undefined)?.paragraph;
     if (n !== undefined) onVisible?.(n);
   }
+  useLayoutEffect(()=>{
+    if(!surface||!data)return;
+    surface.pages({index:at,count:pages,go});
+    return ()=>surface.pages(null);
+  });
   return (
-    <View style={{ backgroundColor: bg, padding: p.margin ? 22 : 8, borderRadius: 8, gap: 14 }}>
+    <View style={{ backgroundColor: bg, padding, borderRadius: 8, gap: 14 }}>
       {data ? (
         <>
           <View
@@ -380,7 +393,7 @@ export function Prose({
               </Text>
             ))}
           </View>
-          <View style={{ ...row, justifyContent: 'space-between' }}>
+          {!surface ? <View style={{ ...row, justifyContent: 'space-between' }}>
             {at + 1 < pages ? (
               <Pill title="←" label={l('Next page', '次のページ')} press={() => go(at + 1)} />
             ) : (
@@ -394,7 +407,7 @@ export function Prose({
             ) : (
               <View />
             )}
-          </View>
+          </View> : null}
         </>
       ) : (
         <>

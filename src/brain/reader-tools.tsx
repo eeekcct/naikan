@@ -3,7 +3,7 @@ import { BackHandler, Platform, Text, View, Pressable } from 'react-native';
 import { canonical, list, str, isId, type Brain, type Obj, type Dict } from './model';
 import { objectPath } from './storage';
 import { useFocusEffect } from 'expo-router';
-import { Sheet, Icon, Input, Pill, wrap, useLabel } from './controls';
+import { Sheet, Input, Pill, wrap, useLabel } from './controls';
 import { SectionTitle, useColors } from './design';
 import { useOpenObject } from './tab-history-context';
 import { normalize } from './catalog';
@@ -14,10 +14,8 @@ import type { Position } from './reading-position';
 // repository tab already has its own navigation and safe area.
 export const ChapterRoute = createContext<((reading: boolean) => void) | null>(null);
 
-export function ChapterToolbar({ onBack, children }: { onBack: () => void; children: ReactNode }) {
+export function ChapterNavigation({ onBack }: { onBack: () => void }) {
   const setReading = useContext(ChapterRoute);
-  const c = useColors();
-  const l = useLabel();
   useLayoutEffect(() => {
     setReading?.(true);
     return () => setReading?.(false);
@@ -35,84 +33,7 @@ export function ChapterToolbar({ onBack, children }: { onBack: () => void; child
       return () => subscription.remove();
     }, [onBack]),
   );
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        borderBottomWidth: 1,
-        borderColor: c.line,
-        paddingBottom: 6,
-      }}
-    >
-      <Icon name="back" label={l('Back to book details', '作品詳細に戻る')} press={onBack} />
-      {children}
-    </View>
-  );
-}
-
-export function ChapterActions({
-  index,
-  count,
-  move,
-  contents,
-  details,
-  shelf,
-}: {
-  index: number;
-  count: number;
-  move: (index: number) => void;
-  contents: () => void;
-  details: () => void;
-  shelf?: () => void;
-}) {
-  const { t } = useLanguage();
-  const l = useLabel(),
-    c = useColors();
-  const counter = t('Contents') + ' · ' + (index + 1) + ' / ' + count;
-  const turn = (delta: number) => {
-    const target = index + delta;
-    return (
-      <View style={{ flex: 1 }}>
-        {target >= 0 && target < count ? (
-          <Pill
-            wide
-            label={t(delta < 0 ? 'Previous chapter' : 'Next chapter')}
-            title={delta < 0 ? l('Prev', '前の章') : l('Next', '次の章')}
-            press={() => move(target)}
-          />
-        ) : null}
-      </View>
-    );
-  };
-
-  return (
-    <View style={{ borderTopWidth: 1, borderColor: c.line, paddingTop: 14, gap: 10 }}>
-      <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
-        {turn(-1)}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={counter}
-          onPress={contents}
-          style={{ minHeight: 48, maxWidth: '44%', paddingHorizontal: 8, justifyContent: 'center' }}
-        >
-          <Text style={{ textAlign: 'center', color: c.fg, fontSize: 13 }}>{counter}</Text>
-        </Pressable>
-        {turn(1)}
-      </View>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <View style={{ flex: 1 }}>
-          <Pill wide title={l('Book details', '作品詳細へ')} press={details} />
-        </View>
-        {shelf ? (
-          <View style={{ flex: 1 }}>
-            <Pill wide title={l('Bookshelf', '本棚へ')} press={shelf} />
-          </View>
-        ) : null}
-      </View>
-    </View>
-  );
+  return null;
 }
 
 export function BookContents({
