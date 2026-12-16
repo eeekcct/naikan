@@ -83,6 +83,6 @@ Git snapshots support SHA-1 and SHA-256 object IDs with consistent format valida
 
 ## Entity graph
 
-With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by UTC day. Usage is computed on demand for up to 32 direct use/run records. This bound protects the mobile fetch budget. Larger histories remain browsable without an inferred total. Only confirmed observations and statements contribute, and missing distances are kept separate.
+With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by the device’s local day, while date-only records keep their calendar day. Usage is computed on demand for up to 32 direct use/run records. This bound protects the mobile fetch budget. Larger histories remain browsable without an inferred total. Only confirmed observations and statements contribute, and missing distances are kept separate.
 
 Primary plain text and Markdown support digest-verified mentions on a single visible text node. Links in code, existing links, changed files, ambiguous or overlapping quotes, and ranges crossing markup fall back to ordinary text. Access to exact bytes is required. Existing relations remain available through Related knowledge. Older brains do not need to enable the feature.

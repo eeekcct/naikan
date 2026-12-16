@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {documentModel} from '../src/core/reader-content';
 import {openBrain,fullObject,utf8} from '../src/brain/model';
 import {fixtureSource,indexedFiles} from '../src/brain/fixture';
-import {attributes,mentions,neighborhood,usage,usageRecords} from '../src/brain/entity-graph';
+import {attributes,mentions,neighborhood,occurrence,usage,usageRecords} from '../src/brain/entity-graph';
 import {GRAPH,ENTITY,EVENT,PROPERTIES,MENTIONS} from '../src/brain/graph-profiles';
 import {sha256} from '../src/brain/hash';
 
@@ -69,4 +69,13 @@ test('undeclared graph cannot reinterpret legacy relations or introduce event pr
   const f=files();
   f['brain.json']=JSON.stringify({...JSON.parse(f['brain.json']),required_features:[]});
   await expect(openBrain(fixtureSource(f))).rejects.toThrow('graph profile');
+});
+
+test('local event days and date-only days are distinct',async()=>{
+  const b=(await openBrain(fixtureSource(files(),'dates')))!;
+  const o=b.objects.get('buy')!;
+  const at=new Date(2026,0,2,0,10).toISOString();
+  const date=(data:object)=>occurrence({...o,raw:{profiles:{[EVENT]:profile(data)}}}).on;
+  expect(date({kind:'purchase',at})).toBe('2026-01-02');
+  expect(date({kind:'purchase',on:'2026-01-02'})).toBe('2026-01-02');
 });

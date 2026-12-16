@@ -36,10 +36,17 @@ export function backlinks(b:Brain,id:string){
   });
 }
 
+// The history uses the device display zone. A date-only observation must
+// keep its recorded calendar day when the user travels.
+function localDay(value:string){
+  const d=new Date(instant(value).seconds);
+  return [String(d.getFullYear()).padStart(4,'0'),String(d.getMonth()+1).padStart(2,'0'),
+    String(d.getDate()).padStart(2,'0')].join('-');
+}
 export function occurrence(o:Obj){
   const event=profile(o.raw,EVENT);
   const at=typeof event?.at==='string'?event.at:'';
-  const on=at?new Date(instant(at).seconds).toISOString().slice(0,10):String(event?.on??'');
+  const on=at?localDay(at):String(event?.on??'');
   return {kind:String(event?.kind??''),on,at};
 }
 export function entityKind(o:Obj){return String(profile(o.raw,ENTITY)?.kind??'');}
