@@ -11,7 +11,7 @@ export type Source={key:string;identity?:string;reuseIndex?:boolean;sessionOnly?
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:Relation[];raw:Dict};
-export type Brain={usagePacks?:boolean;unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
+export type Brain={redirectRevisions?:Map<string,number>;usagePacks?:boolean;unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
 export type View=Dict&{kind:string};
 export type EntryPoint={unavailable?:"target"|"view"|"projection";id:string;label:string;target:string;view?:string;projection?:string};
 export function dict(v:unknown):Dict{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Expected object');return v as Dict;}
@@ -22,6 +22,7 @@ const strings=(v:unknown)=>v===undefined?[]:arr(v).map(str);
 export const isId=(v:unknown):v is string=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(v)&&!v.endsWith('\n');
 function ids(v:unknown):string[]{const a=arr(v);if(!a.every(isId)||new Set(a).size!==a.length)throw Error('Invalid IDs');return a;}
 export function safePath(p:string):boolean{return p.length<=512&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&!/[\\:\u0000-\u001f\u007f]/.test(s));}
+export function parseManifest(s:string):Dict{return parseDocument(s,4*1024*1024,150000);}
 export function parse(s:string):Dict{return parseDocument(s,524288,100000);}
 function parseDocument(s:string,limit:number,nodes:number):Dict{if(s.length>limit||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:{value:unknown;depth:number}[]=[{value:d,depth:0}];let n=0;while(todo.length){const {value:x,depth}=todo.pop()!;if(++n>nodes||depth>64)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push({value:y,depth:depth+1});}return d;}
 export function utf8(s:string):Uint8Array{const bytes:number[]=[];for(const c of s){let n=c.codePointAt(0)!;if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<128)bytes.push(n);else if(n<2048)bytes.push(192|(n>>6),128|(n&63));else if(n<65536)bytes.push(224|(n>>12),128|((n>>6)&63),128|(n&63));else bytes.push(240|(n>>18),128|((n>>12)&63),128|((n>>6)&63),128|(n&63));}return new Uint8Array(bytes);}
@@ -30,7 +31,7 @@ export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='act
 const types=new Set(['record','concept','claim','experience','decision','preference','project','work','dataset','asset','collection','page']);
 export async function openBrain(source:Source,expectedId?:string):Promise<Brain|null>{
  if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
- const m=parseDocument(await source.read('brain.json'),4*1024*1024,150000);if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
+ const m=parseManifest(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![...LINKED,GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  if(expectedId!==undefined&&expectedId!==m.id)throw Error('Unexpected Brain identity');
  checkFeatures(features);
@@ -63,7 +64,11 @@ export async function openBrain(source:Source,expectedId?:string):Promise<Brain|
    }else if(expected && 'parts' in data)throw Error('Expected paged dataset');
   }
   if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
-  if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');base.redirects.set(id,raw.target);continue;}
+  if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');base.redirects.set(id,raw.target);
+    // Provenance can pin the revision of this ID before it was redirected.
+    (base.redirectRevisions??=new Map()).set(id,raw.revision);
+    continue;
+  }
   base.objects.set(id,parseObject(id,raw,features,!!base.index));
  }
  for(const [from,to] of base.redirects)if(!base.objects.has(to)){

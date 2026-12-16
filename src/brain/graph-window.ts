@@ -1,5 +1,5 @@
 import {descriptor,decode,verifyBytes} from './index-cache';
-import {dict,isId,list,parse,utf8,type Dict} from './model';
+import {dict,isId,list,parse,parseManifest,utf8,type Dict} from './model';
 import {sha256} from './hash';
 
 // The caller supplies a separately verified descriptor pin bound to the access
@@ -30,7 +30,7 @@ export async function pinnedWindow(binding:Binding,start:string,direction:'in'|'
   const bytes=await read('graph-index.json');
   check(bytes.length<=524288&&sha256(bytes)===pin);
   const descriptor=parse(decode(bytes));
-  check(Object.keys(descriptor).length===5&&descriptor.version===1&&isId(brain)&&descriptor.brain===brain&&
+  check(Object.keys(descriptor).length===5&&descriptor.version===1&&isId(brain)&&descriptor.brain===brain&&parseManifest(decode(manifest)).id===brain&&
     scope.length&&descriptor.scope===scope&&descriptor.manifest_sha256===sha256(manifest));
   let budget=256;
   async function page(kind:string,p:ReturnType<typeof ref>){

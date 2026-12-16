@@ -81,8 +81,9 @@ export function pins(o:Obj):Pin[]{
 }
 function sources(b:Brain,e?:Proof){
   for(const s of e?.provenance.sources??[])if(isId(s.object)){
-    const target=canonical(b,s.object),rev=b.redirects.has(s.object)?b.index?.get(s.object)?.metadata.revision:target?.revision;
-    check(target&&(!s.revision||typeof rev!=='number'||Number(s.revision)<=rev));
+    const target=canonical(b,s.object);
+    const rev=b.redirects.has(s.object)?b.redirectRevisions?.get(s.object):target?.revision;
+    check(target&&(s.revision===undefined||(rev!==undefined&&Number(s.revision)<=rev)));
   }
 }
 export function validateLinked(b:Brain,o:Obj){

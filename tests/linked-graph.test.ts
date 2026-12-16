@@ -140,3 +140,28 @@ test('pinned reverse windows skip earlier pages and reject changed scope, snapsh
   files.set(reads.find(p=>p.includes(b.sha256))!,utf8('{}'));
   await expect(pinnedWindow(binding,'main','in')).rejects.toThrow();
 });
+
+test('a provenance revision must exist on the referenced redirect itself, in every layout',async()=>{
+  for(const indexed of [false,true])for(const revision of [1,2]){
+    const files=data(),key='objects/project/object.json';
+    const project=JSON.parse(files[key]);
+    project.relations[1].evidence.provenance.sources=[{object:'alias',revision}];
+    files[key]=JSON.stringify(project);
+    const a=JSON.parse(files['objects/a/object.json']);
+    a.revision=3;
+    files['objects/a/object.json']=JSON.stringify(a);
+    const read=async()=>{
+      const b=(await openBrain(fixtureSource(indexed?indexedFiles(files):files)))!;
+      return fullObject(b,b.objects.get('project')!);
+    };
+    if(revision===1)expect((await read()).id).toBe('project');
+    else await expect(read()).rejects.toThrow();
+  }
+});
+test('a descriptor cannot relabel another Brain even if the manifest digest matches',async()=>{
+  const manifest=utf8('{"id":"different"}'),page=utf8(JSON.stringify({kind:'adjacency',items:[{id:'start',in:[],out:[]}]}));
+  const root={count:1,size:page.length,sha256:sha256(page)};
+  const desc=utf8(JSON.stringify({version:1,manifest_sha256:sha256(manifest),brain:'demo',scope:'local',root}));
+  const binding={brain:'demo',scope:'local',manifest,pin:sha256(desc),read:async(path:string)=>path==='graph-index.json'?desc:page};
+  await expect(pinnedWindow(binding,'start','in')).rejects.toThrow();
+});
