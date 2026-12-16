@@ -38,7 +38,7 @@ import { documentModel,tableWindow,chapterBlocks,titleOffset,type Inline,type Bl
 import { canonical,content,current,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
 import { dataTable,datasetView,metric } from './dataset';
 import {expandView,projectionItems,projectionView} from './projections';
-import {readingKey,decodePosition,chapterPosition,resolvePosition,paragraphChoices,findParagraph,type Position} from './reading-position';
+import {chapterArrival,readingKey,decodePosition,chapterPosition,resolvePosition,paragraphChoices,findParagraph,type Position} from './reading-position';
 import {visibleParagraph,type ParagraphLayout} from './reading-scroll';
 import {loadReading,saveReading,clearReading} from './reading-persistence';
 
@@ -415,9 +415,12 @@ function MissingItems({count}:{count:number}){
  <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{expanded}} onPress={()=>set(!expanded)} style={{...row,minHeight:46}}><Glyph name="broken" color={c.muted} size={17}/><Text style={{flex:1,fontSize:13,color:c.fg}}>{title}</Text><Glyph name={expanded?'close':'down'} size={17} color={c.muted}/></Pressable>
  {expanded?<><Copy muted size={13}>{l('Refresh after the links are repaired in the repository.','リポジトリの参照先を修正後、再読み込みしてください。')}</Copy><Action label={l('Reload','再読み込み')} onPress={reload}/></>:null}</View>;
 }
-function ReadingDocument({b,o,c,scale,title,workTitle,number,position,save,autoSave,bookmarkMode,done}:{workTitle:string;b:Brain;o:Obj;c:Content;scale:number;title:string;number:number;position:Position;save:(p:Position)=>void;autoSave?: (p:Position)=>void;bookmarkMode:boolean;done:()=>void}){const {t,language}=useLanguage();
+function ReadingDocument({b,o,c,scale,title,workTitle,number,position,save,autoSave,bookmarkMode,done,ready}:{ready:(position:Position,path:string)=>void;workTitle:string;b:Brain;o:Obj;c:Content;scale:number;title:string;number:number;position:Position;save:(p:Position)=>void;autoSave?: (p:Position)=>void;bookmarkMode:boolean;done:()=>void}){const {t,language}=useLanguage();
  const r=useLoad(b.source.key+':'+o.id+':'+o.revision+':'+c.path+':'+position.edition+':'+position.chapter,()=>c.role==='chapter'?readChapter(b,o,position.edition,position.chapter):content(b,o,c));
  const model=useMemo(()=>r.value===undefined?undefined:documentModel(utf8(r.value),c.media_type==='text/markdown'?'markdown':'text'),[r.value,c.media_type]);
+ useEffect(()=>{
+   if(model?.status==='ready')ready(position,c.path);
+ },[model,position,c.path,ready]);
  const [visible,setVisible]=useState(0);
  const [earlier,setEarlier]=useState(false),[limit,setLimit]=useState(40),lastAuto=useRef(position.anchor?position.anchor.hash+':'+position.anchor.occurrence:'');
  if(r.error)return <LoadError message={r.error} retry={r.retry}/>;if(!model)return <Skeleton/>;if(model.status!=='ready')return <Copy muted>{t("Document unavailable: ")}{model.status}</Copy>;
@@ -432,20 +435,23 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
  useEffect(()=>{let live=true;mounted.current=true;const task=key?loadReading(key).then(decodePosition):Promise.resolve(privatePosition(b,o));task.then(position=>{if(live)setSaved(position);}).catch(()=>{if(live){setStorageProblem(true);setNotice('Saved reading position could not be loaded.');}}).finally(()=>{if(live)setLoaded(true);});return()=>{live=false;mounted.current=false;};},[key,b,o]);
  const [undoMark,setUndoMark]=useState<Position|null>(null),[marked,setMarked]=useState<Position|null>(null),[undo,setUndo]=useState<Position|null>(null);
  const markKey=key?key+'.bookmark':null;
+ const arrival=useRef<ReturnType<typeof chapterArrival>|null>(null);
+ const [markError,setMarkError]=useState('');
  useEffect(()=>{
    let live=true;
    const task=markKey?loadReading(markKey).then(decodePosition):Promise.resolve(privatePosition(b,o,true));
-   void task.then(value=>{if(live)setMarked(value);},()=>{if(live)setNotice('Saved reading position could not be loaded.');});
+   void task.then(value=>{if(live)setMarked(value);},()=>{if(live)setMarkError('Saved reading position could not be loaded.');});
    return ()=>{live=false;};
  },[markKey,b,o]);
  function updateMark(value:Position|null){
+   setMarkError('');
    if(!markKey){
-     if(value&&!savePrivatePosition(b,o,value,true)){setNotice('Could not record the session position.');return;}
+     if(value&&!savePrivatePosition(b,o,value,true)){setMarkError('Could not record the session position.');return;}
      if(!value)clearPrivatePosition(b,o,true);
      setMarked(value);return;
    }
    const task=value?saveReading(markKey,JSON.stringify(value)):clearReading(markKey);
-   void task.then(()=>{if(mounted.current)setMarked(value);},()=>{if(mounted.current)setNotice('Could not save reading position on this device.');});
+   void task.then(()=>{if(mounted.current)setMarked(value);},()=>{if(mounted.current)setMarkError('Could not save reading position on this device.');});
  }
  const [receipt,acknowledge]=useState(0);
  useEffect(()=>{
@@ -454,7 +460,7 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
    return ()=>clearTimeout(timer);
  },[receipt]);
  function persist(p:Position,move=true,manual=false){
-   if(move){setUndo(null);setReading(p);acknowledge(0);}
+   if(move){arrival.current=null;setUndo(null);setReading(p);acknowledge(0);}
    const g=++generation.current;
    function savedPosition(){
      if(!mounted.current||generation.current!==g)return;
@@ -477,13 +483,28 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
  }
  const openShelf=useOpenShelf();
  const showDetails=useCallback(()=>{
+   arrival.current=null;
    setChapter('');
    setBookmark(false);
    toc(false);
    acknowledge(0);
    bus?.jump(null,0);
  },[bus]);
- function enter(editionId:string,chapterId:string,p?:Position){if(!loaded)return;setNotice('');acknowledge(0);bus?.jump(null,0);setSelected(editionId);setChapter(chapterId);setBookmark(false);const next=p??chapterPosition(b,o,editionId,chapterId);if(next)persist(next);else{setReading(null);setNotice('Chapter unavailable or stale.');}}
+ function enter(editionId:string,chapterId:string,p?:Position){
+   if(!loaded)return;
+   setNotice('');acknowledge(0);bus?.jump(null,0);
+   setSelected(editionId);setChapter(chapterId);setBookmark(false);
+   const next=p??chapterPosition(b,o,editionId,chapterId);
+   arrival.current=next?chapterArrival(next):null;
+   setReading(next);
+   if(!next)setNotice('Chapter unavailable or stale.');
+ }
+ function ready(position:Position,path:string){
+   if(!arrival.current?.(position,path,primary.length))return;
+   arrival.current=null;
+   setUndo(null);
+   persist(position,false);
+ }
  function forget(){setUndo(saved);if(!key){clearPrivatePosition(b,o);setSaved(null);setNotice('Saved position cleared.');return;}const g=++generation.current;setWriting(true);void clearReading(key).then(()=>{if(mounted.current){setSaved(null);setStorageProblem(false);if(generation.current===g)setNotice('Saved position cleared.');}},()=>{if(mounted.current&&generation.current===g)setNotice('Could not clear saved position.');}).finally(()=>{if(mounted.current&&generation.current===g)setWriting(false);});}
  const pinned=marked?resolvePosition(b,o,marked):null;
  const edition=editions.find(e=>e.id===selected)??editions[0];if(!edition)return <Copy muted>{t("No editions")}</Copy>;const chapters=list(edition.chapters),ch=chapters.find(x=>x.id===chapter),target=ch&&(ch.path!==undefined?o:canonical(b,str(ch.object)));const pos=chapters.findIndex(x=>x.id===chapter),resume=saved?resolvePosition(b,o,saved):null;const primary=target&&ch?chapterTexts(target,ch):[];
@@ -498,13 +519,13 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
     <Glyph name="book" size={20} color={c.muted}/><Text style={{color:c.muted,fontSize:10}}>{l('Shelf','本棚')}</Text>
    </Pressable>:null}
    <Pressable accessibilityRole="button" accessibilityLabel={t("Contents")} onPress={()=>toc(true)} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',gap:2}}><Glyph name="layers" size={20} color={c.muted}/><Text style={{color:c.muted,fontSize:10}}>{t('Contents')}</Text></Pressable><Text numberOfLines={1} style={{flex:1,textAlign:'center',color:c.muted,fontSize:12}}>{o.title}</Text>{primary.length===1?<Icon name="bookmark" active={bookmark} label={bookmark?t('Cancel bookmark'):t('Bookmark paragraph')} press={()=>setBookmark(!bookmark)}/>:null}<ReadingOptions position={primary.length===1?{sessionOnly:!key}:undefined}/></ChapterToolbar></Animated.View>
-  {notice?<Text accessibilityRole="alert" style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:10}}>{t(notice)}</Text>:receipt?
+  {markError||notice?<Text accessibilityRole="alert" style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:10}}>{t(markError||notice)}</Text>:receipt?
     <View pointerEvents="none" style={{position:'absolute',top:58,zIndex:3,alignSelf:'center',maxWidth:'96%',backgroundColor:c.accent,paddingHorizontal:16,paddingVertical:9,borderRadius:16}}>
       <Text accessibilityLiveRegion="polite" style={{color:c.onAccent,fontSize:13}}>{t(key?'Reading position saved.':'Position is available only in this session.')}</Text>
     </View>:null}
   {contents?<BookContents editions={editions} edition={str(edition.id)} chapter={chapter} saved={saved} close={()=>toc(false)} enter={enter}/>:null}
   {!p.vertical||bookmark?<View style={{gap:10,paddingVertical:12}}><Copy muted size={12}>{str(edition.title)} · {t("Chapter")} {pos+1} / {chapters.length}</Copy><Text accessibilityRole="header" style={{color:c.fg,fontSize:25*scale,lineHeight:34*scale,fontWeight:'500',fontFamily:'serif'}}>{str(ch.title)}</Text></View>:null}
-  {target&&current(b,target)&&reading?<>{primary.map(c=><ReadingDocument workTitle={o.title} number={pos+1} key={reading.edition+':'+reading.chapter+':'+target.id+':'+target.revision+':'+c.path+':'+(reading.anchor?.hash??'start')+':'+(reading.anchor?.occurrence??0)} b={b} o={target} c={c} scale={scale} title={str(ch.title)} position={reading} save={next=>{bus?.jump(null,0);updateMark(next);persist(next,true,true)}} autoSave={p.autoSave&&primary.length===1&&!bookmark?p=>persist(p,false):undefined} bookmarkMode={bookmark} done={()=>setBookmark(false)}/>)}{!bookmark&&ch.path===undefined?target.content.filter(c=>c.role!=='chapter'&&!primary.includes(c)).map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported")}</Copy>):null}
+  {target&&current(b,target)&&reading?<>{primary.map(c=><ReadingDocument workTitle={o.title} number={pos+1} key={reading.edition+':'+reading.chapter+':'+target.id+':'+target.revision+':'+c.path+':'+(reading.anchor?.hash??'start')+':'+(reading.anchor?.occurrence??0)} b={b} o={target} c={c} scale={scale} title={str(ch.title)} position={reading} ready={ready} save={next=>{bus?.jump(null,0);updateMark(next);persist(next,true,true)}} autoSave={p.autoSave&&primary.length===1&&!bookmark?p=>persist(p,false):undefined} bookmarkMode={bookmark} done={()=>setBookmark(false)}/>)}{!bookmark&&ch.path===undefined?target.content.filter(c=>c.role!=='chapter'&&!primary.includes(c)).map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported")}</Copy>):null}
   {!bookmark&&reading.anchor?<Action label={t("Start of chapter")} onPress={()=>{bus?.jump(null,0);persist({...reading,anchor:undefined},true,true);}}/>:null}
   {primary.length!==1?<Copy muted size={12}>{t("Paragraph bookmarks require one primary text file.")}</Copy>:null}
   </>:<Copy muted>{t("Chapter unavailable or stale.")}</Copy>}
@@ -518,7 +539,7 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
   <Pill title={l('Remove bookmark','しおりを外す')} press={()=>{setUndoMark(marked);updateMark(null);}}/>
  </View>:undoMark?<Pill title={l('Restore bookmark','しおりを元に戻す')} press={()=>{updateMark(undoMark);setUndoMark(null);}}/>:null}
  {undo&&!saved&&!writing?<Pill title={l('Undo clear','読書位置を元に戻す')} press={()=>{persist(undo,false);setUndo(null);}}/>:null}
- {saved||storageProblem?<Action label={t("Clear saved position")} onPress={forget}/>:null}{writing?<Copy muted size={12}>{t("Saving reading position…")}</Copy>:notice?<Copy muted size={12}>{t(notice)}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{editions.length>1?<><SectionTitle>{t("Editions")}</SectionTitle><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{editions.map(e=><Action key={str(e.id)} label={(e.id===edition.id?'✓ ':'')+str(e.title)} onPress={()=>{setSelected(str(e.id));setChapter('');}}/>)}</View></>:null}<SectionTitle detail={String(chapters.length)}>{t("Contents")}</SectionTitle><Input label={l('Find a chapter','章名を検索')} value={query} change={change}/><View>{chapters.map((x,i)=>!str(x.title).toLowerCase().includes(query.toLowerCase())?null:<Pressable accessibilityRole="button" accessibilityLabel={str(x.title)} accessibilityState={{disabled:!loaded}} disabled={!loaded} key={str(x.id)} onPress={()=>enter(str(edition.id),str(x.id))} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:13,borderBottomWidth:1,borderColor:c.line}}><Text style={{color:c.muted,fontSize:13,width:24}}>{String(i+1).padStart(2,'0')}</Text><Text style={{flex:1,color:c.fg,fontSize:16}}>{saved?.edition===edition.id&&saved?.chapter===x.id?"✓  ":""}{str(x.title)}</Text><Glyph name="chevron" size={16} color={c.muted}/></Pressable>)}</View>{footer}</>;}
+ {saved||storageProblem?<Action label={t("Clear saved position")} onPress={forget}/>:null}{writing?<Copy muted size={12}>{t("Saving reading position…")}</Copy>:markError||notice?<Copy muted size={12}>{t(markError||notice)}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{editions.length>1?<><SectionTitle>{t("Editions")}</SectionTitle><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{editions.map(e=><Action key={str(e.id)} label={(e.id===edition.id?'✓ ':'')+str(e.title)} onPress={()=>{setSelected(str(e.id));setChapter('');}}/>)}</View></>:null}<SectionTitle detail={String(chapters.length)}>{t("Contents")}</SectionTitle><Input label={l('Find a chapter','章名を検索')} value={query} change={change}/><View>{chapters.map((x,i)=>!str(x.title).toLowerCase().includes(query.toLowerCase())?null:<Pressable accessibilityRole="button" accessibilityLabel={str(x.title)} accessibilityState={{disabled:!loaded}} disabled={!loaded} key={str(x.id)} onPress={()=>enter(str(edition.id),str(x.id))} style={{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:13,borderBottomWidth:1,borderColor:c.line}}><Text style={{color:c.muted,fontSize:13,width:24}}>{String(i+1).padStart(2,'0')}</Text><Text style={{flex:1,color:c.fg,fontSize:16}}>{saved?.edition===edition.id&&saved?.chapter===x.id?"✓  ":""}{str(x.title)}</Text><Glyph name="chevron" size={16} color={c.muted}/></Pressable>)}</View>{footer}</>;}
 export function CategoryLinks({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const ids=b.taxonomy.ids(o),missing=b.taxonomy.missingAssignments.has(o.id);if(!ids.length&&!missing)return null;return <View style={{gap:4}}>{missing?<Copy muted>{t('Unavailable category')}</Copy>:null}<SectionTitle>{t("Categories")}</SectionTitle>{b.taxonomy.ordered(ids).map(c=><ObjectLink key={c.id} o={c} compact/>)}</View>;}
 export function CategoryDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage(),l=useLabel();
  const [recursive,setRecursive]=useState(true),c=useColors();const members=b.taxonomy.members(o.id,recursive),items=[...b.objects.values()].filter(a=>a.status==='active'&&members.has(a.id)).sort((a,b)=>cmp(a.title,b.title)||cmp(a.id,b.id));
