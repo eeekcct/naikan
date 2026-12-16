@@ -67,7 +67,7 @@ function paragraphHash(text: string): string {
   return hash.toString(16).padStart(16, '0');
 }
 
-function renderedText(inlines: readonly Inline[]): string {
+export function renderedText(inlines: readonly Inline[]): string {
   const output: string[] = [];
   const stack = [...inlines].reverse();
   while (stack.length) {
@@ -99,6 +99,8 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind'], me
     const paragraphIndex = document.paragraphs.push({ text, headingId: currentHeading, anchor: { hash, occurrence } }) - 1;
     return { kind: 'paragraph', inlines, paragraphIndex };
   }
+  // Skip earlier spans when processing large tables with one link per row.
+  const sorted=[...mentions].sort((a,b)=>a.start-b.start);
   function annotated(text:string, offset?:number):Inline[]{
     // Require an exact mapping to a single visible text node. Never replace
     // markup, escaped text, existing hyperlinks, or inline code.
@@ -106,7 +108,14 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind'], me
       return [{kind:'text',text}];
     let pos=0;
     const output:Inline[]=[];
-    for(const {start,end,target} of mentions){
+    let lo=0,hi=sorted.length;
+    while(lo<hi){
+      const mid=(lo+hi)>>>1;
+      if(sorted[mid].start<offset)lo=mid+1;else hi=mid;
+    }
+    for(let i=lo;i<sorted.length;i++){
+      const {start,end,target}=sorted[i];
+      if(start>=offset+text.length)break;
       if(start<offset+pos||end>offset+text.length)continue;
       if(start>offset+pos)output.push({kind:'text',text:text.slice(pos,start-offset)});
       output.push({kind:'text',text:text.slice(start-offset,end-offset),target});
@@ -185,7 +194,7 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind'], me
         case 'table': {
           const align = [...(node.align ?? [])], rows = node.children ?? [];
           // Bound rendered cell count across the document; never silently truncate.
-          if (!align.length || align.length > 32 || rows.length > 200 || (tableCells += rows.length * align.length) > 4000) {
+          if (!align.length || align.length > 32 || rows.length > 1001 || (tableCells += rows.length * align.length) > 4000) {
             nestingExceeded = true; return [];
           }
           return [{ kind: 'table', align, rows: rows.map(row => Array.from({length:align.length},(_,i)=>inlineNodes(row.children?.[i]?.children))) }];
@@ -197,6 +206,16 @@ export function documentModel(bytes: Uint8Array, kind: DocumentModel['kind'], me
   }
   document.blocks = blockNodes(root.children);
   return nestingExceeded ? { status: 'size' } : { status: 'ready', document };
+}
+
+// Keep the original header and inline targets when moving through a large table.
+export function tableWindow(rows: Inline[][][], query: string, page: number) {
+  const filter = query.trim().toLowerCase();
+  const data = rows.slice(1).filter(row => !filter || row.some(cell => renderedText(cell).toLowerCase().includes(filter)));
+  const total = data.length;
+  const pages = Math.max(1, Math.ceil(total / 30));
+  const index = Math.max(0, Math.min(page, pages - 1));
+  return { rows: [...rows.slice(0, 1), ...data.slice(index * 30, index * 30 + 30)], total, pages, index };
 }
 
 export type TableResult = { status: 'ready'; rows: string[][]; columns: number } | { status: 'format' | 'unsupported' } |

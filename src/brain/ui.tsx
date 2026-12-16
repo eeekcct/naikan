@@ -29,7 +29,7 @@ import {useLanguage,LocalText} from './language';
 import { Component,useCallback,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
 import {useOpenObject,useOpenShelf} from './tab-history-context';
-import { documentModel,chapterBlocks,titleOffset,type Inline,type Block,type Mention } from '../core/reader-content';
+import { documentModel,tableWindow,chapterBlocks,titleOffset,type Inline,type Block,type Mention } from '../core/reader-content';
 import { canonical,content,current,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
 import { dataTable,datasetView,metric } from './dataset';
 import {expandView,projectionItems,projectionView} from './projections';
@@ -182,7 +182,20 @@ function MarkdownBlocks({blocks,scale,source,onVisible,title}:{blocks:Block[];ti
  const media=source?{...source,selected,select:(key:string)=>setSelected(v=>v===key?null:key)}:undefined;
  return <Prose blocks={blocks} paragraph={paragraph} onVisible={index=>{locate(index);onVisible?.(index);}} title={title}><Blocks blocks={blocks} scale={scale} media={media} tracking={tracking} prose/></Prose>;
 }
-function MarkdownTable({block,scale}:{block:Extract<Block,{kind:'table'}>;scale:number}){const c=useColors();const width=Math.max(112,Math.min(220,144*scale));return <ScrollView horizontal style={{maxWidth:'100%',alignSelf:'stretch'}}><View style={{borderWidth:1,borderColor:c.line,borderRadius:6,overflow:'hidden'}}>{block.rows.map((row,i)=><View key={i} style={{flexDirection:'row',borderTopWidth:i?1:0,borderColor:c.line,backgroundColor:i===0?c.fill:c.bg}}>{row.map((cell,j)=><View key={j} style={{width,padding:10,borderLeftWidth:j?1:0,borderColor:c.line}}><Text selectable style={{color:c.fg,fontSize:14*scale,lineHeight:21*scale,fontWeight:i===0?'600':'400',textAlign:block.align[j]??'left'}}><Inlines items={cell}/></Text></View>)}</View>)}</View></ScrollView>;}
+function MarkdownTable({block,scale}:{block:Extract<Block,{kind:'table'}>;scale:number}){
+ const c=useColors(),l=useLabel(),width=Math.max(112,Math.min(220,144*scale));
+ const [query,search]=useState(''),[index,go]=useState(0);
+ const page=useMemo(()=>tableWindow(block.rows,query,index),[block.rows,query,index]);
+ return <View style={{gap:8}}>
+   {block.rows.length>31?<><Input label={l('Search table','表の中を検索')} value={query} change={q=>{search(q);go(0);}}/>
+     <View style={wrap}>
+       {page.index>0?<Pill title={l('Previous','前へ')} press={()=>go(page.index-1)}/>:null}
+       <Copy muted size={13}>{page.total}{l(' rows',' 件')}{page.pages>1?' · '+(page.index+1)+' / '+page.pages:''}</Copy>
+       {page.index+1<page.pages?<Pill title={l('Next','次へ')} press={()=>go(page.index+1)}/>:null}
+     </View></>:null}
+   <ScrollView horizontal style={{maxWidth:'100%',alignSelf:'stretch'}}><View style={{borderWidth:1,borderColor:c.line,borderRadius:6,overflow:'hidden'}}>{page.rows.map((row,i)=><View key={i} style={{flexDirection:'row',borderTopWidth:i?1:0,borderColor:c.line,backgroundColor:i===0?c.fill:c.bg}}>{row.map((cell,j)=><View key={j} style={{width,padding:10,borderLeftWidth:j?1:0,borderColor:c.line}}><Text selectable style={{color:c.fg,fontSize:14*scale,lineHeight:21*scale,fontWeight:i===0?'600':'400',textAlign:block.align[j]??'left'}}><Inlines items={cell}/></Text></View>)}</View>)}</View></ScrollView>
+ </View>;
+}
 function Blocks({blocks,scale=1,media,tracking,outline,prose}:{blocks:Block[];scale?:number;media?:InlineMedia;tracking?:ScrollTracking;prose?:boolean;outline?:{root:ScrollTracking['root'];mark:(i:number,y:number)=>void}}){const c=useColors(),style=useReadingStyle();return <View ref={tracking?.root??outline?.root} collapsable={!tracking&&!outline} style={{gap:15}}>{blocks.map((b,i)=>{if(b.kind==='heading')return <Text key={i} onLayout={outline?e=>outline.mark(i,e.nativeEvent.layout.y):undefined} accessibilityRole="header" style={{color:prose?style.fg:c.fg,fontSize:(b.heading.level===1?26:20)*scale,fontWeight:'600',lineHeight:(b.heading.level===1?33:27)*scale}}><Inlines items={b.inlines}/></Text>;if(b.kind==='paragraph')return <View key={i} onLayout={tracking?event=>tracking.layout(b.paragraphIndex,event):undefined} style={{gap:8}}><Text selectable style={prose?style.font:{color:c.fg,fontSize:17*scale,lineHeight:29*scale}}><Inlines items={b.inlines}/></Text>{media?<ParagraphImages media={media} block={b}/>:null}</View>;if(b.kind==='table')return <MarkdownTable key={i} block={b} scale={scale}/>;if(b.kind==='code')return <CodeBlock key={i} text={b.text} scale={scale}/>;if(b.kind==='quote')return <View key={i} style={{borderLeftWidth:3,borderColor:c.line,paddingLeft:12}}><Blocks blocks={b.blocks} scale={scale} media={media} prose={prose}/></View>;if(b.kind==='list')return <View key={i} style={{gap:6}}>{b.items.map((item,j)=><View key={j} style={{flexDirection:'row',gap:8}}><Copy>{b.ordered?String(b.start+j)+'.':'•'}</Copy><View style={{flex:1}}><Blocks blocks={item} scale={scale} media={media} prose={prose}/></View></View>)}</View>;return <View key={i} style={{height:1,backgroundColor:c.line}}/>;})}</View>;}
 export function Document({text,markdown=true,scale=1,title,source,anchors}:{text:string;anchors?:Mention[];markdown?:boolean;scale?:number;title?:string;source?:MediaContext}){const {t}=useLanguage();const m=useMemo(()=>documentModel(utf8(text),markdown?'markdown':'text',anchors),[text,markdown,anchors]);if(m.status!=='ready')return <Copy muted>{t("Document unavailable: ")}{m.status}</Copy>;const blocks=titleOffset(m.document.blocks[0],title)?m.document.blocks.slice(1):m.document.blocks;return <Article blocks={blocks} scale={scale} source={source}/>;}
 async function articleBody(b:Brain,o:Obj,c:Content){
