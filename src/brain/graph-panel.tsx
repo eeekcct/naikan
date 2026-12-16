@@ -1,5 +1,6 @@
 import {usePageStart} from './viewer-controls';
-import {useEffect,useMemo,useState} from 'react';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useFocusEffect} from 'expo-router';
 import {ScrollView,Text,View} from 'react-native';
 import {Sheet,Input,Pill,useLabel,wrap} from './controls';
 import {QuietRow,SectionTitle,useColors} from './design';
@@ -92,10 +93,10 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
   const matched=useMemo(()=>filterLinks(links,kind,role,query),[links,kind,role,query]);
   const groups=useMemo(()=>groupLinks(o,matched),[o,matched]);
   const first=page*20;
-  const start=usePageStart();
+  const {ref:pageRef,top:pageTop}=usePageStart();
   const [preview,peek]=useState<Obj>();
-  const pages=<Pages count={matched.length} page={page} go={n=>{show(n);start.top();}}/>;
-  return <View ref={start.ref} collapsable={false} style={{gap:8}}>
+  const pages=<Pages count={matched.length} page={page} go={n=>{show(n);pageTop();}}/>;
+  return <View ref={pageRef} collapsable={false} style={{gap:8}}>
     {preview?<Sheet title={l('Preview','プレビュー')} close={()=>peek(undefined)}>
       <SectionTitle>{preview.title}</SectionTitle>
       {preview.summary?<Text style={{color:c.fg}}>{preview.summary}</Text>:null}
@@ -133,12 +134,12 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
   const [filter,select]=useState(''),[role,assign]=useState(''),[page,more]=useState(0),[oldest,sort]=useState(false);
   const kinds=useMemo(()=>new Set(history.map(x=>occurrence(x.item).kind)),[history]);
   const rows=useMemo(()=>eventRows(history,filter,role,oldest),[history,filter,role,oldest]);
-  const start=usePageStart();
-  const pages=<Pages count={rows.length} page={page} go={n=>{more(n);start.top();}}/>;
+  const {ref:pageRef,top:pageTop}=usePageStart();
+  const pages=<Pages count={rows.length} page={page} go={n=>{more(n);pageTop();}}/>;
   const heading=['item','product-model'].includes(entity)?l('Equipment history','機材の履歴'):
     ['place','organization'].includes(entity)?l('Place and organization history','場所・事業者に関する記録'):
     l('History','関連する出来事');
-  return <View ref={start.ref} collapsable={false} style={{gap:8}}>
+  return <View ref={pageRef} collapsable={false} style={{gap:8}}>
     <SectionTitle detail={rows.length+' / '+history.length}>{heading}</SectionTitle>
     <Choices title={l('Event','出来事')} value={filter} options={new Map([...kinds].map(key=>[key,label(l,key)]))}
       choose={kind=>{select(kind);more(0);}}/>
@@ -169,15 +170,31 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
   const next=useMemo(()=>nextLinks(b,root,path),[b,root,path]);
   const options=useMemo(()=>new Set(next.map(row=>linkType(row.item))),[next]);
   const matches=useMemo(()=>filterLinks(next,kind,'',query),[next,kind,query]);
+  type Frame={query:string;kind:string;page:number;offset:number;row:string};
+  const frames=useRef<Frame[]>([]),offset=useRef(0);
+  const [focused,focus]=useState(true);
+  useFocusEffect(useCallback(()=>{
+    focus(true);
+    return ()=>focus(false);
+  },[]));
   function move(steps:Neighbor[]){
-    change('');choose('');show(0);setPath(steps);
+    const depth=steps.length;
+    if(depth>path.length){
+      frames.current.push({query,kind,page,offset:offset.current,row:steps[depth-1].item.id});
+      offset.current=0;change('');choose('');show(0);
+    }else{
+      const frame=frames.current[depth];
+      frames.current.length=depth;
+      change(frame.query);choose(frame.kind);show(frame.page);offset.current=frame.offset;
+    }
+    setPath(steps);
   }
   const trail=[root,...path.map(step=>step.item)];
-  return <Sheet key={current.id} title={l('Explore connections','つながりを辿る')} close={close}
-    footer={path.length?<View style={wrap}>
-      <Pill title={l('One step back','一つ戻る')} press={()=>move(path.slice(0,-1))}/>
-      <Pill active title={l('Open details','詳細を開く')} press={()=>{close();open(current.id);}}/>
-    </View>:undefined}>
+  const back=()=>path.length?move(path.slice(0,-1)):close();
+  if(!focused)return null;
+  return <Sheet key={current.id} title={l('Explore connections','つながりを辿る')} close={close} back={back} offset={offset}
+    header={path.length?<Pill title={l('One step back','一つ戻る')} press={back}/>:undefined}
+    footer={path.length?<Pill active title={l('Open details','詳細を開く')} press={()=>open(current.id)}/>:undefined}>
     {path.length?<View style={wrap}>
       {trail.slice(0,-1).map((item,i)=><Pill key={item.id} title={item.title}
         label={l('Return to ','戻る · ')+item.title} press={()=>move(path.slice(0,i))}/>)}
@@ -202,6 +219,7 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
         accessibilityLabel={l('Explore ','辿る · ')+item.title+' · '+detail}
         onPress={()=>move([...path,step])}/>;
     })}
+    <Pages count={matches.length} page={page} go={show}/>
   </Sheet>;
 }
 

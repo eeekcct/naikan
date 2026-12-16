@@ -79,3 +79,27 @@ test('connect starts device flow only after saving a valid client ID',async()=>{
  io.writeClient=async()=>{throw Error('storage')};
  await a.signInWithClient('Iv1.differentApp');expect(calls).toEqual([]);
 });
+
+test('canceling a repository check clears progress without reporting permission failure',async()=>{
+ const m=setup();
+ await m.account.login();
+ let signal!:()=>void,release!:()=>void;
+ const started=new Promise<void>(r=>{signal=r;});
+ m.io.list=async()=>{signal();await new Promise<void>(r=>{release=r;});return [repo];};
+ const c=new AbortController(),request=m.account.authorize(repo.identity,c.signal);
+ await started;c.abort();release();
+ await expect(request).rejects.toThrow();
+ expect(m.view.working).toBe(false);
+ expect(m.view.error).toBeUndefined();
+ expect(m.view.repositories).toEqual([repo]);
+});
+test('refresh checks membership and never accepts a changed identity or visibility',async()=>{
+ const m=setup();
+ await m.account.login();
+ const signal=new AbortController().signal;
+ expect(await m.account.verifyOpen(repo,signal)).toBe(tokens.accessToken);
+ m.io.list=async()=>[{...repo,private:false}];
+ await expect(m.account.verifyOpen(repo,signal)).rejects.toThrow();
+ m.io.list=async()=>[];
+ await expect(m.account.verifyOpen(repo,signal)).rejects.toThrow();
+});

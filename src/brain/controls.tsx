@@ -56,7 +56,8 @@ export function Sheet({
   footer?: ReactNode;
   header?: ReactNode;
 }) {
-  const scroll=useRef<ComponentRef<typeof ScrollView>>(null),restore=useRef(offset?.current??0);
+  const scroll=useRef<ComponentRef<typeof ScrollView>>(null),restore=useRef(0);
+  useLayoutEffect(()=>{restore.current=offset?.current??0;},[offset]);
   const portal = useContext(Portal),
     c = useColors(),
     l = useLabel();
