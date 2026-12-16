@@ -22,7 +22,9 @@ const priorities:Partial<Record<string,Group[]>>={
 };
 export function linkType(o:Obj){return entityKind(o)||o.type;}
 
-function section(source:Obj,{item,direction,roles}:Neighbor):Group {
+function section(source:Obj,{item,direction,roles,typed,opposite}:Neighbor):Group {
+  const outgoing=direction==='out'?roles:opposite;
+  if(typed&&outgoing?.some(role=>role==='brain:based-on'||role==='brain:character-of'))return 'originals';
   const subject=linkType(source);
   if(occurrence(item).kind)return 'events';
   switch(linkType(item)){
@@ -33,7 +35,7 @@ function section(source:Obj,{item,direction,roles}:Neighbor):Group {
     case 'character':return 'characters';
     case 'media-title':{
       // A source for one work can also occur in a studio list or a reading note.
-      if(direction!=='out'||!roles.includes('references'))return 'titles';
+      if(typed||direction!=='out'||!roles.includes('references'))return 'titles';
       if(subject==='character'&&item.tags.includes('source-title'))return 'originals';
       if(source.type==='work'&&[item.title,...item.aliases].some(title=>source.tags.includes('source-work:'+title)))
         return 'originals';
@@ -80,7 +82,7 @@ export function combineNeighbors(rows:Neighbor[]){
   for(const row of rows){
     const prior=byId.get(row.item.id);
     if(!prior)byId.set(row.item.id,{...row});
-    else if(prior.direction!==row.direction)prior.opposite=row.roles;
+    else if(prior.direction!==row.direction){prior.opposite=row.roles;if(row.qualified)prior.oppositeQualified=true;}
   }
   return [...byId.values()];
 }

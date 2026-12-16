@@ -116,10 +116,12 @@ export function showcaseSource(engineering=false):Source {
  add('samples','collection','Gallery','Colour studies.',{query:{ids:['palette']},views:[{kind:'gallery',id:'colours'}]});
  manifest.entry_points.push({id:'swatches',label:'Gallery',target:'samples',view:'colours'},{id:'samples',label:'Route data',target:'track'});
  if(engineering){
-  manifest.required_features.push('brain:entity-graph-v1');
+  manifest.required_features.push('brain:entity-graph-v1','brain:relation-types-v1','brain:edge-evidence-v1');
   for(const id of ['storage','database','project-lab']){
     const key='objects/'+id+'/object.json',o=JSON.parse(files[key]);
-    if(id==='project-lab')o.relations=[{type:'references',target:'database'}];
+    if(id==='project-lab')o.relations=[{type:'brain:uses',target:'database',evidence:{
+      provenance:{assertion:'observation',review:'confirmed',sources:[{locator:'example:lab/dependencies'}]},confidence:'high',
+    }}];
     else o.profiles={'brain:entity':{version:1,data:{kind:'technology'}}};
     files[key]=JSON.stringify(o);
   }
