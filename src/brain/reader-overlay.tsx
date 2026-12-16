@@ -10,6 +10,9 @@ import { fraction, pageAt, pageSwipe, scrollProgress } from './reader-progress';
 
 // Reserve the progress strip even when the full controls cover it.
 export const readerInsets = { top: 60, bottom: 104, progress: 44 } as const;
+// Let the browser handle vertical scrolling and pinch zoom, but reserve
+// horizontal strokes for page turns and scrubbing rather than history.
+const horizontalGesture = Platform.OS === 'web' ? { touchAction: 'pan-y pinch-zoom' } : {};
 
 type Menu = {
   title: string;
@@ -126,7 +129,7 @@ export function ReaderPage({ menu, children, singleText }: { menu: Menu; childre
       onPressIn={() => { if (Platform.OS === 'web') moved.current = false; }}
       onLongPress={() => { moved.current = true; }}
       onPress={() => { if (!moved.current) surface?.toggle(); }}
-      style={{ gap: 12, width: '100%', maxWidth: 600, alignSelf: 'center', flexGrow: 1 }}
+      style={{ ...horizontalGesture, gap: 12, width: '100%', maxWidth: 600, alignSelf: 'center', flexGrow: 1 }}
     >
       {/* Multiple files have independent page numbers. Keep their controls local. */}
       <ReaderSurface.Provider value={singleText ? surface : null}>{children}</ReaderSurface.Provider>
@@ -167,7 +170,7 @@ function Progress({ reader, fg, label }: { reader: Reader; fg: string; label: st
         onResponderMove={e => preview(target(e))}
         onResponderRelease={e => { preview(undefined); seek(target(e)); }}
         onResponderTerminate={() => preview(undefined)}
-        style={{ flex: 1, height: 44, justifyContent: 'center', paddingHorizontal: 7 }}
+        style={{ ...horizontalGesture, flex: 1, height: 44, justifyContent: 'center', paddingHorizontal: 7 }}
       >
         <View pointerEvents="none" style={{ height: 3 }}>
           <View style={{ position: 'absolute', inset: 0, backgroundColor: fg, opacity: .18, borderRadius: 2 }} />
