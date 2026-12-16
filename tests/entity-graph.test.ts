@@ -1,3 +1,4 @@
+import {excerpt} from '../src/brain/graph-excerpt';
 import {expect,test} from 'bun:test';
 import {documentModel,tableWindow} from '../src/core/reader-content';
 import {openBrain,fullObject,utf8} from '../src/brain/model';
@@ -110,6 +111,9 @@ test('long linked tables preserve last-row targets, header, filtering and cell l
   const o=await fullObject(b,b.objects.get('buy')!);
   const spans=mentions(b,o,'body.md',bytes,text);
   expect(spans).toHaveLength(800);
+  expect(await excerpt(b,o,'first',()=>true)).toBe('Title　Volume 000\nValue　sample');
+  expect(await excerpt(b,o,'second',()=>true)).toBeUndefined();
+  expect(await excerpt(b,o,'first',()=>false)).toBeUndefined();
   const result=documentModel(bytes,'markdown',spans);
   if(result.status!=='ready')throw Error('missing document');
   const table=result.document.blocks[0];

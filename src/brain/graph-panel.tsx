@@ -3,6 +3,7 @@ import {Text,View} from 'react-native';
 import {Input,Pill,useLabel,wrap} from './controls';
 import {QuietRow,SectionTitle,useColors} from './design';
 import {attributes,entityKind,connections,occurrence,usage,usageRecords} from './entity-graph';
+import {excerpt} from './graph-excerpt';
 import {useOpenObject} from './tab-history-context';
 import type {Brain,Obj} from './model';
 
@@ -46,6 +47,23 @@ function Usage({b,items}:{b:Brain;items:Obj[]}){
   </View>;
 }
 
+function SourcePreview({b,item,target}:{b:Brain;item:Obj;target:string}){
+  const l=useLabel(),c=useColors();
+  const [visible,toggle]=useState(false),[text,setText]=useState<string|null>();
+  useEffect(()=>{
+    if(!visible)return;
+    let live=true;
+    excerpt(b,item,target,()=>live).then(value=>{if(live)setText(value??null);},()=>{if(live)setText(null);});
+    return ()=>{live=false;};
+  },[b,item,target,visible]);
+  return <View style={{gap:6}}>
+    <Pill title={visible?l('Close excerpt','抜粋を閉じる'):l('Read in context','参照箇所を読む')}
+      press={()=>{setText(undefined);toggle(v=>!v);}}/>
+    {visible?<Text selectable style={{color:c.fg,lineHeight:22}}>{text===undefined?l('Loading…','読み込み中…'):
+      text??l('No verified excerpt. Open the source above.','抜粋を確認できません。上の参照元から本文を開けます。')}</Text>:null}
+  </View>;
+}
+
 export function GraphPanel({b,o}:{b:Brain;o:Obj}){
   const l=useLabel(),c=useColors(),open=useOpenObject();
   const [expanded,expand]=useState(false);
@@ -78,8 +96,12 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
       <Pill key={key} title={key?name(key):l('All','すべて')} active={kind===key}
         press={()=>{choose(key);show(6);}}/>)}</View>:null}
     {links.length>12?<Input label={l('Find a connection','つながりを検索')} value={query} change={q=>{change(q);show(6);}}/>:null}
-    {matches.slice(0,shown).map(({item,direction,roles})=><QuietRow key={direction+':'+item.id} label={item.title}
-      detail={[name(type(item)),direction==='in'?l('From','参照元'):'',...roles.map(name)].filter(Boolean).join(' · ')} onPress={()=>open(item.id)}/>)}
+    {matches.slice(0,shown).map(({item,direction,roles})=><View key={direction+':'+item.id}>
+      <QuietRow label={item.title}
+      detail={[name(type(item)),direction==='in'?l('From','参照元'):'',...roles.map(name)].filter(Boolean).join(' · ')} onPress={()=>open(item.id)}/>
+      {entity&&direction==='in'&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
+        ?<SourcePreview b={b} item={item} target={o.id}/>:null}
+    </View>)}
     {matches.length>shown?<Pill title={l('More connections','つながりをさらに表示')} press={()=>show(n=>n+20)}/>:null}
     {history.length?<SectionTitle>{l('History','関連する出来事')+' · '+history.length}</SectionTitle>:null}
     {kinds.length>1?<View style={wrap}>{['',...kinds].map(kind=><Pill key={kind} title={kind?name(kind):l('All','すべて')} active={filter===kind}

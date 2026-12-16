@@ -88,3 +88,5 @@ With `brain:entity-graph-v1`, object details show typed values, direct neighbors
 Primary plain text and Markdown support digest-verified mentions on a single visible text node. Links in code, existing links, changed files, ambiguous or overlapping quotes, and ranges crossing markup fall back to ordinary text. Access to exact bytes is required. Existing relations remain available through Related knowledge. Older brains do not need to enable the feature.
 
 Connections include directly referenced projects and works. Large groups can be searched by title or alias and filtered independently from event history. Long articles initially collapse these links. Markdown tables support 1,000 data rows plus the header, up to 32 columns and 4,000 cells across the document. Each page renders at most 30 data rows, and filtering searches the full table. The reader accepts up to 1,024 verified mentions per object.
+
+Entity pages can show the verified source paragraph or table row on request. A preview reads at most one declared primary file after checking the source object. If the text changed or the anchor cannot be resolved, open the source directly.

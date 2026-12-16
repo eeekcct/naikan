@@ -67,7 +67,7 @@ function paragraphHash(text: string): string {
   return hash.toString(16).padStart(16, '0');
 }
 
-function renderedText(inlines: readonly Inline[]): string {
+export function renderedText(inlines: readonly Inline[]): string {
   const output: string[] = [];
   const stack = [...inlines].reverse();
   while (stack.length) {

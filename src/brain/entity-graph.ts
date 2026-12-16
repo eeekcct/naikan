@@ -134,7 +134,7 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean){
 
 export function mentions(b:Brain,o:Obj,path:string,bytes:Uint8Array,text:string):Mention[]{
   const anchors=profile(o.raw,MENTIONS)?.anchors;
-  if(b.invalid||!b.features.includes(GRAPH)||!Array.isArray(anchors)||anchors.length>1024||
+  if(b.invalid||!b.features.includes(GRAPH)||!Array.isArray(anchors)||anchors.length>MAX_MENTIONS||
     !o.content.some(f=>f.path===path&&f.role==='primary'&&['text/plain','text/markdown'].includes(f.media_type)))return [];
   const targets=new Set(o.relations.map(r=>canonical(b,r.target)?.id));
   const digest=sha256(bytes),spans:Mention[]=[];
