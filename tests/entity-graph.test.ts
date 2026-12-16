@@ -139,10 +139,16 @@ test('detail groups prioritize the subject and keep learning notes apart from pr
   const rows=[subject('book'),{...b.objects.get('mention')!,type:'project'},
     {...b.objects.get('mention')!,tags:['learning']},subject('character'),
     {...subject('media-title'),tags:['source-title']},subject('media-title')]
-    .map(item=>({item,roles:['references'],direction:'in' as const}));
+    .map(item=>({item,roles:['references'],direction:'out' as const}));
   expect(groupLinks(subject('technology'),rows).map(x=>x.key).slice(0,3)).toEqual(['study','projects','books']);
   expect(groupLinks(subject('character'),rows).map(x=>x.key)).toContain('titles');
   expect(groupLinks(subject('character'),rows)[0].key).toBe('originals');
+  expect(groupLinks(subject('organization'),rows).find(g=>g.key==='titles')?.items).toHaveLength(2);
+  expect(groupLinks(subject('character'),[{...rows[4],direction:'in'}])[0].key).toBe('titles');
+  const work={...model,type:'work',raw:{},tags:['source-work:Original']};
+  const related={...rows[4],item:{...rows[4].item,aliases:['Original']}};
+  expect(groupLinks(work,[related])[0].key).toBe('originals');
+  expect(groupLinks(work,[rows[4]])[0].key).toBe('titles');
   expect(groupLinks(subject('unknown'),rows).flatMap(x=>x.items)).toHaveLength(rows.length);
 });
 

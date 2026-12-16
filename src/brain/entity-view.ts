@@ -22,7 +22,8 @@ const priorities:Partial<Record<string,Group[]>>={
 };
 export function linkType(o:Obj){return entityKind(o)||o.type;}
 
-function section(subject:string,item:Obj):Group {
+function section(source:Obj,{item,direction,roles}:Neighbor):Group {
+  const subject=linkType(source);
   if(occurrence(item).kind)return 'events';
   switch(linkType(item)){
     case 'technology':case 'service':return 'subjects';
@@ -30,7 +31,14 @@ function section(subject:string,item:Obj):Group {
     case 'book':return 'books';
     case 'work':return 'works';
     case 'character':return 'characters';
-    case 'media-title':return item.tags.includes('source-title')?'originals':'titles';
+    case 'media-title':{
+      // A source for one work can also occur in a studio list or a reading note.
+      if(direction!=='out'||!roles.includes('references'))return 'titles';
+      if(subject==='character'&&item.tags.includes('source-title'))return 'originals';
+      if(source.type==='work'&&[item.title,...item.aliases].some(title=>source.tags.includes('source-work:'+title)))
+        return 'originals';
+      return 'titles';
+    }
     case 'item':return ['item','product-model'].includes(subject)?'devices':'gear';
     case 'product-model':return 'models';
     case 'organization':case 'place':return 'places';
@@ -46,7 +54,7 @@ export function groupLinks(subject:Obj,links:Neighbor[]){
   const kind=linkType(subject);
   const groups=new Map<Group,Neighbor[]>();
   for(const link of links){
-    const key=section(kind,link.item);
+    const key=section(subject,link);
     const list=groups.get(key);
     if(list)list.push(link);
     else groups.set(key,[link]);
