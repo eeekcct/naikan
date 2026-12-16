@@ -104,7 +104,8 @@ test('long linked tables preserve last-row targets, header, filtering and cell l
   const text='| Title | Value |\n|---|---|\n'+titles.map(t=>'| '+t+' | sample |').join('\n');
   const bytes=utf8(text),sha=sha256(bytes);
   const key='objects/buy/object.json',raw=JSON.parse(f[key]);
-  raw.profiles[MENTIONS]=profile({anchors:titles.map(quote=>({quote,sha256:sha,path:'body.md',target:'first'}))});
+  raw.relations.push(edge('brain:item','second'));
+  raw.profiles[MENTIONS]=profile({anchors:titles.map((quote,i)=>({quote,sha256:sha,path:'body.md',target:i===799?'second':'first'}))});
   f[key]=JSON.stringify(raw);
   f['objects/buy/body.md']=text;
   const b=(await openBrain(fixtureSource(indexedFiles(f),'long-table')))!;
@@ -112,7 +113,7 @@ test('long linked tables preserve last-row targets, header, filtering and cell l
   const spans=mentions(b,o,'body.md',bytes,text);
   expect(spans).toHaveLength(800);
   expect(await excerpt(b,o,'first',()=>true)).toBe('Title　Volume 000\nValue　sample');
-  expect(await excerpt(b,o,'second',()=>true)).toBeUndefined();
+  expect(await excerpt(b,o,'second',()=>true)).toBe('Title　Volume 799\nValue　sample');
   expect(await excerpt(b,o,'first',()=>false)).toBeUndefined();
   const result=documentModel(bytes,'markdown',spans);
   if(result.status!=='ready')throw Error('missing document');
@@ -122,7 +123,7 @@ test('long linked tables preserve last-row targets, header, filtering and cell l
   const last=tableWindow(table.rows,'',999);
   expect(last.pages).toBe(27);
   expect(last.rows[0]).toBe(table.rows[0]);
-  expect(last.rows.at(-1)?.[0][0]).toMatchObject({text:'Volume 799',target:'first'});
+  expect(last.rows.at(-1)?.[0][0]).toMatchObject({text:'Volume 799',target:'second'});
   expect(tableWindow(table.rows,'volume 799',4).rows).toEqual([table.rows[0],table.rows[800]]);
   expect(tableWindow(table.rows,'absent',0).total).toBe(0);
   expect(documentModel(utf8('|a|b|c|d|\n|---|---|---|---|\n'+'|a|b|c|d|\n'.repeat(1000)),'markdown').status).toBe('size');

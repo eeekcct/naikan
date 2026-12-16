@@ -1,5 +1,5 @@
 import {canonical,cmp,current,fullObject,type Brain,type Obj} from './model';
-import {ENTITY,EVENT,GRAPH,MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
+import {ENTITY,EVENT,GRAPH,MENTIONS,MAX_MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
 import {compareInstants,instant} from './instant';
 import {sha256} from './hash';
 import type {Mention} from '../core/reader-content';
