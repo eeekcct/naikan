@@ -1,4 +1,4 @@
-import {GRAPH,checkGraphProfiles} from './graph-profiles';
+import {GRAPH,checkGraphProfiles,record} from './graph-profiles';
 import {compareInstants} from './instant';
 import { ROOTS, CHAPTERS, PARTS, PAGING, objectPath, rootsFor, readMembers, restoreParts } from './storage';
 import { checkChapters } from './chapters';
@@ -10,7 +10,7 @@ export type Source={key:string;identity?:string;reuseIndex?:boolean;sessionOnly?
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
-export type Brain={unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
+export type Brain={usagePacks?:boolean;unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
 export type View=Dict&{kind:string};
 export type EntryPoint={unavailable?:"target"|"view"|"projection";id:string;label:string;target:string;view?:string;projection?:string};
 export function dict(v:unknown):Dict{if(!v||typeof v!=='object'||Array.isArray(v))throw Error('Expected object');return v as Dict;}
@@ -37,6 +37,8 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  const base:Omit<Brain,'taxonomy'>={source,roots,features,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
  source.declareObjectRoots?.(new Set(roots.values()));
  if(m.index!==undefined)base.index=await readIndex(source,m,members);
+ if(base.index&&features.includes(GRAPH)&&record(m.extensions)&&m.extensions['org.brain-tools:usage-packs']===1)
+   base.usagePacks=true;
  for(const id of members){
   if(base.tombstones.has(id))throw Error('Live/tombstone overlap');
   const path=objectPath(base,id,'object.json');
@@ -85,6 +87,15 @@ function parseObject(id:string,raw:Dict,features:string[]):Obj{if(Object.keys(ra
   checkChapters(result,features.includes(CHAPTERS));
   return result;
 }
+// Both individual reads and batched reads verify the very same bytes.
+export function verifiedObject(b:Brain,o:Obj,bytes:Uint8Array):Obj{
+ const entry=b.index?.get(o.id);
+ if(!entry||b.invalid)throw Error('Missing or invalid index entry');
+ verifyBytes(bytes,entry);
+ const raw=parse(decode(bytes));
+ verifyMetadata(raw,entry,b.features.includes(GRAPH));
+ return parseObject(o.id,raw,b.features);
+}
 // Keep at most 64 verified full metadata entries / 8 MiB of declared bytes.
 export function fullObject(b:Brain,o:Obj):Promise<Obj>{
  if(b.invalid)return Promise.reject(Error('Snapshot index invalid; refresh required'));
@@ -99,7 +110,7 @@ export function fullObject(b:Brain,o:Obj):Promise<Obj>{
  const pending=(async()=>{
   const bytes=await exactBytes(b.source,objectPath(b,o.id,'object.json'));
   if(b.invalid)throw Error('Snapshot index invalid; refresh required');
-  try{verifyBytes(bytes,entry);const raw=parse(decode(bytes));verifyMetadata(raw,entry,b.features.includes(GRAPH));return parseObject(o.id,raw,b.features);}
+  try{return verifiedObject(b,o,bytes);}
   catch(err){b.invalid=true;b.full.clear();b.fullBytes=0;b.onInvalid?.();throw err;}
  })();
  b.full.set(o.id,pending);b.fullBytes+=entry.size;
