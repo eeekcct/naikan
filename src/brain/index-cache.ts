@@ -27,6 +27,14 @@ export async function readIndex(source:Source,m:Dict,members:string[]):Promise<M
 }
 const fields=['id','type','title','revision','status','created_at','updated_at','language','summary','tags','aliases','scope','temporal','content','relations','history','lifecycle','derivation','classifications'];
 export function metadata(raw:Dict,graph=false):Dict{if(raw.type==='redirect')return raw;const result:Dict={};for(const k of fields)if(Object.hasOwn(raw,k))result[k]=raw[k];const marker=categoryMarker(raw);if(marker)result.profiles={'brain:taxonomy':marker};
+ if(graph&&Array.isArray(raw.relations)){
+   result.relations=raw.relations.map(edge=>{
+     if(!record(edge)||!Object.hasOwn(edge,'evidence'))return edge;
+     const projected:Dict={...edge,qualified:true};
+     delete projected.evidence;
+     return projected;
+   });
+ }
  if(graph&&record(raw.profiles)){
    const profiles:Dict=marker?{'brain:taxonomy':marker}:{};
    for(const key of [ENTITY,EVENT])if(Object.hasOwn(raw.profiles,key))profiles[key]=raw.profiles[key];

@@ -1,3 +1,4 @@
+import {confirmedInstrument,TYPED} from './linked-relations';
 import {evidence} from './usage-records';
 import {canonical,cmp,current,type Brain,type Obj} from './model';
 import {ENTITY,EVENT,GRAPH,MENTIONS,MAX_MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
@@ -5,8 +6,9 @@ import {compareInstants,localDay} from './instant';
 import {sha256} from './hash';
 import type {Mention} from '../core/reader-content';
 
-export type Neighbor={item:Obj;direction:'in'|'out';roles:string[];opposite?:string[]};
-type Edges=Map<string,Map<string,Set<string>>>;
+export type Neighbor={item:Obj;direction:'in'|'out';roles:string[];typed?:boolean;qualified?:boolean;oppositeQualified?:boolean;opposite?:string[]};
+type Labels=Set<string>&{qualified?:boolean};
+type Edges=Map<string,Map<string,Labels>>;
 const incoming=new WeakMap<Brain,Edges>();
 
 // A new snapshot has its own map, even when the individual revision is unchanged.
@@ -24,6 +26,7 @@ function reverse(b:Brain){
       let roles=sources.get(obj.id);
       if(!roles){roles=new Set();sources.set(obj.id,roles);}
       roles.add(r.type);
+      if(r.qualified||r.evidence)roles.qualified=true;
     }
   }
   incoming.set(b,map);
@@ -47,13 +50,14 @@ export function entityKind(o:Obj){return String(profile(o.raw,ENTITY)?.kind??'')
 
 export function neighborhood(b:Brain,o:Obj):Neighbor[]{
   if(!b.features.includes(GRAPH)||b.invalid||!current(b,o))return [];
-  const out=new Map<string,Set<string>>();
+  const out=new Map<string,Labels>();
   for(const edge of o.relations){
     const obj=canonical(b,edge.target);
     if(!obj)continue;
     let labels=out.get(obj.id);
     if(!labels){labels=new Set();out.set(obj.id,labels);}
     labels.add(edge.type);
+    if(edge.qualified||edge.evidence)labels.qualified=true;
   }
   const rows:Neighbor[]=[];
   for(const direction of ['in','out'] as const){
@@ -61,7 +65,7 @@ export function neighborhood(b:Brain,o:Obj):Neighbor[]{
     group?.forEach((labels,key)=>{
       const item=b.objects.get(key);
       if(item&&item.status==='active'&&current(b,item))
-        rows.push({item,direction,roles:[...labels].sort(cmp)});
+        rows.push({item,direction,...(b.features.includes(TYPED)?{typed:true}:{}),...(labels.qualified?{qualified:true}:{}),roles:[...labels].sort(cmp)});
     });
   }
   const dated=rows.map(row=>({row,...occurrence(row.item)}));
@@ -103,7 +107,7 @@ export function usageRecords(rows:Neighbor[]){
 }
 
 // Use exact decimal digits; absent measurements are never interpreted as zero.
-export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void,measure?:(obj:Obj,meters:string)=>void){
+export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void,measure?:(obj:Obj,meters:string)=>void,instrument?:string){
   let uses=0,runs=0,measured=0,scale=0,total=BigInt(0);
   let count=0;
   for await(const obj of evidence(b,records,live)){
@@ -114,6 +118,10 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(co
     if(!live()||b.invalid)throw Error('Unavailable snapshot');
     const proof=obj.raw.provenance;
     if(!record(proof)||proof.review!=='confirmed'||!['statement','observation'].includes(String(proof.assertion)))continue;
+    if(instrument){
+      const edge=obj.relations.find(r=>r.type==='brain:instrument'&&canonical(b,r.target)?.id===instrument);
+      if(!edge||!confirmedInstrument(edge,occurrence(obj).at))continue;
+    }
     uses++;
     if(occurrence(obj).kind!=='run')continue;
     runs++;

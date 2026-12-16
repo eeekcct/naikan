@@ -19,6 +19,7 @@ type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository
 type State={
  refreshResult?:'current'|'updated'|'failed'|'canceled';privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
  configureAccount(value:string):void;login(id?:string):void;connecting?:string;opening?:ConnectionStage;refreshing:boolean;reloadAccount():void;cancelAccount():void;logout():void;
+ externalMetadata(identity:string,signal:AbortSignal):Promise<Source>;
  openRepository(identity:string):void;library?:Library;busy:boolean;error?:string;connectionIssue?:ConnectionIssue;
  ready:boolean;storageWarning?:string;resetSources():void;demo():void;engineering():void;cancel():void;
 };
@@ -169,6 +170,22 @@ export function LibraryProvider({children}:{children:ReactNode}){
   reloadAccount:()=>{closeLibrary();void accountRef.current?.reload();},
   cancelAccount:()=>accountRef.current?.cancel(),
   logout:()=>{closeLibrary();void accountRef.current?.logout();},
+  async externalMetadata(identity,signal){
+    const owner=transport.current,auth=accountRef.current,expires=library?.session?.expiresAt;
+    const repo=account.repositories.find(r=>r.identity===identity);
+    if(!owner||owner.signal.aborted||!auth||!expires||!repo||repo.identity===library?.repository?.identity||signal.aborted||busy)
+      throw Error('Unavailable repository');
+    const stream=new AbortController(),cancel=()=>stream.abort();
+    owner.signal.addEventListener('abort',cancel,{once:true});
+    signal.addEventListener('abort',cancel,{once:true});
+    stream.signal.addEventListener('abort',()=>{
+      owner.signal.removeEventListener('abort',cancel);signal.removeEventListener('abort',cancel);
+    },{once:true});
+    try{
+      const token=await auth.verifyOpen(repo,stream.signal);
+      return await repositorySource(repo,token,stream.signal,expires,cancel);
+    }catch{cancel();throw Error('Unavailable repository');}
+  },
   openRepository:identity=>{void openRepository(identity);},
   library,busy,error,connectionIssue,ready,storageWarning,resetSources,
   demo:()=>choose('sample'),engineering:()=>choose('engineering'),

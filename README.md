@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `b3c31017b1bcb3562d5d7962568d5ed3b27821bf`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `ff858a23bbef34012d588bbacbfae9ff35fc93e5`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -106,3 +106,15 @@ Flat indexed snapshots may opt in via manifest extension `org.brain-tools:usage-
 In a graph-enabled Brain, open an entity to see its aliases, related items grouped by subject, and event history. For example, technology pages prioritize learning notes, projects and books. Equipment pages show events first. Only recorded relations participate. Each section can be narrowed by kind or role when multiple choices exist. Changing the chronological order keeps undated events at the end. Usage totals always refer to the full set of verified usage records, independent of display filters.
 
 Choose **Explore connections** to follow one relationship at a time. Select a previous title to return to it, or **Open details** to leave the trail and open the current item. Each step uses the current snapshot's index, excludes items already on the trail, and displays up to 20 matches per page. The trail stays in memory. An indirect path does not create a new relation.
+
+### Linked graph
+
+The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/ff858a23bbef34012d588bbacbfae9ff35fc93e5/spec/linked-graph.md) extends Entity Graph with three independent declarations.
+
+- `brain:relation-types-v1` activates the six directed roles. Their labels depend on direction. Older snapshots retain their original interpretation.
+- `brain:edge-evidence-v1` keeps only a qualification marker in indexed relations. Choose **Show evidence** to verify the source object, including when browsing incoming relations. Equipment usage checks that device’s own evidence, review, conditions and exact time interval. A separate run summary measures the run itself.
+- `brain:external-links-v1` exposes pins on the source detail page. On native GitHub connections select an independently authorized repository, then approve its displayed snapshot for one metadata check. A match displays the title and type only. External targets never participate in local traversal or totals. The reader does not discover repositories from IDs, follow redirects, open bodies or grant further access. An unavailable or mismatched target stays unverified.
+
+**Shortest path** searches both directions within 2, 4 or 8 steps. It reports budget exhaustion separately from no match. Interactive search uses a snapshot-local adjacency map built on first use, with limits of 5,000 visited IDs and 20,000 examined groups. Limits apply after opening the snapshot. Paths describe recorded edges and do not establish additional facts.
+
+The optional `pinnedWindow` reader accepts a separately trusted descriptor digest, scope, manifest bytes and page reader. It only reads intersecting pages. The ordinary GitHub viewer uses local metadata and does not assume that a trusted sidecar has been provisioned. Rebuild and fully verify a sidecar before issuing a new binding. Never reuse offsets after changing the pin, direction or subject.

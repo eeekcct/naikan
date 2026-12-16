@@ -1,3 +1,4 @@
+import {LINKED,checkFeatures,relation,validateLinked,type Relation} from './linked-relations';
 import {GRAPH,checkGraphProfiles,record} from './graph-profiles';
 import {compareInstants} from './instant';
 import { ROOTS, CHAPTERS, PARTS, PAGING, objectPath, rootsFor, readMembers, restoreParts } from './storage';
@@ -9,7 +10,7 @@ export const VERSION='0.1.0-draft';
 export type Source={key:string;identity?:string;reuseIndex?:boolean;sessionOnly?:boolean;mediaSession?:AbortSignal;label:string;paths:readonly string[];declareObjectRoots?(roots:ReadonlySet<string>):void;has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;diagnostics?():{requests:number;requestLimit:number};acquiredPaths?():readonly string[];readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
-export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:{type:string;target:string}[];raw:Dict};
+export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:Relation[];raw:Dict};
 export type Brain={usagePacks?:boolean;unavailableHome?:number;unavailableRedirects?:number;roots:Map<string,string>;features:string[];taxonomy:Taxonomy;source:Source;id:string;title:string;objects:Map<string,Obj>;redirects:Map<string,string>;home:string[];tombstones:Set<string>;entryPoints?:EntryPoint[];index?:Map<string,Entry>;full:Map<string,Promise<Obj>>;fullBytes:number;invalid?:boolean;onInvalid?:()=>void};
 export type View=Dict&{kind:string};
 export type EntryPoint={unavailable?:"target"|"view"|"projection";id:string;label:string;target:string;view?:string;projection?:string};
@@ -27,10 +28,12 @@ export function utf8(s:string):Uint8Array{const bytes:number[]=[];for(const c of
 export const canonical=(b:Pick<Brain,'objects'|'redirects'>,id:string)=>b.objects.get(b.redirects.get(id)??id);
 export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='active');
 const types=new Set(['record','concept','claim','experience','decision','preference','project','work','dataset','asset','collection','page']);
-export async function openBrain(source:Source):Promise<Brain|null>{
+export async function openBrain(source:Source,expectedId?:string):Promise<Brain|null>{
  if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
  const m=parseDocument(await source.read('brain.json'),4*1024*1024,150000);if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
- const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
+ const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![...LINKED,GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
+ if(expectedId!==undefined&&expectedId!==m.id)throw Error('Unexpected Brain identity');
+ checkFeatures(features);
  const paged=await readMembers(source,m,features);
  const members=ids(m.objects);
  const roots=rootsFor(m,new Set(members),features);
@@ -61,13 +64,14 @@ export async function openBrain(source:Source):Promise<Brain|null>{
   }
   if(raw.id!==id||typeof raw.revision!=='number'||!Number.isSafeInteger(raw.revision)||raw.revision<1)throw Error('Invalid object identity');
   if(raw.type==='redirect'){if(Object.keys(raw).some(k=>!['id','type','target','revision'].includes(k)))throw Error('Invalid redirect fields');if(!isId(raw.target))throw Error('Invalid redirect');base.redirects.set(id,raw.target);continue;}
-  base.objects.set(id,parseObject(id,raw,features));
+  base.objects.set(id,parseObject(id,raw,features,!!base.index));
  }
  for(const [from,to] of base.redirects)if(!base.objects.has(to)){
    base.redirects.delete(from);
    base.unavailableRedirects=(base.unavailableRedirects??0)+1;
  }
  const b:Brain={...base,taxonomy:new Taxonomy(base,features.includes(TAXONOMY_FEATURE))};
+ for(const obj of b.objects.values())validateLinked(b,obj);
  const home=m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home);
  b.home=[...new Set(home.flatMap(id=>{
    const o=canonical(b,id);
@@ -79,10 +83,10 @@ export async function openBrain(source:Source):Promise<Brain|null>{
  return b;
 }
 const objectFields=new Set(['id','type','title','revision','status','created_at','updated_at','language','summary','tags','aliases','scope','temporal','content','relations','provenance','data','retention','history','profiles','lifecycle','derivation','extensions','classifications']);
-function parseObject(id:string,raw:Dict,features:string[]):Obj{if(Object.keys(raw).some(k=>!objectFields.has(k)))throw Error('Unknown core object field');  const type=str(raw.type),status=str(raw.status);if(!types.has(type)||!['active','archived','superseded'].includes(status))throw Error('Unsupported object');
+function parseObject(id:string,raw:Dict,features:string[],indexed=false):Obj{if(Object.keys(raw).some(k=>!objectFields.has(k)))throw Error('Unknown core object field');  const type=str(raw.type),status=str(raw.status);if(!types.has(type)||!['active','archived','superseded'].includes(status))throw Error('Unsupported object');
   const content=raw.content===undefined?[]:list(raw.content).map(c=>{const path=str(c.path);if(!safePath(path)||path==="object.json")throw Error('Unsafe content path');return {path,role:str(c.role),media_type:str(c.media_type)};});
   if(new Set(content.map(c=>c.path)).size!==content.length)throw Error('Duplicate content path');
-  const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>{if(!isId(r.target))throw Error('Invalid relation');return {type:str(r.type),target:r.target};});
+  const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>relation(r,features,indexed));
   const result={id,type,title:str(raw.title),revision:Number(raw.revision),status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw};
   checkGraphProfiles(raw,features.includes(GRAPH));
   checkChapters(result,features.includes(CHAPTERS));
@@ -95,7 +99,9 @@ export function verifiedObject(b:Brain,o:Obj,bytes:Uint8Array):Obj{
  verifyBytes(bytes,entry);
  const raw=parse(decode(bytes));
  verifyMetadata(raw,entry,b.features.includes(GRAPH));
- return parseObject(o.id,raw,b.features);
+ const full=parseObject(o.id,raw,b.features);
+ validateLinked(b,full);
+ return full;
 }
 // Keep at most 64 verified full metadata entries / 8 MiB of declared bytes.
 export function fullObject(b:Brain,o:Obj):Promise<Obj>{
