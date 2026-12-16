@@ -70,7 +70,9 @@ function label(l:Label,key:string){return Object.hasOwn(labels,key)?l(...labels[
 
 function roleName(l:Label,direction:Neighbor['direction'],role:string){
   if(role==='references')return direction==='in'?l('Referenced by','参照元'):l('References','参照先');
-  return (direction==='in'?'← ':'→ ')+label(l,role);
+  if(role==='part_of')return direction==='in'?l('Contains','所属する項目'):l('Part of','所属先');
+  if(role==='depends_on')return direction==='in'?l('Required by','依存元'):l('Depends on','依存先');
+  return (direction==='in'?l('Incoming · ','参照元 · '):l('Outgoing · ','参照先 · '))+label(l,role);
 }
 
 function Choices({value,options,choose,title}:{value:string;options:Map<string,string>;choose:(key:string)=>void;title:string}){

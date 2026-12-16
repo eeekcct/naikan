@@ -390,7 +390,7 @@ export function Browse({
           <SectionTitle>{l('Recent searches', '最近の検索')}</SectionTitle>
           {history.map((term) => (
             <View key={term} style={row}>
-              <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => change(term)}>
+              <Pressable accessibilityRole="button" style={{ flex: 1, minHeight:44,justifyContent:'center' }} onPress={() => change(term)}>
                 <Text style={{ color: c.fg }}>{term}</Text>
               </Pressable>
               <Icon

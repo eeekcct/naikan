@@ -121,11 +121,16 @@ function Connect(){
  <Copy muted size={14}>{t('Sign in with your GitHub App to open an authorized repository.')}</Copy>
  {input?<View style={{gap:8}}>
  <Copy size={13}>GitHub App Client ID</Copy>
+ <Copy muted size={13}>{l('Enter only the public Client ID. Never enter a secret.','公開Client IDのみ入力してください。Client Secretは不要です。')}</Copy>
  <TextInput accessibilityLabel={t('GitHub App Client ID')} value={draft} onChangeText={v=>{set(v);warn(false)}} autoCapitalize="none" autoCorrect={false} maxLength={100} placeholder="Client ID" placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:14,borderRadius:10}} onSubmitEditing={submit}/>
  {invalid?<Copy muted size={13}>{t('Invalid GitHub App Client ID')}</Copy>:null}</View>:<QuietRow icon="settings" label={l('Change Client ID','Client ID を変更')} onPress={()=>editing(true)}/>}
  <Pill wide active title={l('Sign in to GitHub','GitHub でログイン')} press={submit}/>
  <QuietRow label={l('How to create a GitHub App','GitHub App の作成手順')} icon="document" onPress={()=>expand(!help)}/>
- {help?<><Copy muted size={13}>GitHub → Settings → Developer settings → GitHub Apps → New GitHub App</Copy><Copy size={14}>{t('Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.')}</Copy><Copy muted size={13}>{l('Grant only read access to Contents and Metadata.','Contents と Metadata の読み取りだけを許可します。')}</Copy></>:null}
+ {help?<View style={{gap:10}}>
+   <Copy size={14}>{l('1. Create an app under GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.','1. GitHubの Settings → Developer settings → GitHub Apps → New GitHub App でアプリを作成します。')}</Copy>
+   <Copy size={14}>{l('2. Enable Device Flow. Allow only read access to Contents and Metadata.','2. Device Flowを有効にし、ContentsとMetadataに読み取り権限だけを付けます。')}</Copy>
+   <Copy size={14}>{l('3. Use Install App to select your repository. Copy the public Client ID from General and sign in here.','3. Install Appで対象リポジトリを選びます。Generalの公開Client IDをコピーし、この画面でログインします。')}</Copy>
+ </View>:null}
  <Copy muted size={12}>{t('Preview authentication. Use a test account and repositories until device checks pass.')}</Copy>
  {a.error?<Action label={t('Sign out of GitHub on this device')} onPress={s.logout}/>:null}</>}
  {a.error?<Copy muted size={13}>{t(a.error)}</Copy>:null}

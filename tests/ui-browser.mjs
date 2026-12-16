@@ -80,6 +80,7 @@ const press = async (selector,name) => {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 };
 const click = name => press(`Array.from(document.querySelectorAll('a,button,[role=button]')).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`,name);
+const clickResult = name => press(`[...document.querySelectorAll('[role=button],button')].find(e=>e.getClientRects().length && e.getAttribute('aria-label')?.startsWith(${JSON.stringify(name+' · ')}))`,name);
 const tabSelector = id => `[...document.querySelectorAll('[data-testid]')].find(e=>e.getAttribute('data-testid')===${JSON.stringify('brain-tab-'+id)})`;
 const clickTab = async id => {
   const selector=tabSelector(id);
@@ -109,7 +110,7 @@ try {
   await screenshot('01-home');
   await type('garden'); await text('Search results'); await click('Filters'); await text('Reset filters');
   await click('Concept'); await click('Show 1 result'); await text('Concept ×'); await screenshot('19-filtered');
-  await click('Knowledge garden'); await text('Next steps');
+  await clickResult('Knowledge garden'); await text('Next steps');
   await press("[...document.querySelectorAll('[role=link],a')].find(e=>e.innerText==='See field notes')",'inline Brain link'); await text('Open article'); await click('Close');
   await click('Contents'); await click('Next steps');
   await wait("!document.querySelector('[role=button][aria-label=\"Next steps\"]')",'article contents closed');
@@ -128,7 +129,7 @@ try {
   await click('Tile view'); await text('Mira ×'); await click('Mira ×'); await text('6 works');
   await click('List view'); await screenshot('22-list');
   await clickTab('home');
-  await type('A sky of paper');await text('Search results');await click('A sky of paper');
+  await type('A sky of paper');await text('Search results');await clickResult('A sky of paper');
   await click('Start reading');await text('The sky was quiet');await click('Bookshelf');
   await wait('location.pathname === "/"','open shelf from search');
   await wait(`(${tabSelector('entry:reading')})?.getAttribute('aria-selected')==='true'`,'reader selects the configured shelf');
@@ -257,8 +258,8 @@ try {
   await wait("!localStorage.getItem('naikan.basemaps.v1')", 'offline map removed');
   await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
   await clickTab('home'); await type('Storage architecture'); await text('Search results');
-  await click('Storage architecture'); await text('Explore connections'); await click('Explore connections');
-  await click('Explore Database internals · Technology · ← Part of');
+  await clickResult('Storage architecture'); await text('Explore connections'); await click('Explore connections');
+  await click('Explore Database internals · Technology · Contains');
   await text('One step back'); await click('Explore Systems lab · Project · Referenced by');
   await text('No further connections on this path.'); await screenshot('50-entity-trail');
   await click('One step back'); await click('Return to Storage architecture'); await click('Close');
@@ -321,6 +322,7 @@ try {
   await clickTab('more'); await click('Browse files'); await text('Repository files'); await click('objects');
   await click('guide'); await text('body.md'); await screenshot('37-files'); await click('body.md'); await text('Next steps');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/explore"','back to files');
+  await click('‹ Parent folder'); await text('guide');
   await click('Files'); await type('guide/body'); await click('Include subfolders'); await text('body.md');
   await screenshot('38-file-search');
   await nav('/'); await text('Sample library'); await clickTab('more'); await click('日本語'); await text('言語');

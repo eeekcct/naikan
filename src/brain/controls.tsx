@@ -156,7 +156,7 @@ export function Pill({ title, label, press, active, wide }: Button & { title: st
       accessibilityState={{ selected: active }}
       onPress={press}
       style={({ pressed }) => ({
-        minHeight: wide ? 48 : 38,
+        minHeight: wide ? 48 : 44,
         borderRadius: wide ? 11 : 18,
         paddingVertical: 8,
         paddingHorizontal: 13,
