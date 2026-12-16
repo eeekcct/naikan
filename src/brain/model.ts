@@ -21,19 +21,20 @@ const strings=(v:unknown)=>v===undefined?[]:arr(v).map(str);
 export const isId=(v:unknown):v is string=>typeof v==='string'&&/^[a-z0-9][a-z0-9-]{0,63}$/.test(v)&&!v.endsWith('\n');
 function ids(v:unknown):string[]{const a=arr(v);if(!a.every(isId)||new Set(a).size!==a.length)throw Error('Invalid IDs');return a;}
 export function safePath(p:string):boolean{return p.length<=512&&p.split('/').every(s=>s&&s!=='.'&&s!=='..'&&!/[\\:\u0000-\u001f\u007f]/.test(s));}
-export function parse(s:string):Dict{if(s.length>524288||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:{value:unknown;depth:number}[]=[{value:d,depth:0}];let n=0;while(todo.length){const {value:x,depth}=todo.pop()!;if(++n>100000||depth>64)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push({value:y,depth:depth+1});}return d;}
+export function parse(s:string):Dict{return parseDocument(s,524288,100000);}
+function parseDocument(s:string,limit:number,nodes:number):Dict{if(s.length>limit||scanJson(s))throw Error('Invalid or oversized JSON');const d=dict(JSON.parse(s));const todo:{value:unknown;depth:number}[]=[{value:d,depth:0}];let n=0;while(todo.length){const {value:x,depth}=todo.pop()!;if(++n>nodes||depth>64)throw Error('JSON too complex');if(typeof x==='number'&&!Number.isFinite(x))throw Error('Invalid number');if(x&&typeof x==='object')for(const y of Object.values(x))todo.push({value:y,depth:depth+1});}return d;}
 export function utf8(s:string):Uint8Array{const bytes:number[]=[];for(const c of s){let n=c.codePointAt(0)!;if(n>=0xd800&&n<=0xdfff)n=0xfffd;if(n<128)bytes.push(n);else if(n<2048)bytes.push(192|(n>>6),128|(n&63));else if(n<65536)bytes.push(224|(n>>12),128|((n>>6)&63),128|(n&63));else bytes.push(240|(n>>18),128|((n>>12)&63),128|((n>>6)&63),128|(n&63));}return new Uint8Array(bytes);}
 export const canonical=(b:Pick<Brain,'objects'|'redirects'>,id:string)=>b.objects.get(b.redirects.get(id)??id);
 export const active=(b:Brain)=>[...b.objects.values()].filter(o=>o.status==='active');
 const types=new Set(['record','concept','claim','experience','decision','preference','project','work','dataset','asset','collection','page']);
 export async function openBrain(source:Source):Promise<Brain|null>{
  if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
- const m=parse(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
+ const m=parseDocument(await source.read('brain.json'),4*1024*1024,150000);if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
  const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  const paged=await readMembers(source,m,features);
  const members=ids(m.objects);
  const roots=rootsFor(m,new Set(members),features);
- if(!paged.size && members.length>(m.index===undefined?32:20000))throw Error('Object budget exceeded; generate a bounded portable index');
+ if(!paged.size && members.length>(m.index===undefined?32:50000))throw Error('Object budget exceeded; generate a bounded portable index');
  const base:Omit<Brain,'taxonomy'>={source,roots,features,id:m.id,title:str(m.title),objects:new Map(),redirects:new Map(),home:[],full:new Map(),fullBytes:0,tombstones:new Set(m.tombstones===undefined?[]:ids(m.tombstones))};
  source.declareObjectRoots?.(new Set(roots.values()));
  if(m.index!==undefined)base.index=await readIndex(source,m,members);

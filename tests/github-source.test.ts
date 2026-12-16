@@ -153,18 +153,18 @@ test('authorized SHA-256 refresh fetches blobs again for every repository',async
  const p=mock(true,undefined,'sha256');const privateReader=await githubSource(p.fetch,'test/brain',signal,{expectedPrivate:true,token:fake},'repo-42');expect(await privateReader.read('README.md')).toBe('hello');expect(p.calls.length).toBe(4);
 });
 
-test('flat 20,000-object Git tree supports lazy canonical metadata and body reads',async()=>{
+test('flat 50,000-object Git tree supports lazy canonical metadata and body reads',async()=>{
  const files={...fixture},manifest=JSON.parse(files['brain.json']);
  const template=JSON.parse(files['objects/notes/object.json']);
- while(manifest.objects.length<20000){
+ while(manifest.objects.length<50000){
   const id='extra-'+String(manifest.objects.length).padStart(5,'0');
   manifest.objects.push(id);
   files['objects/'+id+'/object.json']=JSON.stringify({...template,id,title:id});
  }
  files['brain.json']=JSON.stringify(manifest);
- const indexed=indexedFiles(files,32);
+ const indexed=indexedFiles(files,80);
  // Build realistic GitHub JSON for only the directories the lazy reader
- // needs, while the flat objects/ listing contains all 20,000 members.
+ // needs, while the flat objects/ listing contains all 50,000 members.
  const objectTree='c'.repeat(40),indexTree='d'.repeat(40),bookTree='e'.repeat(40);
  const treeEntry=(path:string,sha:string)=>({path,sha,type:'tree',mode:'040000',url:base+'/git/trees/'+sha});
  const blobs=new Map<string,string>();
@@ -177,7 +177,7 @@ test('flat 20,000-object Git tree supports lazy canonical metadata and body read
  const obj={truncated:false,tree:manifest.objects.map((id:string)=>treeEntry(id,id==='book'?bookTree:'f'.repeat(40)))};
  const objectResponse=JSON.stringify(obj,null,2);
  expect(utf8(objectResponse).length).toBeGreaterThan(2*1024*1024);
- expect(utf8(objectResponse).length).toBeLessThan(8*1024*1024);
+ expect(utf8(objectResponse).length).toBeLessThan(20*1024*1024);
  // Use a canonical object with direct, existing textual content; book
  // itself may be a metadata-only work, so use the guide's verified body.
  const guideTree='1'.repeat(40),chapterTree='2'.repeat(40);
@@ -202,7 +202,7 @@ test('flat 20,000-object Git tree supports lazy canonical metadata and body read
  const owner=new AbortController();
  const source=await githubSource(fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake},'repo-42');
  const brain=(await openBrain(source))!;
- expect(brain.objects.size+brain.redirects.size).toBe(20000);
+ expect(brain.objects.size+brain.redirects.size).toBe(50000);
  expect(calls).not.toContain(base+'/git/trees/'+objectTree);
  const o=brain.objects.get('guide')!;
  expect((await fullObject(brain,o)).id).toBe('guide');
@@ -214,18 +214,18 @@ test('flat 20,000-object Git tree supports lazy canonical metadata and body read
  const chapter=brain.objects.get('chapter')!;
  expect(await content(brain,chapter,chapter.content[0])).toBe(indexed['objects/chapter/body.md']);
  expect(calls.filter(x=>x===base+'/git/trees/'+objectTree)).toHaveLength(1);
- expect(await source.listPaths!()).toHaveLength(20000);
+ await expect(source.listPaths!()).rejects.toThrow('File browser limit exceeded');
  owner.abort();
  // Above the object-count ceiling, reject before requesting any index/tree.
  const over=JSON.parse(indexed['brain.json']);over.objects.push('one-too-many');
  const reads:string[]=[];
  await expect(openBrain(fixtureSource({...indexed,'brain.json':JSON.stringify(over)},'over','over',p=>reads.push(p)))).rejects.toThrow('Object budget exceeded');
  expect(reads).toEqual(['brain.json']);
-},30000);
+},60000);
 test('larger allowance applies only to objects tree, and still rejects oversized or incomplete listings',async()=>{
  const objectTree='c'.repeat(40),otherTree='d'.repeat(40);
  const root=JSON.stringify({truncated:false,tree:[{path:'objects',sha:objectTree,type:'tree',mode:'040000'},{path:'other',sha:otherTree,type:'tree',mode:'040000'}]});
- for(const [hash,body,expected] of [[objectTree,' '.repeat(8*1024*1024+1),'Response limit exceeded'],[otherTree,' '.repeat(2*1024*1024+1),'Response limit exceeded'],[objectTree,JSON.stringify({truncated:true,tree:[]}),'Directory incomplete']] as const){
+ for(const [hash,body,expected] of [[objectTree,' '.repeat(20*1024*1024+1),'Response limit exceeded'],[otherTree,' '.repeat(2*1024*1024+1),'Response limit exceeded'],[objectTree,JSON.stringify({truncated:true,tree:[]}),'Directory incomplete']] as const){
   const m=mock(true,s=>s==='/git/trees/'+tree?{body:root}:s==='/git/trees/'+hash?{body}:undefined);
   const owner=new AbortController(),source=await githubSource(m.fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake});
   await expect(source.read((hash===objectTree?'objects':'other')+'/item')).rejects.toThrow(expected);

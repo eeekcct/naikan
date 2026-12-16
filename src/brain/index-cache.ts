@@ -5,7 +5,7 @@ import {arr,dict,isId,parse,str,type Dict,type Source} from './model';
 import {decodeUtf8} from '../core/config-input';
 export type Descriptor={sha256:string;size:number};
 export type Entry=Descriptor&{metadata:Dict};
-const CAP=512*1024, TOTAL=16*1024*1024;
+const CAP=512*1024, TOTAL=16*1024*1024, INDEX_BYTES=32*1024*1024;
 export async function exactBytes(s:Source,p:string){if(!s.readBytes)throw Error('Indexed sources must provide exact bytes');return s.readBytes(p);}
 export function decode(bytes:Uint8Array){const text=decodeUtf8(bytes);if(text===undefined)throw Error('Invalid UTF-8');return text;}
 export function descriptor(v:Dict):Descriptor{const hash=str(v.sha256),size=v.size;if(hash.length!==64||!/^[0-9a-f]{64}$/.test(hash)||typeof size!=='number'||!Number.isSafeInteger(size)||size<1||size>CAP)throw Error('Invalid or oversized descriptor');return {sha256:hash,size};}
@@ -17,8 +17,8 @@ export async function readIndex(source:Source,m:Dict,members:string[]):Promise<M
  const epoch=generation,graph=Array.isArray(m.required_features)&&m.required_features.includes(GRAPH);
  if(!source.readBytes)throw Error('Indexed sources must provide exact bytes');
  const index=dict(m.index);if(index.version!==1)throw Error('Unsupported index version');
- const shards=arr(index.shards).map(dict);if(shards.length>64)throw Error('Index shard limit: 64');const ids=new Set(members),entries=new Map<string,Entry>(),paths=new Set<string>();let bytesTotal=0;
- for(const shard of shards){const d=descriptor(shard),path=str(shard.path);if(!/^index\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(path)||!path.endsWith('.json')||paths.has(path))throw Error('Invalid index path');paths.add(path);bytesTotal+=d.size;if(bytesTotal>TOTAL)throw Error('Index byte budget exceeded');
+ const shards=arr(index.shards).map(dict);if(shards.length>128)throw Error('Index shard limit: 128');const ids=new Set(members),entries=new Map<string,Entry>(),paths=new Set<string>();let bytesTotal=0;
+ for(const shard of shards){const d=descriptor(shard),path=str(shard.path);if(!/^index\/[a-z0-9][a-z0-9-]{0,63}\.json$/.test(path)||!path.endsWith('.json')||paths.has(path))throw Error('Invalid index path');paths.add(path);bytesTotal+=d.size;if(bytesTotal>INDEX_BYTES)throw Error('Index byte budget exceeded');
  const key=epoch===generation&&!source.sessionOnly&&source.identity&&source.reuseIndex!==false?source.identity+':'+str(m.id)+':'+str(m.version)+':'+d.sha256:undefined;
  let bytes=key?cache.get(key):undefined;if(!bytes){bytes=await exactBytes(source,path);verifyBytes(bytes,d);if(key&&epoch===generation)put(key,bytes);}else verifyBytes(bytes,d);
  const data=parse(decode(bytes));if(data.version!==1)throw Error('Unsupported shard version');const rows=arr(data.entries);if(rows.length!==shard.count||rows.length<1)throw Error('Index count mismatch');let last='';

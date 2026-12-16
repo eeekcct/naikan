@@ -8,7 +8,7 @@ import {bodySearch} from './body-search';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {hasLegacyCopies,deleteLegacyCopies} from './source-storage';
 import {useLanguage} from './language';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {AccessibilityInfo,Alert,Image,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Glyph,SectionTitle,QuietRow} from './design';
@@ -227,8 +227,23 @@ function BodySearchPanel({b,q}:{b:Brain;q:string}){
  return <><Action label={t('Search downloaded text')} onPress={()=>{setError(false);setResult(undefined);setBusy(true);setRun(v=>v+1);}}/>{busy?<Copy muted>{t('Searching text…')}</Copy>:null}{error?<Copy muted>{t('Body search unavailable.')}</Copy>:null}{result?<><SectionTitle detail={result.checked+' / '+result.total}>{t('Body search results')}</SectionTitle>{result.partial?<Copy muted size={12}>{t('Partial text coverage. Unopened, unavailable or oversized files may not be searched.')}</Copy>:null}<Objects items={result.items}/></>:null}</>;
 }
 function HomeCollections({b,items}:{b:Brain;items:Obj[]}){const {t}=useLanguage(),[expanded,setExpanded]=useState(false);const byId=new Map(items.map(o=>[o.id,o])),featured=[...new Set([...(b.entryPoints??[]).flatMap(e=>e.unavailable?[]:[canonical(b,e.target)?.id??e.target]),...b.home])].flatMap(id=>{const o=byId.get(id);return o?[o]:[];}),seen=new Set(featured.map(o=>o.id)),other=items.filter(o=>!seen.has(o.id));return <View style={{gap:10}}><SectionTitle detail={String(items.length)}>{t('Collections')}</SectionTitle>{featured.length?<><Copy muted size={12}>{t('Featured collections')}</Copy><Objects items={featured} compact/></>:null}{other.length?<><Copy muted size={12}>{t('Other collections')}</Copy><Objects items={expanded?other:other.slice(0,6)} compact/>{other.length>6?<Action label={expanded?t('Show fewer collections'):t('Show all collections')+' ('+other.length+')'} onPress={()=>setExpanded(v=>!v)}/>:null}</>:null}</View>;}
-export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeSection[]}){const {t}=useLanguage();const c=useColors(),s=useLibrary(),l=useLabel(),[picker,show]=useState(false);const objects=active(b),recent=objects.filter(o=>!['collection','page'].includes(o.type)).sort((a,d)=>Date.parse(String(d.raw.updated_at))-Date.parse(String(a.raw.updated_at))||a.id.localeCompare(d.id)).slice(0,4),collections=objects.filter(o=>o.type==='collection'||o.type==='page');
- const stats=[{n:objects.filter(o=>!['collection','page','work','project'].includes(o.type)).length,label:t('Knowledge')},{n:objects.filter(o=>o.type==='work').length,label:t('Works')},{n:objects.filter(o=>o.type==='project').length,label:t('Projects')}];
+export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeSection[]}){const {t}=useLanguage();const c=useColors(),s=useLibrary(),l=useLabel(),[picker,show]=useState(false);const {objects,recent,collections,stats}=useMemo(()=>{
+   const objects=active(b),recent:Obj[]=[],collections:Obj[]=[];
+   let works=0,projects=0,knowledge=0;
+   const times:number[]=[];
+   for(const o of objects){
+     if(o.type==='collection'||o.type==='page'){collections.push(o);continue;}
+     if(o.type==='work')works++;else if(o.type==='project')projects++;else knowledge++;
+     const stamp=Date.parse(String(o.raw.updated_at));
+     const at=recent.findIndex((x,i)=>(stamp-times[i]||x.id.localeCompare(o.id))>0);
+     if(at<0&&recent.length===4)continue;
+     const pos=at<0?recent.length:at;
+     recent.splice(pos,0,o);times.splice(pos,0,stamp);
+     if(recent.length>4){recent.pop();times.pop();}
+   }
+   const stats=[{n:knowledge,label:t('Knowledge')},{n:works,label:t('Works')},{n:projects,label:t('Projects')}];
+   return {objects,recent,collections,stats};
+ },[b,t]);
  return <Browse scope={b} items={objects}
   render={(results,_,record)=><Objects items={results} record={record}/>}
   body={q=><BodySearchPanel key={q} b={b} q={q}/>} home={<>

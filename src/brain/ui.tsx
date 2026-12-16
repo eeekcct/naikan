@@ -7,7 +7,8 @@ import {metricTitle,timeFormat} from './activity-labels';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import {BookContents,InlineLink,ArticleLinks,ChapterRoute,ChapterToolbar,ChapterActions} from './reader-tools';
-import {ScrollContext,type ScrollListener,type ScrollBus} from './viewer-controls';
+import {pageSlice} from './viewer-model';
+import {Pager,usePageStart,ScrollContext,type ScrollListener,type ScrollBus} from './viewer-controls';
 import {ActivityView} from './activity-view';
 import * as Clipboard from 'expo-clipboard';
 import {ReadingOptions,Prose,useReadingStyle} from './reading-style';
@@ -79,7 +80,17 @@ export function Card({children}:{children:ReactNode}){const c=useColors();return
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
 function typeIcon(type:string):GlyphName{return type==='work'?'book':type==='collection'||type==='project'?'folder':type==='dataset'?'chart':type==='page'?'grid':'document';}
 export function ObjectLink({o,compact=false,record}:{record?:()=>void;o:Obj;compact?:boolean}){const {t:tType}=useLanguage(),c=useColors(),open=useOpenObject();return <Pressable accessibilityRole="button" accessibilityLabel={o.title} onPress={()=>{record?.();open(o.id)}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}><View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View><View style={{flex:1,gap:4}}><Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>{record?<Copy muted size={12}>{tType(o.type)} · {String(o.raw.updated_at??'').slice(0,10)}</Copy>:o.summary&&!compact?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{o.summary}</Text>:null}{o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}</View><Glyph name="chevron" color={c.muted} size={15}/></Pressable>;}
-export function Objects({items,compact=false,record}:{record?:()=>void;items:Obj[];compact?:boolean}){const {t}=useLanguage();const [limit,setLimit]=useState(50);return items.length?<View>{items.slice(0,limit).map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record}/>)}{items.length>limit?<Action label={t("Show more · ")+limit+' / '+items.length} onPress={()=>setLimit(v=>v+50)}/>:null}</View>:<Copy muted>{t("No matching objects.")}</Copy>;}
+export function Objects({items,compact=false,record}:{record?:()=>void;items:Obj[];compact?:boolean}){
+ const {t}=useLanguage(),{ref,top}=usePageStart();
+ const [position,set]=useState({items,page:0});
+ const {visible,page,pages}=pageSlice(items,position.items===items?position.page:0,50);
+ const change=(next:number)=>{set({items,page:next});top();};
+ return items.length?<View ref={ref} collapsable={false}>
+   <Pager page={page} pages={pages} change={change}/>
+   {visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record}/>)}
+   <Pager page={page} pages={pages} change={change}/>
+ </View>:<Copy muted>{t("No matching objects.")}</Copy>;
+}
 export class ViewBoundary extends Component<{children:ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true};}render(){return this.state.failed?<Copy muted><LocalText message="Invalid or unsupported content. Return to the list."/></Copy>:this.props.children;}}
 function useLoad<T>(key:string,load:()=>Promise<T>){const [result,setResult]=useState<{key:string;value?:T;error?:string}>({key:''});useEffect(()=>{let live=true;load().then(value=>{if(live)setResult({key,value});},e=>{if(live)setResult({key,error:e instanceof Error?e.message:'Unavailable'});});return()=>{live=false;};/* key identifies immutable snapshot and request */ // eslint-disable-next-line react-hooks/exhaustive-deps
  },[key]);return result.key===key?result:{key};}
@@ -255,18 +266,19 @@ function useReload(){
  return repo?()=>s.openRepository(repo.identity):s.library?.brain?.id==='engineering-showcase'?s.engineering:s.demo;
 }
 function Shelf({b,items,groups,o,v}:{b:Brain;items:Obj[];groups?:[string|null,Obj[]][];o:Obj;v:ViewSpec}){
- const [selected,set]=useState<string|null|undefined>(),[show,pick]=useState(false),[query,change]=useState(''),[limit,more]=useState(40);
+ const [selected,set]=useState<string|null|undefined>(),[show,pick]=useState(false),[query,change]=useState(''),[page,turn]=useState(0);
  const {t}=useLanguage(),l=useLabel(),reload=useReload();
  const group=groups?.find(([key])=>key===selected);
  const works=useMemo(()=>(group?.[1]??items).filter(o=>o.type==='work'),[items,group]);
- const candidates=show?groups?.map(([key])=>({key,label:groupLabel(b,o,v,key,t)})).filter(x=>x.label.toLowerCase().includes(query.toLowerCase())):[];
+ const candidates=useMemo(()=>show&&groups?groups.map(([key])=>({key,label:groupLabel(b,o,v,key,t)})).filter(x=>x.label.toLowerCase().includes(query.toLowerCase())):[],[show,groups,b,o,v,t,query]);
+ const part=pageSlice(candidates,page,40);
  return <Browse scope={b} items={works} shelf reload={reload}
-  group={groups?.length?<><Pill title={(group?groupLabel(b,o,v,group[0],t):l('All','すべて'))+' ▾'} press={()=>{change('');more(40);pick(true);}}/>
+  group={groups?.length?<><Pill title={(group?groupLabel(b,o,v,group[0],t):l('All','すべて'))+' ▾'} press={()=>{change('');turn(0);pick(true);}}/>
     {show?<Sheet title={t('Groups')} close={()=>pick(false)}>
-     <Input label={l('Find a group','分類を検索')} value={query} change={change}/>
+     <Input label={l('Find a group','分類を検索')} value={query} change={value=>{change(value);turn(0);}}/>
      <Pill title={l('All','すべて')} active={!group} press={()=>{set(undefined);pick(false);}}/>
-     {candidates?.slice(0,limit).map(x=><Pill key={JSON.stringify(x.key)} active={selected===x.key} title={x.label} press={()=>{set(x.key);pick(false);}}/>)}
-     {(candidates?.length??0)>limit?<Pill title={t('Show more · ')+limit} press={()=>more(limit+40)}/>:null}
+     <Pager page={part.page} pages={part.pages} change={turn}/>
+     {part.visible.map(x=><Pill key={JSON.stringify(x.key)} active={selected===x.key} title={x.label} press={()=>{set(x.key);pick(false);}}/>)}
     </Sheet>:null}</>:null}
   render={(results,grid)=><Books b={b} works={results} grid={grid}/>}/>;
 }
