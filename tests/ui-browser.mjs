@@ -57,7 +57,24 @@ const wait = async (predicate, message = predicate) => {
 const text = phrase => wait(`document.body?.innerText.includes(${JSON.stringify(phrase)})`, phrase);
 const press = async (selector,name) => {
   await wait(`!!(${selector})`, name);
-  const { x, y, hit, selected } = await js(`(() => {const e=${selector}; e.scrollIntoView({block:'nearest',inline:'nearest'});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2,at=document.elementFromPoint(x,y);return {x,y,hit:!!at&&(at===e||e.contains(at)),selected:e.outerHTML.slice(0,350)}})()`);
+  // Reading mode changes the top inset after the text first appears. Measure
+  // after scrolling and settling, then send a single real pointer gesture.
+  const { x, y, hit, selected } = await js(`(async () => {
+    let earlier, frames = 0;
+    for (let i = 0; i < 60; i++) {
+      await new Promise(done => requestAnimationFrame(done));
+      const e = ${selector};
+      if (!e) { earlier = undefined; frames = 0; continue; }
+      e.scrollIntoView({block:'nearest',inline:'nearest',behavior:'instant'});
+      const r = e.getBoundingClientRect(), x = r.x + r.width/2, y = r.y + r.height/2;
+      frames = earlier?.e === e && earlier.x === x && earlier.y === y ? frames + 1 : 0;
+      earlier = {e,x,y};
+      if (frames < 3) continue;
+      const at = document.elementFromPoint(x,y);
+      return {x,y,hit:!!at && (at === e || e.contains(at)),selected:e.outerHTML.slice(0,350)};
+    }
+    throw Error('Control did not settle: ' + ${JSON.stringify(name)});
+  })()`);
   assert.equal(hit,true,`Control ${name} must be hit-testable: ${selected}`);
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', clickCount: 1 });
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
