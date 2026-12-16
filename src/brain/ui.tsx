@@ -97,7 +97,43 @@ export function Screen({children,reading=false}:{children:ReactNode;reading?:boo
 export function Card({children}:{children:ReactNode}){const c=useColors();return <View style={{borderTopColor:c.line,borderTopWidth:1,paddingVertical:16,gap:12}}>{children}</View>;}
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
 function typeIcon(type:string):GlyphName{return type==='work'?'book':type==='collection'||type==='project'?'folder':type==='dataset'?'chart':type==='page'?'grid':'document';}
-export function ObjectLink({o,compact=false,record}:{record?:()=>void;o:Obj;compact?:boolean}){const {t:tType,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??tType(kind),c=useColors(),open=useOpenObject();return <Pressable accessibilityRole="button" accessibilityLabel={record?[o.title,kindLabel,occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)].filter(Boolean).join(' · '):o.title} onPress={()=>{record?.();open(o.id)}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}><View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View><View style={{flex:1,gap:4}}><Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>{record?<Copy muted size={12}>{kindLabel} · {occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)}</Copy>:o.summary&&!compact?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{o.summary}</Text>:null}{o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}</View><Glyph name="chevron" color={c.muted} size={15}/></Pressable>;}
+export function ObjectLink({o,compact=false,record,layout}:{layout?:(e:LayoutChangeEvent)=>void;record?:()=>void;o:Obj;compact?:boolean}){const {t:tType,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??tType(kind),c=useColors(),open=useOpenObject();return <Pressable accessibilityRole="button" onLayout={layout} accessibilityLabel={record?[o.title,kindLabel,occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)].filter(Boolean).join(' · '):o.title} onPress={()=>{record?.();open(o.id)}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}><View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View><View style={{flex:1,gap:4}}><Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>{record?<Copy muted size={12}>{kindLabel} · {occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)}</Copy>:o.summary&&!compact?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{o.summary}</Text>:null}{o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}</View><Glyph name="chevron" color={c.muted} size={15}/></Pressable>;}
+// Store the first visible ID in addition to the raw scroll offset. Layout can
+// change between visits (rotation, text size or a different number of columns).
+function useListAnchor(key:string|undefined,rows:Obj[],grid=false){
+ const memory=useContext(TabMemory),bus=useContext(ScrollContext);
+ const root=useRef<ComponentRef<typeof View>>(null),boxes=useRef(new Map<string,{y:number;h:number}>());
+ const first=useRef<string|undefined>(undefined),oldGrid=useRef(grid);
+ useEffect(()=>{
+   const current=new Set(rows.map(row=>row.id));
+   for(const id of boxes.current.keys())if(!current.has(id))boxes.current.delete(id);
+ },[rows]);
+ const [pending]=useState(()=>key?memory?.get(key) as string|undefined:undefined);
+ const restore=useRef(pending);
+ useEffect(()=>bus?.subscribe(top=>{
+   root.current?.measureInWindow((_x,y)=>{
+     first.current=y>=top?undefined:rows.find(o=>{
+       const pos=boxes.current.get(o.id);
+       return pos&&pos.y+pos.h+y>top;
+     })?.id;
+     if(key)memory?.set(key,first.current);
+   });
+ }),[bus,rows,memory,key]);
+ useEffect(()=>{
+   if(oldGrid.current!==grid){oldGrid.current=grid;restore.current=first.current;}
+   if(!restore.current)return;
+   const frame=requestAnimationFrame(()=>{
+     const id=restore.current,pos=id&&rows.some(o=>o.id===id)&&boxes.current.get(id);
+     if(pos&&root.current)bus?.jump(root.current,pos.y);
+     restore.current=undefined;
+   });
+   return()=>cancelAnimationFrame(frame);
+ },[grid,bus,rows]);
+ return {root,layout:(id:string)=>(e:LayoutChangeEvent)=>{
+   const {y,height}=e.nativeEvent.layout;
+   boxes.current.set(id,{y,h:height});
+ }};
+}
 export function Objects({items,compact=false,record,collectionId}:{collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean}){
  const {t}=useLanguage(),{ref,top}=usePageStart();
  const l=useLabel();
@@ -108,13 +144,14 @@ export function Objects({items,compact=false,record,collectionId}:{collectionId?
  const results=useMemo(()=>needle?items.filter(item=>[item.title,...item.aliases].some(x=>normalize(x).includes(needle))):items,[items,needle]);
  const [position,set]=useState({items,page:record||collectionId?restored:0});
  const {visible,page,pages}=pageSlice(results,collectionId||position.items===items?position.page:0,50);
+ const {root,layout}=useListAnchor(record||collectionId?'anchor:'+(collectionId??'results'):undefined,visible);
  const change=(next:number)=>{if(record||collectionId)rememberPage(next);set({items,page:next});top();};
  return items.length?<View ref={ref} collapsable={false}>
    {canSearch?<><Input label={l('Search this list','この一覧を検索')} value={query} change={v=>{search(v);change(0);}}/>
      <Copy muted size={13}>{results.length} / {items.length}</Copy></>:null}
    {!results.length?<Copy muted>{t('No matching objects.')}</Copy>:null}
    <Pager page={page} pages={pages} change={change}/>
-   {visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record}/>)}
+   <View ref={root} collapsable={false}>{visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record} layout={layout(o.id)}/>)}</View>
    <Pager page={page} pages={pages} change={change}/>
  </View>:<Copy muted>{t("No matching objects.")}</Copy>;
 }
@@ -186,10 +223,21 @@ function Related({b,o}:{b:Brain;o:Obj}){
  if(!links.length)return null;
  const group=(x:typeof links[number])=>!x.item?4:x.direction===2?2:x.kind==='related_to'?3:1;
  const names=[l('All','すべて'),l('References','参照先'),l('Referenced by','参照元'),l('Related articles','関連記事'),t('Unavailable reference')];
- const results=links.filter(x=>(!mode||group(x)===mode)&&(!q||x.item?.title.toLowerCase().includes(q.toLowerCase()))).sort((a,b)=>group(a)-group(b));
+ const destinations=new Map<string,Set<number>>();
+ for(const x of links){
+   if(!x.item)continue;
+   const groups=destinations.get(x.item.id)??new Set<number>();
+   groups.add(group(x));destinations.set(x.item.id,groups);
+ }
+ const displayed=new Set<string>();
+ const results=links.filter(x=>(!mode||group(x)===mode)&&(!q||x.item?.title.toLowerCase().includes(q.toLowerCase()))).filter(x=>{
+   if(!x.item)return true;
+   if(displayed.has(x.item.id))return false;
+   displayed.add(x.item.id);return true;
+ }).sort((a,b)=>group(a)-group(b));
  const broken=links.filter(x=>!x.item).length;
  return <View style={{gap:8}}>
- {broken<links.length?<Pill title={t('Related knowledge')+' · '+(links.length-broken)} press={()=>{select(undefined);set(true);}}/>:null}
+ {broken<links.length?<Pill title={t('Related knowledge')+' · '+destinations.size} press={()=>{select(undefined);set(true);}}/>:null}
  {broken?<View style={row}><Glyph name="broken" size={18} color={c.muted}/><Copy muted size={13}>{t('Unavailable reference')} · {broken}</Copy></View>:null}
  {show?<Sheet title={t('Related knowledge')} close={()=>preview?select(undefined):set(false)}>
  {preview?<><SectionTitle>{preview.title}</SectionTitle>
@@ -202,7 +250,7 @@ function Related({b,o}:{b:Brain;o:Obj}){
  <Copy muted size={12}>{results.length+t(' results')}</Copy>
  {results.slice(0,limit).map((x,i)=><View key={i}>
  {(!i||group(x)!==group(results[i-1]))&&links.length>1?<SectionTitle>{names[group(x)]}</SectionTitle>:null}
- {x.item?<QuietRow icon={typeIcon(x.item.type)} label={x.item.title} detail={x.item.summary} onPress={()=>select(x.item)}/>
+ {x.item?<QuietRow icon={typeIcon(x.item.type)} label={x.item.title} detail={[...[...destinations.get(x.item.id)??[]].map(k=>names[k]),x.item.summary].filter(Boolean).join(' · ')} onPress={()=>select(x.item)}/>
  :<View style={row}><Glyph name="broken" size={17} color={c.muted}/><Copy muted>{x.kind} · {t('Unavailable reference')}</Copy></View>}
  </View>)}
  {results.length>limit?<Pill title={t('Show more · ')+limit} press={()=>more(limit+30)}/>:null}
@@ -331,18 +379,8 @@ function Books({b,works,grid}:{b:Brain;works:Obj[];grid:boolean}){
  const l=useLabel();
  const size=showCovers?12:36,pages=Math.ceil(works.length/size),at=Math.min(page,pages-1);
  const hasCovers=!b.source.sessionOnly&&works.some(o=>o.content.some(c=>c.role==='cover'&&imageMediaType(c.media_type)));
- const root=useRef<ComponentRef<typeof View>>(null),bus=useContext(ScrollContext);
- const anchors=useRef(new Map<string,{y:number;h:number}>()),first=useRef<string|undefined>(undefined),restore=useRef<string|undefined>(undefined),oldGrid=useRef(grid);
- useEffect(()=>bus?.subscribe(top=>{
- root.current?.measureInWindow((_x,y)=>{
- if(y>=top){first.current=undefined;return}
- first.current=works.slice(at*size,(at+1)*size).find(o=>{const pos=anchors.current.get(o.id);return pos&&pos.y+pos.h+y>top})?.id;
- });
- }),[bus,works,at,size]);
- useEffect(()=>{if(oldGrid.current!==grid){oldGrid.current=grid;restore.current=first.current;
- const frame=requestAnimationFrame(()=>{const pos=restore.current&&anchors.current.get(restore.current);if(pos&&root.current)bus?.jump(root.current,pos.y);restore.current=undefined;});
- return()=>cancelAnimationFrame(frame);
- }},[grid,bus]);
+ const visible=useMemo(()=>works.slice(at*size,(at+1)*size),[works,at,size]);
+ const {root,layout}=useListAnchor('shelf-anchor',visible,grid);
  const {ref:pageRef,top:pageTop}=usePageStart();
  function turn(i:number){setPage(i);pageTop();}
  const controls=pages>1?<View style={{gap:5}}>
@@ -353,8 +391,8 @@ function Books({b,works,grid}:{b:Brain;works:Obj[];grid:boolean}){
   {hasCovers?<Action label={showCovers?t('Hide book covers'):t('Show book covers')} onPress={()=>{setPage(Math.floor(at*size/(showCovers?36:12)));setShowCovers(!showCovers);}}/>:null}
   {controls}
   <View ref={root} collapsable={false} style={{flexDirection:'row',flexWrap:'wrap',gap:12,rowGap:grid?20:0}}>
-   {works.slice(at*size,(at+1)*size).map(o=><Pressable key={o.id} accessibilityRole="button"
-    onLayout={event=>{const {y,height}=event.nativeEvent.layout;anchors.current.set(o.id,{y,h:height})}}
+   {visible.map(o=><Pressable key={o.id} accessibilityRole="button"
+    onLayout={layout(o.id)}
     accessibilityLabel={[o.title,...workLabels(o.tags).sources,...workLabels(o.tags).leads].join(', ')}
     onPress={()=>open(o.id)} style={({pressed})=>({width:w,opacity:pressed?.7:1,gap:grid?7:14,
      flexDirection:grid?'column':'row',alignItems:grid?'stretch':'center',paddingVertical:grid?0:12,borderBottomWidth:grid?0:1,borderColor:c.line})}>
@@ -474,8 +512,8 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
    move={index=>enter(str(edition.id),str(chapters[index].id))} details={showDetails} shelf={openShelf}/>
  </View>;
  return <><View style={{flexDirection:'row',alignItems:'center',gap:18}}><Cover b={b} o={o} width={112}/><View style={{flex:1,gap:8}}><Copy muted size={13}>{typeof o.data.shelf==='string'?o.data.shelf:t("Work")}</Copy><Text style={{color:c.fg,fontSize:21,fontWeight:'500'}}>{o.title}</Text><Copy muted size={13}>{editions.length===1?str(edition.title):editions.length+' '+t('editions')} · {chapters.length} {t('chapters')}</Copy>{!loaded?<Copy muted size={12}>{t("Loading saved position…")}</Copy>:chapters[0]?<Pressable accessibilityRole="button" accessibilityLabel={t(canResume?"Continue reading":"Start reading")} onPress={canResume?resumeReading:()=>enter(str(edition.id),str(chapters[0].id))} style={{backgroundColor:c.accent,borderRadius:8,padding:12,alignItems:'center'}}><Text style={{color:c.onAccent,fontWeight:'600'}}>{t(canResume?"Continue reading":"Start reading")}</Text></Pressable>:null}</View></View><WorkLabels o={o}/>{writing?null:resume?.kind==='ready'?<View style={{gap:6}}><Copy muted size={12}>{t(key?(resume.position.anchor?'Saved paragraph':'Saved chapter'):'Session position')} · {caption(resume.position)}</Copy>
- <Action label={t("Start reading")} onPress={()=>{if(chapters[0])enter(str(edition.id),str(chapters[0].id));}}/>
- <Copy muted size={12}>{l('Starts this edition from the beginning','選択中の版を最初から読む')}</Copy></View>:resume?.kind==='changed'?<View style={{gap:6}}><Copy muted size={13}>{t("The saved chapter has changed. The original paragraph cannot be restored safely.")}</Copy><Action label={t("Restart saved chapter")} onPress={()=>enter(resume.position.edition,resume.position.chapter,resume.position)}/></View>:resume?.kind==='unavailable'?<Copy muted size={13}>{t("The saved edition or chapter is unavailable. Choose an edition and chapter explicitly.")}</Copy>:null} {marked?<View style={{gap:6}}>
+ <Action label={l('Start reading from the beginning','最初から読む')} onPress={()=>{if(chapters[0])enter(str(edition.id),str(chapters[0].id));}}/>
+ </View>:resume?.kind==='changed'?<View style={{gap:6}}><Copy muted size={13}>{t("The saved chapter has changed. The original paragraph cannot be restored safely.")}</Copy><Action label={t("Restart saved chapter")} onPress={()=>enter(resume.position.edition,resume.position.chapter,resume.position)}/></View>:resume?.kind==='unavailable'?<Copy muted size={13}>{t("The saved edition or chapter is unavailable. Choose an edition and chapter explicitly.")}</Copy>:null} {marked?<View style={{gap:6}}>
   {pinned?.kind==='ready'?<Action label={l('Go to bookmark','しおりから読む')+' · '+caption(marked)} onPress={()=>enter(marked.edition,marked.chapter,marked)}/>:<Copy muted>{t('The saved edition or chapter is unavailable. Choose an edition and chapter explicitly.')}</Copy>}
   <Pill title={l('Remove bookmark','しおりを外す')} press={()=>{setUndoMark(marked);updateMark(null);}}/>
  </View>:undoMark?<Pill title={l('Restore bookmark','しおりを元に戻す')} press={()=>{updateMark(undoMark);setUndoMark(null);}}/>:null}

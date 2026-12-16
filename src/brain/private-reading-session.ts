@@ -28,7 +28,10 @@ export function clearPrivatePosition(brain:Brain,work:Obj,mark=false){store(brai
 export function transferPositions(from:Brain,to:Brain){
  const old=store(from),next=store(to);
  if(!old||!next||!from.source.identity||from.source.identity!==to.source.identity||from.id!==to.id)return;
- const same=(id:string)=>!!from.index?.has(id)&&from.index.get(id)?.sha256===to.index?.get(id)?.sha256;
+ const same=(id:string)=>{
+   const hash=from.index?.get(id)?.sha256;
+   return !!hash&&hash===to.index?.get(id)?.sha256;
+ };
  for(const [key,p] of old){
    const work=key.replace(/^mark:/,'');
    if(same(work)&&same(p.object))next.set(key,p);

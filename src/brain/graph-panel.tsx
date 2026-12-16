@@ -5,7 +5,7 @@ import {ScrollView,Text,View} from 'react-native';
 import {Sheet,Input,Pill,useLabel,wrap} from './controls';
 import {QuietRow,SectionTitle,useColors} from './design';
 import {type Neighbor,attributes,entityKind,connections,occurrence,usage,usageRecords} from './entity-graph';
-import {nextLinks,eventRows,filterLinks,rolesOf,groupLabels,groupLinks,linkType} from './entity-view';
+import {combineNeighbors,nextLinks,eventRows,filterLinks,rolesOf,groupLabels,groupLinks,linkType} from './entity-view';
 import {UsageBudgetError} from './usage-records';
 import {excerpt} from './graph-excerpt';
 import {useOpenObject} from './tab-history-context';
@@ -84,6 +84,10 @@ function Choices({value,options,choose,title}:{value:string;options:Map<string,s
   </ScrollView>;
 }
 
+function relationNames(l:Label,row:Neighbor){
+  return [...rolesOf([row]).values()].map(({direction,role})=>roleName(l,direction,role));
+}
+
 function roleOptions(l:Label,items:Neighbor[]){
   return new Map([...rolesOf(items)].map(([key,{direction,role}])=>[key,roleName(l,direction,role)]));
 }
@@ -118,13 +122,14 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
       if(start+items.length<=first||start>=first+20)return null;
       return <View key={key} style={{gap:5}}>
         <SectionTitle detail={groups.length>1?String(items.length):undefined}>{l(groupLabels[key][0],groupLabels[key][1])}</SectionTitle>
-        {items.slice(Math.max(0,first-start),first+20-start).map(({item,direction,roles})=>
-          <View key={direction+':'+item.id}>
-            <QuietRow label={item.title} detail={[label(l,linkType(item)),...roles.map(r=>roleName(l,direction,r))].join(' · ')}
+        {items.slice(Math.max(0,first-start),first+20-start).map(entry=>{
+          const {item,direction}=entry;
+          return <View key={direction+':'+item.id}>
+            <QuietRow label={item.title} detail={[label(l,linkType(item)),...relationNames(l,entry)].join(' · ')}
               onPress={()=>peek(item)}/>
-            {entityKind(o)&&direction==='in'&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
+            {entityKind(o)&&(direction==='in'||entry.opposite)&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
               ?<SourcePreview b={b} item={item} target={o.id}/>:null}
-          </View>)}
+          </View>;})}
       </View>;
     })}
     {pages}
@@ -154,10 +159,10 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
     {!rows.length?<Text style={{color:c.muted}}>{l('No matching events','条件に合う出来事はありません')}</Text>:null}
     {filter||role?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{select('');assign('');more(0);}}/>:null}
     {pages}
-    {rows.slice(page*20,(page+1)*20).map(({item,roles})=>{
-      const event=occurrence(item);
+    {rows.slice(page*20,(page+1)*20).map(row=>{
+      const {item}=row,event=occurrence(item);
       return <QuietRow key={item.id} label={item.title}
-        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...roles.map(r=>label(l,r))].join(' · ')}
+        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...relationNames(l,row)].join(' · ')}
         onPress={()=>open(item.id)}/>;
     })}
     {pages}
@@ -169,12 +174,13 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
   const [path,setPath]=useState<Neighbor[]>([]);
   const [query,change]=useState(''),[page,show]=useState(0),[kind,choose]=useState('');
   const current=path.at(-1)?.item??root;
-  const next=useMemo(()=>nextLinks(b,root,path),[b,root,path]);
+  const next=useMemo(()=>combineNeighbors(nextLinks(b,root,path)),[b,root,path]);
   const options=useMemo(()=>new Set(next.map(row=>linkType(row.item))),[next]);
   const matches=useMemo(()=>filterLinks(next,kind,'',query),[next,kind,query]);
   type Frame={query:string;kind:string;page:number;offset:number;row:string};
   const frames=useRef<Frame[]>([]),offset=useRef(0);
   const [focused,focus]=useState(true);
+  const [restored,highlight]=useState('');
   useFocusEffect(useCallback(()=>{
     focus(true);
     return ()=>focus(false);
@@ -183,18 +189,19 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
     const depth=steps.length;
     if(depth>path.length){
       frames.current.push({query,kind,page,offset:offset.current,row:steps[depth-1].item.id});
-      offset.current=0;change('');choose('');show(0);
+      offset.current=0;highlight('');change('');choose('');show(0);
     }else{
       const frame=frames.current[depth];
       frames.current.length=depth;
-      change(frame.query);choose(frame.kind);show(frame.page);offset.current=frame.offset;
+      highlight(frame.row);change(frame.query);choose(frame.kind);show(frame.page);offset.current=frame.offset;
     }
     setPath(steps);
   }
   const trail=[root,...path.map(step=>step.item)];
+  function turn(n:number){offset.current=0;show(n);}
   const back=()=>path.length?move(path.slice(0,-1)):close();
   if(!focused)return null;
-  return <Sheet key={current.id} title={l('Explore connections','つながりを辿る')} close={close} back={back} offset={offset}
+  return <Sheet key={current.id+':'+page} title={l('Explore connections','つながりを辿る')} close={close} back={back} offset={offset}
     header={path.length?<Pill title={l('One step back','一つ戻る')} press={back}/>:undefined}
     footer={path.length?<Pill active title={l('Open details','詳細を開く')} press={()=>open(current.id)}/>:undefined}>
     {path.length?<View style={wrap}>
@@ -203,7 +210,7 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
     </View>:null}
     <View style={{gap:5}}>
       {path.length?<Text style={{color:c.muted}}>{trail[trail.length-2].title+' · '+
-        path[path.length-1].roles.map(role=>roleName(l,path[path.length-1].direction,role)).join(' · ')}</Text>:null}
+        relationNames(l,path[path.length-1]).join(' · ')}</Text>:null}
       <Text style={{color:c.fg,fontSize:19,fontWeight:'600'}}>{current.title}</Text>
       {current.summary?<Text numberOfLines={3} style={{color:c.muted}}>{current.summary}</Text>:null}
     </View>
@@ -213,15 +220,16 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
       value={kind} choose={key=>{choose(key);show(0);}}/>
     {!matches.length?<Text style={{color:c.muted}}>{next.length?l('No matches','該当する項目がありません'):
       l('No further connections on this path.','この経路の先につながりはありません。')}</Text>:null}
-    <Pages count={matches.length} page={page} go={show}/>
+    <Pages count={matches.length} page={page} go={turn}/>
     {matches.slice(page*20,(page+1)*20).map(step=>{
-      const {item,direction,roles}=step,event=occurrence(item);
-      const detail=[label(l,event.kind||linkType(item)),event.on,...roles.map(r=>roleName(l,direction,r))].filter(Boolean).join(' · ');
+      const {item,direction}=step,event=occurrence(item);
+      const detail=[label(l,event.kind||linkType(item)),event.on,...relationNames(l,step)].filter(Boolean).join(' · ');
       return <QuietRow key={direction+':'+item.id} label={item.title} detail={detail}
+        style={item.id===restored?{backgroundColor:c.fill}:undefined}
         accessibilityLabel={l('Explore ','辿る · ')+item.title+' · '+detail}
         onPress={()=>move([...path,step])}/>;
     })}
-    <Pages count={matches.length} page={page} go={show}/>
+    <Pages count={matches.length} page={page} go={turn}/>
   </Sheet>;
 }
 
@@ -229,7 +237,11 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
   const l=useLabel(),c=useColors();
   const [exploring,explore]=useState(false);
   const [expanded,expand]=useState(false);
-  const {history,links}=useMemo(()=>connections(b,o),[b,o]);
+  const {history,links}=useMemo(()=>{
+    const raw=connections(b,o);
+    const merged=combineNeighbors([...raw.history,...raw.links]);
+    return {history:merged.slice(0,raw.history.length),links:merged.slice(raw.history.length)};
+  },[b,o]);
   const equipment=useMemo(()=>usageRecords(history),[history]);
   const entity=entityKind(o),event=occurrence(o),fields=attributes(o);
   const name=(key:string)=>label(l,key);

@@ -73,28 +73,47 @@ export function groupLinks(subject:Obj,links:Neighbor[]){
 
 export const roleKey=(direction:Neighbor['direction'],role:string)=>direction+'|'+role;
 
+// Collapse reciprocal rows only in the UI. Retain direction for filtering,
+// source previews and trail labels. History wins when a dated event links back.
+export function combineNeighbors(rows:Neighbor[]){
+  const byId=new Map<string,Neighbor>();
+  for(const row of rows){
+    const prior=byId.get(row.item.id);
+    if(!prior)byId.set(row.item.id,{...row});
+    else if(prior.direction!==row.direction)prior.opposite=row.roles;
+  }
+  return [...byId.values()];
+}
+
 export function rolesOf(rows:Neighbor[]){
   const result=new Map<string,{direction:Neighbor['direction'];role:string}>();
-  for(const {direction,roles} of rows){
+  for(const {direction,roles,opposite} of rows){
+    const other=direction==='in'?'out':'in';
+    for(const role of opposite??[])result.set(roleKey(other,role),{direction:other,role});
     for(const role of roles)result.set(roleKey(direction,role),{direction,role});
   }
   return result;
 }
 
 function normalized(s:string){return s.normalize('NFKC').toLowerCase();}
+function matchesRole(row:Neighbor,role:string){
+  if(!role)return true;
+  const other=row.direction==='in'?'out':'in';
+  return row.roles.some(r=>roleKey(row.direction,r)===role)||
+    !!row.opposite?.some(r=>roleKey(other,r)===role);
+}
 export function filterLinks(rows:Neighbor[],kind:string,role:string,query:string){
   const q=normalized(query.trim());
-  return rows.filter(({item,direction,roles})=>
-    (!kind||kind===linkType(item))&&
-    (!role||roles.some(r=>roleKey(direction,r)===role))&&
-    (!q||[item.title,...item.aliases].some(value=>normalized(value).includes(q))));
+  return rows.filter(row=>
+    (!kind||kind===linkType(row.item))&&matchesRole(row,role)&&
+    (!q||[row.item.title,...row.item.aliases].some(value=>normalized(value).includes(q))));
 }
 
 // The graph supplies newest first with unknown dates last. Keep unknown dates
 // separate, including when the user switches the timeline to oldest first.
 export function eventRows(history:Neighbor[],kind:string,role:string,oldest:boolean){
   const result=history.filter(row=>(!kind||occurrence(row.item).kind===kind)&&
-    (!role||row.roles.some(r=>roleKey(row.direction,r)===role)));
+    matchesRole(row,role));
   if(!oldest)return result;
   const index=result.findIndex(row=>!occurrence(row.item).on);
   if(index<0)return result.reverse();

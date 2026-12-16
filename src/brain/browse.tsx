@@ -451,17 +451,15 @@ export function Browse({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={l('Sort by', '並べ替え')}
-              style={{ ...row, minHeight: 38 }}
+              style={{ ...row, minHeight: 44 }}
               onPress={() => show('sort')}
             >
               <Text style={{ color: c.fg, fontSize: 13 }}>{labels[order]}</Text>
               <Glyph name="down" size={16} color={c.muted} />
             </Pressable>
           </View>
-           {status&&q.trim()?<Text style={{color:c.muted}}>{status}</Text>:results.length ? (
+           {status?null:results.length ? (
             render(results, grid, record)
-          ) : status ? (
-            <Text style={{ color: c.muted }}>{status}</Text>
           ) : !items.length && shelf ? (
             <Empty
               icon="book"

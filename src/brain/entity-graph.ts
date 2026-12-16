@@ -5,7 +5,7 @@ import {compareInstants,localDay} from './instant';
 import {sha256} from './hash';
 import type {Mention} from '../core/reader-content';
 
-export type Neighbor={item:Obj;direction:'in'|'out';roles:string[]};
+export type Neighbor={item:Obj;direction:'in'|'out';roles:string[];opposite?:string[]};
 type Edges=Map<string,Map<string,Set<string>>>;
 const incoming=new WeakMap<Brain,Edges>();
 
