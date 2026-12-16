@@ -1,3 +1,4 @@
+import {ReaderPage,ReaderSurface,ReaderOverlay,useReaderSurface} from './reader-overlay';
 import {RunEvents,EventMap} from './run-events-view';
 import {TabMemory,useTabState} from './tab-memory';
 import {subject,names} from './subject-labels';
@@ -9,7 +10,7 @@ import {objectPath} from './storage';
 import {metricTitle,timeFormat} from './activity-labels';
 import { Stack } from 'expo-router';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import {BookContents,InlineLink,ArticleLinks,ChapterRoute,ChapterToolbar,ChapterActions} from './reader-tools';
+import {BookContents,InlineLink,ArticleLinks,ChapterRoute,ChapterNavigation} from './reader-tools';
 import {pageSlice} from './viewer-model';
 import {Pager,usePageStart,ScrollContext,type ScrollListener,type ScrollBus} from './viewer-controls';
 import {ActivityView} from './activity-view';
@@ -18,7 +19,7 @@ import {ReadingOptions,Prose,useReadingStyle} from './reading-style';
 import {QuietRow} from './design';
 import {normalize} from './catalog';
 import {Browse} from './browse';
-import {SheetHost,Sheet,Skeleton,Icon,Input,Pill,useLabel,row,wrap} from './controls';
+import {SheetHost,Sheet,Skeleton,Input,Pill,useLabel,row,wrap} from './controls';
 import {useLibrary} from './session';
 import {chapterTexts,readChapter,workLabels,verticalTitle} from './chapters';
 import {PngImage,MediaPanel,MediaList} from './media-views';
@@ -31,8 +32,8 @@ import {galleryEntries} from './gallery';
 import {Image} from 'expo-image';
 import {loadImage,imageMediaType,canPreviewImage} from './media';
 import {useLanguage,LocalText} from './language';
-import { createContext,Component,useCallback,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
-import { Animated,View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
+import { Component,useCallback,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
+import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
 import {useOpenObject,useOpenShelf} from './tab-history-context';
 import { documentModel,tableWindow,chapterBlocks,titleOffset,type Inline,type Block,type Mention } from '../core/reader-content';
 import { canonical,content,current,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
@@ -64,12 +65,13 @@ export function StackPage({children,reading=false,tabbed=false}:{children:ReactN
    </SafeAreaView>
   </SafeAreaProvider>;
 }
-const ToolbarOffset=createContext<Animated.Value|null>(null);
 export function Screen({children,reading=false}:{children:ReactNode;reading?:boolean}){
- const [offset]=useState(()=>new Animated.Value(0)),revealed=useRef(false);
+ const style=useReadingStyle();
  const memory=useContext(TabMemory);
  const restoreY=useRef<number>(Number(memory?.get('offset')??0));
  const scroll=useRef<ComponentRef<typeof ScrollView>>(null);
+ const reader=useReaderSurface(y=>scroll.current?.scrollTo({y,animated:false}));
+ const chapter=reading||!!reader.menu;
  const c=useColors(),viewport=useRef<ComponentRef<typeof View>>(null),listeners=useRef(new Set<ScrollListener>()),timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),last=useRef(0),generation=useRef(0);
  const bus=useMemo<ScrollBus>(()=>({jump(node,offset){
    if(!node){scroll.current?.scrollTo({y:0,animated:false});return;}
@@ -78,21 +80,23 @@ export function Screen({children,reading=false}:{children:ReactNode;reading?:boo
    }));
   },subscribe(fn){listeners.current.add(fn);return()=>{listeners.current.delete(fn);};}}),[]);
  useEffect(()=>()=>{generation.current++;if(timer.current!==undefined)clearTimeout(timer.current);},[]);
- return <SheetHost><View ref={viewport} collapsable={false} style={{flex:1,minHeight:0}}><ScrollContext.Provider value={bus}><ToolbarOffset.Provider value={offset}><ScrollView ref={scroll} onContentSizeChange={(_,height)=>{
+ return <SheetHost><View ref={viewport} collapsable={false} style={{flex:1,minHeight:0}}><ScrollContext.Provider value={bus}><ReaderSurface.Provider value={reader.surface}>
+ <ScrollView ref={scroll} onLayout={e=>reader.layout(e.nativeEvent.layout.height)} onContentSizeChange={(_,height)=>{
+  reader.content(height);
   const y=restoreY.current;
   if(y>0&&height>=y){restoreY.current=0;scroll.current?.scrollTo({y,animated:false});}
- }} onScrollBeginDrag={()=>{restoreY.current=0;}} style={{flex:1,minHeight:0,backgroundColor:c.bg}} contentContainerStyle={{paddingHorizontal:20,paddingTop:reading?4:18,gap:18,maxWidth:900,width:'100%',alignSelf:'center',paddingBottom:reading?16:32}} keyboardShouldPersistTaps="handled" scrollEventThrottle={reading?16:100} onScroll={event=>{
+ }} onScrollBeginDrag={()=>{restoreY.current=0;reader.drag();}}
+ style={{flex:1,minHeight:0,backgroundColor:chapter?style.bg:c.bg}}
+ contentContainerStyle={{flexGrow:chapter?1:undefined,paddingHorizontal:20,paddingTop:chapter?60:18,gap:18,maxWidth:900,width:'100%',alignSelf:'center',paddingBottom:chapter?104:32}}
+ keyboardShouldPersistTaps="handled" scrollEventThrottle={chapter?32:100} onScroll={event=>{
   const y=event.nativeEvent.contentOffset.y;if(!Number.isFinite(y)||Math.abs(y-last.current)<1)return;
-  if(reading){
-   const delta=y-last.current;
-   if(y<68||delta>2)revealed.current=false;
-   else if(delta< -2)revealed.current=true;
-   offset.setValue(revealed.current?y:0);
-  }
+  reader.scroll(y);
   last.current=y;memory?.set('offset',y);
   if(timer.current!==undefined)clearTimeout(timer.current);const g=++generation.current;if(!listeners.current.size)return;
   const pending=[...listeners.current];timer.current=setTimeout(()=>{viewport.current?.measureInWindow((_x,top,_w,height)=>{if(g!==generation.current)return;for(const fn of pending)if(listeners.current.has(fn))fn(top,height);});},650);
- }}>{children}</ScrollView></ToolbarOffset.Provider></ScrollContext.Provider></View></SheetHost>;
+ }}>{children}</ScrollView>
+ <ReaderOverlay reader={reader} bg={style.bg} fg={style.fg}/>
+ </ReaderSurface.Provider></ScrollContext.Provider></View></SheetHost>;
 }
 export function Card({children}:{children:ReactNode}){const c=useColors();return <View style={{borderTopColor:c.line,borderTopWidth:1,paddingVertical:16,gap:12}}>{children}</View>;}
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
@@ -431,7 +435,7 @@ function ReadingDocument({b,o,c,scale,title,workTitle,number,position,save,autoS
  const skip=titleOffset(doc.blocks[0],title);
  return <>{chooser}{anchor&&at===undefined?<Copy muted size={13}>{t("Saved paragraph unavailable. Showing this chapter from the beginning.")}</Copy>:null}{at!==undefined&&at>skip?<><Copy muted size={12}>{t("Saved reading position")}</Copy><Action label={earlier?t("Hide earlier text"):t("Show earlier text")} onPress={()=>setEarlier(v=>!v)}/></>:null}<MarkdownBlocks title={verticalTitle(title,number,language==='ja')} key={earlier?'all':'resume'} blocks={chapterBlocks(doc.blocks,workTitle,title,earlier?0:at??0)} scale={scale} source={{b,o,c}} onVisible={index=>{if(bookmarkMode)return;setVisible(index);if(!autoSave)return;const p=doc.paragraphs[index];if(!p)return;const k=p.anchor.hash+':'+p.anchor.occurrence;if(k===lastAuto.current)return;lastAuto.current=k;autoSave({...position,anchor:{path:c.path,...p.anchor,...(p.headingId&&p.headingId.length<=128?{heading:p.headingId}:{})}});}}/></>;
 }
-function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLanguage();const offset=useContext(ToolbarOffset),[contents,toc]=useState(false),{p}=useReadingStyle(),scale=p.scale,l=useLabel(),bus=useContext(ScrollContext),[query,change]=useState('');const c=useColors(),editions=list(o.data.editions),[selected,setSelected]=useState(''),[chapter,setChapter]=useState(''),[saved,setSaved]=useState<Position|null>(null),[reading,setReading]=useState<Position|null>(null),[loaded,setLoaded]=useState(false),[storageProblem,setStorageProblem]=useState(false),[notice,setNotice]=useState(''),[bookmark,setBookmark]=useState(false),[writing,setWriting]=useState(false);const key=readingKey(b,o),generation=useRef(0),mounted=useRef(false);
+function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLanguage();const [contents,toc]=useState(false),{p,fg}=useReadingStyle(),scale=p.scale,l=useLabel(),bus=useContext(ScrollContext),[query,change]=useState('');const c=useColors(),editions=list(o.data.editions),[selected,setSelected]=useState(''),[chapter,setChapter]=useState(''),[saved,setSaved]=useState<Position|null>(null),[reading,setReading]=useState<Position|null>(null),[loaded,setLoaded]=useState(false),[storageProblem,setStorageProblem]=useState(false),[notice,setNotice]=useState(''),[bookmark,setBookmark]=useState(false),[writing,setWriting]=useState(false);const key=readingKey(b,o),generation=useRef(0),mounted=useRef(false);
  useEffect(()=>{let live=true;mounted.current=true;const task=key?loadReading(key).then(decodePosition):Promise.resolve(privatePosition(b,o));task.then(position=>{if(live)setSaved(position);}).catch(()=>{if(live){setStorageProblem(true);setNotice('Saved reading position could not be loaded.');}}).finally(()=>{if(live)setLoaded(true);});return()=>{live=false;mounted.current=false;};},[key,b,o]);
  const [undoMark,setUndoMark]=useState<Position|null>(null),[marked,setMarked]=useState<Position|null>(null),[undo,setUndo]=useState<Position|null>(null);
  const markKey=key?key+'.bookmark':null;
@@ -514,24 +518,24 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
    return ed?[ed.title,list(ed.chapters).find(x=>x.id===at.chapter)?.title].filter(Boolean).join(' · '):'';
  }
  function resumeReading(){if(resume?.kind==='ready')enter(resume.position.edition,resume.position.chapter,resume.position);}
- if(ch)return <View style={{gap:12,width:'100%',maxWidth:600,alignSelf:'center'}}><Animated.View style={{zIndex:5,backgroundColor:c.bg,transform:[{translateY:offset??0}]}}><ChapterToolbar onBack={showDetails}>
-   {openShelf?<Pressable accessibilityRole="button" accessibilityLabel={l('Go to bookshelf','本棚へ')} onPress={openShelf} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',gap:2}}>
-    <Glyph name="book" size={20} color={c.muted}/><Text style={{color:c.muted,fontSize:10}}>{l('Shelf','本棚')}</Text>
-   </Pressable>:null}
-   <Pressable accessibilityRole="button" accessibilityLabel={t("Contents")} onPress={()=>toc(true)} style={{minHeight:44,minWidth:44,justifyContent:'center',alignItems:'center',gap:2}}><Glyph name="layers" size={20} color={c.muted}/><Text style={{color:c.muted,fontSize:10}}>{t('Contents')}</Text></Pressable><Text numberOfLines={1} style={{flex:1,textAlign:'center',color:c.muted,fontSize:12}}>{o.title}</Text>{primary.length===1?<Icon name="bookmark" active={bookmark} label={bookmark?t('Cancel bookmark'):t('Bookmark paragraph')} press={()=>setBookmark(!bookmark)}/>:null}<ReadingOptions position={primary.length===1?{sessionOnly:!key}:undefined}/></ChapterToolbar></Animated.View>
+ if(ch)return <ReaderPage menu={{
+   title:o.title,index:pos,count:chapters.length,onBack:showDetails,shelf:openShelf,
+   contents:()=>toc(true),move:index=>enter(str(edition.id),str(chapters[index].id)),
+   bookmark:primary.length===1?()=>setBookmark(true):undefined,
+   options:<ReadingOptions position={primary.length===1?{sessionOnly:!key}:undefined}/>,
+ }}>
+  <ChapterNavigation onBack={showDetails}/>
   {markError||notice?<Text accessibilityRole="alert" style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:10}}>{t(markError||notice)}</Text>:receipt?
-    <View pointerEvents="none" style={{position:'absolute',top:58,zIndex:3,alignSelf:'center',maxWidth:'96%',backgroundColor:c.accent,paddingHorizontal:16,paddingVertical:9,borderRadius:16}}>
+    <View pointerEvents="none" style={{position:'absolute',top:0,zIndex:3,alignSelf:'center',maxWidth:'96%',backgroundColor:c.accent,paddingHorizontal:16,paddingVertical:9,borderRadius:16}}>
       <Text accessibilityLiveRegion="polite" style={{color:c.onAccent,fontSize:13}}>{t(key?'Reading position saved.':'Position is available only in this session.')}</Text>
     </View>:null}
   {contents?<BookContents editions={editions} edition={str(edition.id)} chapter={chapter} saved={saved} close={()=>toc(false)} enter={enter}/>:null}
-  {!p.vertical||bookmark?<View style={{gap:10,paddingVertical:12}}><Copy muted size={12}>{str(edition.title)} · {t("Chapter")} {pos+1} / {chapters.length}</Copy><Text accessibilityRole="header" style={{color:c.fg,fontSize:25*scale,lineHeight:34*scale,fontWeight:'500',fontFamily:'serif'}}>{str(ch.title)}</Text></View>:null}
+  {!p.vertical?<View style={{gap:10,paddingVertical:12}}><Copy muted size={12}>{str(edition.title)} · {t("Chapter")} {pos+1} / {chapters.length}</Copy><Text accessibilityRole="header" style={{color:fg,fontSize:25*scale,lineHeight:34*scale,fontWeight:'500',fontFamily:'serif'}}>{str(ch.title)}</Text></View>:null}
   {target&&current(b,target)&&reading?<>{primary.map(c=><ReadingDocument workTitle={o.title} number={pos+1} key={reading.edition+':'+reading.chapter+':'+target.id+':'+target.revision+':'+c.path+':'+(reading.anchor?.hash??'start')+':'+(reading.anchor?.occurrence??0)} b={b} o={target} c={c} scale={scale} title={str(ch.title)} position={reading} ready={ready} save={next=>{bus?.jump(null,0);updateMark(next);persist(next,true,true)}} autoSave={p.autoSave&&primary.length===1&&!bookmark?p=>persist(p,false):undefined} bookmarkMode={bookmark} done={()=>setBookmark(false)}/>)}{!bookmark&&ch.path===undefined?target.content.filter(c=>c.role!=='chapter'&&!primary.includes(c)).map(c=><Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported")}</Copy>):null}
   {!bookmark&&reading.anchor?<Action label={t("Start of chapter")} onPress={()=>{bus?.jump(null,0);persist({...reading,anchor:undefined},true,true);}}/>:null}
   {primary.length!==1?<Copy muted size={12}>{t("Paragraph bookmarks require one primary text file.")}</Copy>:null}
   </>:<Copy muted>{t("Chapter unavailable or stale.")}</Copy>}
- <ChapterActions index={pos} count={chapters.length} contents={()=>toc(true)}
-   move={index=>enter(str(edition.id),str(chapters[index].id))} details={showDetails} shelf={openShelf}/>
- </View>;
+ </ReaderPage>;
  return <><View style={{flexDirection:'row',alignItems:'center',gap:18}}><Cover b={b} o={o} width={112}/><View style={{flex:1,gap:8}}><Copy muted size={13}>{typeof o.data.shelf==='string'?o.data.shelf:t("Work")}</Copy><Text style={{color:c.fg,fontSize:21,fontWeight:'500'}}>{o.title}</Text><Copy muted size={13}>{editions.length===1?str(edition.title):editions.length+' '+t('editions')} · {chapters.length} {t('chapters')}</Copy>{!loaded?<Copy muted size={12}>{t("Loading saved position…")}</Copy>:chapters[0]?<Pressable accessibilityRole="button" accessibilityLabel={t(canResume?"Continue reading":"Start reading")} onPress={canResume?resumeReading:()=>enter(str(edition.id),str(chapters[0].id))} style={{backgroundColor:c.accent,borderRadius:8,padding:12,alignItems:'center'}}><Text style={{color:c.onAccent,fontWeight:'600'}}>{t(canResume?"Continue reading":"Start reading")}</Text></Pressable>:null}</View></View><WorkLabels o={o}/>{writing?null:resume?.kind==='ready'?<View style={{gap:6}}><Copy muted size={12}>{t(key?(resume.position.anchor?'Saved paragraph':'Saved chapter'):'Session position')} · {caption(resume.position)}</Copy>
  <Action label={l('Start reading from the beginning','最初から読む')} onPress={()=>{if(chapters[0])enter(str(edition.id),str(chapters[0].id));}}/>
  </View>:resume?.kind==='changed'?<View style={{gap:6}}><Copy muted size={13}>{t("The saved chapter has changed. The original paragraph cannot be restored safely.")}</Copy><Action label={t("Restart saved chapter")} onPress={()=>enter(resume.position.edition,resume.position.chapter,resume.position)}/></View>:resume?.kind==='unavailable'?<Copy muted size={13}>{t("The saved edition or chapter is unavailable. Choose an edition and chapter explicitly.")}</Copy>:null} {marked?<View style={{gap:6}}>
