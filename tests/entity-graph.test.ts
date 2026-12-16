@@ -1,3 +1,4 @@
+import {nextLinks,eventRows,filterLinks,rolesOf,groupLinks} from '../src/brain/entity-view';
 import {excerpt} from '../src/brain/graph-excerpt';
 import {expect,test} from 'bun:test';
 import {documentModel,tableWindow} from '../src/core/reader-content';
@@ -127,4 +128,56 @@ test('long linked tables preserve last-row targets, header, filtering and cell l
   expect(tableWindow(table.rows,'volume 799',4).rows).toEqual([table.rows[0],table.rows[800]]);
   expect(tableWindow(table.rows,'absent',0).total).toBe(0);
   expect(documentModel(utf8('|a|b|c|d|\n|---|---|---|---|\n'+'|a|b|c|d|\n'.repeat(1000)),'markdown').status).toBe('size');
+});
+
+test('detail groups prioritize the subject and keep learning notes apart from project and book links',async()=>{
+  const b=(await openBrain(fixtureSource(indexedFiles(files()),'sections')))!;
+  const model=b.objects.get('model')!;
+  const grouped=groupLinks(model,connections(b,model).links);
+  expect(grouped.map(g=>[g.key,g.items.length])).toEqual([['devices',2]]);
+  const subject=(kind:string)=>({...model,raw:{profiles:{[ENTITY]:profile({kind})}}});
+  const rows=[subject('book'),{...b.objects.get('mention')!,type:'project'},
+    {...b.objects.get('mention')!,tags:['learning']},subject('character'),
+    {...subject('media-title'),tags:['source-title']},subject('media-title')]
+    .map(item=>({item,roles:['references'],direction:'out' as const}));
+  expect(groupLinks(subject('technology'),rows).map(x=>x.key).slice(0,3)).toEqual(['study','projects','books']);
+  expect(groupLinks(subject('character'),rows).map(x=>x.key)).toContain('titles');
+  expect(groupLinks(subject('character'),rows)[0].key).toBe('originals');
+  expect(groupLinks(subject('organization'),rows).find(g=>g.key==='titles')?.items).toHaveLength(2);
+  expect(groupLinks(subject('character'),[{...rows[4],direction:'in'}])[0].key).toBe('titles');
+  const work={...model,type:'work',raw:{},tags:['source-work:Original']};
+  const related={...rows[4],item:{...rows[4].item,aliases:['Original']}};
+  expect(groupLinks(work,[related])[0].key).toBe('originals');
+  expect(groupLinks(work,[rows[4]])[0].key).toBe('titles');
+  expect(groupLinks(subject('unknown'),rows).flatMap(x=>x.items)).toHaveLength(rows.length);
+});
+
+test('roles distinguish direction, event kind and unknown dates; searches include normalized aliases',async()=>{
+  const b=(await openBrain(fixtureSource(indexedFiles(files()),'roles')))!;
+  const {history,links}=connections(b,b.objects.get('first')!);
+  expect([...rolesOf(history).keys()]).toEqual(['in|brain:instrument','in|brain:item']);
+  expect(eventRows(history,'','',true).map(r=>r.item.id)).toEqual(['run-0','run-1','run-2','run-3','buy']);
+  expect(eventRows(history,'purchase','in|brain:instrument',false)).toEqual([]);
+  expect(eventRows(history,'run','in|brain:instrument',false)).toHaveLength(4);
+  expect(filterLinks(links,'product-model','in|brain:instance-of','')).toEqual([]);
+  expect(filterLinks(links,'product-model','out|brain:instance-of','ＭＯＤＥＬ')).toHaveLength(1);
+  const aliased={...links[0],item:{...links[0].item,aliases:['古い名前']}};
+  expect(filterLinks([aliased],'','','古い')).toHaveLength(1);
+});
+
+test('exploration follows each selected edge, excludes the route and does not read additional objects',async()=>{
+  const reads:string[]=[];
+  const b=(await openBrain(fixtureSource(indexedFiles(files()),'trail','trail',p=>reads.push(p))))!;
+  const root=b.objects.get('run-0')!;
+  const a=nextLinks(b,root,[]);
+  expect(a.map(r=>r.item.id)).toEqual(['first']);
+  const next=nextLinks(b,root,a);
+  expect(next.some(r=>r.item.id===root.id)).toBe(false);
+  const model=next.find(row=>row.item.id==='model')!;
+  const third=nextLinks(b,root,[a[0],model]);
+  expect(third.map(r=>r.item.id)).toEqual(['second']);
+  expect(nextLinks(b,root,[a[0],model,third[0]])).toEqual([]);
+  expect(reads).toEqual(['brain.json','index/all.json']);
+  b.invalid=true;
+  expect(nextLinks(b,root,a)).toEqual([]);
 });
