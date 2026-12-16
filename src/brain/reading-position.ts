@@ -47,3 +47,14 @@ export function findParagraph(doc:DocumentModel,anchor:NonNullable<Position['anc
  const matches=paragraphChoices(doc).filter(({paragraph:p})=>p.anchor.hash===anchor.hash&&p.anchor.occurrence===anchor.occurrence&&(anchor.heading===undefined||anchor.heading===p.headingId));
  return matches.length===1?matches[0].index:undefined;
 }
+
+// An unreadable chapter must never replace the last usable resume point.
+// Each opening owns its own set, including repeated visits to the same chapter.
+export function chapterArrival(position:Position){
+ const loaded=new Set<string>();
+ return (candidate:Position,path:string,total:number)=>{
+   if(candidate!==position||loaded.has(path)||loaded.size>=total)return false;
+   loaded.add(path);
+   return loaded.size===total;
+ };
+}

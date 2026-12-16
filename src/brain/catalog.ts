@@ -1,3 +1,4 @@
+import {subject,names} from './subject-labels';
 import { workLabels } from './chapters';
 import type { Obj } from './model';
 export type Field = 'sources' | 'leads' | 'tags' | 'types';
@@ -7,14 +8,15 @@ export const fields: Field[] = ['sources', 'leads', 'tags', 'types'];
 export const normalize = (s: string) => s.normalize('NFKC').toLowerCase().trim();
 export function catalog(items: Obj[], shelf: boolean) {
   return items.map((o) => {
+    const kind=subject(o);
     const { sources, leads, other } = workLabels(o.tags);
     return {
       o,
       date: Date.parse(String(o.raw.updated_at)),
-      text: normalize([o.title, o.id, o.type, o.summary ?? '', ...o.tags, ...o.aliases].join(' ')),
+      text: normalize([o.title, o.id, o.type, o.summary ?? '', ...o.tags, ...o.aliases,kind,...(names(kind)??[])].join(' ')),
       sources: [...new Set(sources)],
       leads: [...new Set(leads)],
-      types: [o.type],
+      types: kind===o.type?[o.type]:[o.type,kind],
       tags: [...new Set(shelf ? other : o.tags)],
     };
   });
@@ -47,8 +49,18 @@ export function evaluate(rows: ReturnType<typeof catalog>, q: string, f: Filter,
   }
   return { matches, counts };
 }
-export function ordered(rows: ReturnType<typeof catalog>, order: 'title' | 'date' | 'default') {
-  if (order === 'default') return rows;
+export function ordered(rows: ReturnType<typeof catalog>, order: 'title' | 'date' | 'default', query='') {
+  if (order === 'default') {
+    const q=normalize(query);
+    if(!q)return rows;
+    const groups: (typeof rows)[]=[[],[],[],[]];
+    for(const row of rows){
+      const title=normalize(row.o.title);
+      const rank=title===q?0:row.o.aliases.some(v=>normalize(v)===q)?1:title.startsWith(q)?2:3;
+      groups[rank].push(row);
+    }
+    return groups.flat();
+  }
   return rows
     .slice()
     .sort((a, b) =>

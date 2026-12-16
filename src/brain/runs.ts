@@ -1,7 +1,7 @@
 import type { View as Spec } from './model';
 import type { Column } from './dataset';
 import { geographicRows, type Point } from './geographic';
-import { timeGroup } from './activity';
+import {localDay} from './instant';
 export const trackColumns: Column[] = [
   { name: 'time', type: 'datetime' },
   { name: 'latitude', type: 'number' },
@@ -96,7 +96,7 @@ export function runRows(rows: string[][], columns: Column[], time: number, geo?:
         km = d === undefined ? undefined : d / (columns[distance].unit === 'm' ? 1000 : 1);
       const pace = km && seconds !== undefined ? seconds / km : undefined;
       return {
-        date: timeGroup(r[time], 'year') ? new Date(r[time]).toISOString().slice(0, 10) : '—',
+        date: localDay(r[time]) || '—',
         time: Date.parse(r[time]) || 0,
         name: get('name'),
         km,

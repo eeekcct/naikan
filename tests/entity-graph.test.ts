@@ -1,4 +1,4 @@
-import {nextLinks,eventRows,filterLinks,rolesOf,groupLinks} from '../src/brain/entity-view';
+import {combineNeighbors,nextLinks,eventRows,filterLinks,rolesOf,groupLinks} from '../src/brain/entity-view';
 import {excerpt} from '../src/brain/graph-excerpt';
 import {expect,test} from 'bun:test';
 import {documentModel,tableWindow} from '../src/core/reader-content';
@@ -155,6 +155,11 @@ test('detail groups prioritize the subject and keep learning notes apart from pr
 test('roles distinguish direction, event kind and unknown dates; searches include normalized aliases',async()=>{
   const b=(await openBrain(fixtureSource(indexedFiles(files()),'roles')))!;
   const {history,links}=connections(b,b.objects.get('first')!);
+  const pair=combineNeighbors([history[0],{item:history[0].item,direction:'out',roles:['references']}]);
+  expect(pair).toHaveLength(1);
+  expect(rolesOf(pair).has('out|references')).toBe(true);
+  expect(rolesOf(pair).has('in|'+history[0].roles[0])).toBe(true);
+  expect(eventRows(pair,'','out|references',false)).toHaveLength(1);
   expect([...rolesOf(history).keys()]).toEqual(['in|brain:instrument','in|brain:item']);
   expect(eventRows(history,'','',true).map(r=>r.item.id)).toEqual(['run-0','run-1','run-2','run-3','buy']);
   expect(eventRows(history,'purchase','in|brain:instrument',false)).toEqual([]);

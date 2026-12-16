@@ -80,6 +80,7 @@ const press = async (selector,name) => {
   await cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 });
 };
 const click = name => press(`Array.from(document.querySelectorAll('a,button,[role=button]')).find(e=>e.getClientRects().length && (e.getAttribute('aria-label') || e.innerText.trim())===${JSON.stringify(name)})`,name);
+const clickResult = name => press(`[...document.querySelectorAll('[role=button],button')].find(e=>e.getClientRects().length && e.getAttribute('aria-label')?.startsWith(${JSON.stringify(name+' · ')}))`,name);
 const tabSelector = id => `[...document.querySelectorAll('[data-testid]')].find(e=>e.getAttribute('data-testid')===${JSON.stringify('brain-tab-'+id)})`;
 const clickTab = async id => {
   const selector=tabSelector(id);
@@ -108,8 +109,8 @@ try {
   assert.equal(await js('!!document.querySelector("[role=tablist]")'),true);
   await screenshot('01-home');
   await type('garden'); await text('Search results'); await click('Filters'); await text('Reset filters');
-  await click('concept'); await click('Show 1 result'); await text('concept ×'); await screenshot('19-filtered');
-  await click('Knowledge garden'); await text('Next steps');
+  await click('Concept'); await click('Show 1 result'); await text('Concept ×'); await screenshot('19-filtered');
+  await clickResult('Knowledge garden'); await text('Next steps');
   await press("[...document.querySelectorAll('[role=link],a')].find(e=>e.innerText==='See field notes')",'inline Brain link'); await text('Open article'); await click('Close');
   await click('Contents'); await click('Next steps');
   await wait("!document.querySelector('[role=button][aria-label=\"Next steps\"]')",'article contents closed');
@@ -118,17 +119,18 @@ try {
   await click('Related knowledge · 1'); await text('Field notes'); await click('Field notes'); await text('Open article'); await screenshot('20-preview');
   await click('Close'); await click('Close');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return to results');
-  await text('concept ×'); await click('Cancel');
+  await text('Concept ×'); await click('Cancel');
   await clickTab('entry:reading'); await click('List view'); await click('Filters'); await text('Night Atlas'); await click('Mira');
   await screenshot('21-filter'); await click('Show 1 result'); await text('1 work');
   await click('A sky of paper, Night Atlas, Mira');await click('Start reading');await text('The sky was quiet');
   await click('Go to bookshelf');await wait('location.pathname === "/"','one tap back to the filtered shelf');
   await text('1 work');await text('Mira ×');
+  await clickTab('home');await clickTab('entry:reading');await text('Mira ×');await text('1 work');
   await click('Tile view'); await text('Mira ×'); await click('Mira ×'); await text('6 works');
   await click('List view'); await screenshot('22-list');
   await clickTab('home');
-  await type('A sky of paper');await text('Search results');await click('A sky of paper');
-  await click('Start reading');await text('The sky was quiet');await click('Bookshelf');
+  await type('A sky of paper');await text('Search results');await clickResult('A sky of paper');
+  await click('Start reading from the beginning');await text('The sky was quiet');await click('Bookshelf');
   await wait('location.pathname === "/"','open shelf from search');
   await wait(`(${tabSelector('entry:reading')})?.getAttribute('aria-selected')==='true'`,'reader selects the configured shelf');
   await text('6 works');
@@ -140,7 +142,7 @@ try {
   // Simulate the system bars on a phone with three-button navigation.
   await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{top:32,bottom:48}});
   await cdp('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:true});
-  await click('Start reading'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader');
+  await click('Start reading from the beginning'); await text('The sky was quiet'); await wait('document.body.innerText.split("The observatory").length===2','one chapter title'); await screenshot('07-reader');
   const readerBack = `document.querySelector('[role=button][aria-label="Back to book details"]')`;
   const detailsButton = `document.querySelector('[role=button][aria-label="Book details"]')`;
   await wait(`(${readerBack})?.getBoundingClientRect().top >= 32 && (${readerBack}).getBoundingClientRect().top < 44`,'reader starts just below status bar');
@@ -161,6 +163,13 @@ try {
   await wait(`(${detailsButton}).getBoundingClientRect().bottom <= innerHeight-48-12`,'book details clears the navigation bar');
   assert.ok(await js(`(${detailsButton}).getBoundingClientRect().height>=48`),'large book details target');
   await screenshot('46-reader-footer');
+  await js(`(() => {
+    let el = (${detailsButton}).parentElement;
+    while (el && !['auto','scroll'].includes(getComputedStyle(el).overflowY)) el = el.parentElement;
+    el.scrollTop -= 40;
+  })()`);
+  await wait(`(${readerBack}).getBoundingClientRect().top >= 0`,'upward scroll reveals reader controls');
+  await click('Contents');await text('Reading');await click('Close');
   await click('Book details');await text('Continue reading');
   const workPath = await js('location.pathname');
   await click('Continue reading');await text('The sky was quiet');
@@ -182,7 +191,7 @@ try {
   await cdp('Emulation.setSafeAreaInsetsOverride',{insets:{}});
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await clickTab('entry:reading');await click('A sky of paper, Night Atlas, Mira');
-  await click('Start reading');await text('The sky was quiet');
+  await click('Start reading from the beginning');await text('The sky was quiet');
   assert.equal(await js(`!!document.querySelector('[aria-label="Increase text size"],[aria-label="Decrease text size"],[role=switch]')`),false,'reader tools stay in Aa');
   assert.equal(await js('document.body.innerText.includes("Reading position saved.")'),false,'opening a chapter is silent');
   await click('Display and reading'); await text('Auto-save reading position');
@@ -209,7 +218,7 @@ try {
   const otherBooks = (await js(positionKeys)).filter(key=>key!==firstBook[0]);
   assert.equal(otherBooks.length,1,'other work has a separate position');
   await nav('/'); await text('Recent updates'); await clickTab('entry:reading');
-  await click('A sky of paper, Night Atlas, Mira'); await click('Start reading'); await text('The sky was quiet');
+  await click('A sky of paper, Night Atlas, Mira'); await click('Start reading from the beginning'); await text('The sky was quiet');
   await click('Display and reading'); await wait(`(${tracking})?.getAttribute('aria-checked')==='false'`,'off after reload');
   await click('Vertical'); await click('Done'); await pause(250); await screenshot('23-vertical');
   await click('Display and reading'); await click('Horizontal'); await click('Done'); await click('Bookmark paragraph'); await text('Choose a paragraph'); await click('Save paragraph 2'); await text('Reading position saved.'); await text('Saved reading position'); await screenshot('15-bookmark');
@@ -222,7 +231,9 @@ try {
   await click('Across the water'); await text('The ferry was waiting');
   assert.equal(await js('document.body.innerText.includes("Mira followed the trail")'),false);
   await click('Previous chapter'); await text('Mira followed the trail');
-  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); assert.deepEqual(await js(positionKeys),otherBooks,'clear removes only the current work position');
+  await click('Contents'); await text('Reading'); await click('Close'); await click('Book details'); await text('Continue reading'); await click('Go to bookmark · First edition · The observatory'); await text('Saved reading position');
+  await click('Book details');await click('Remove bookmark');await text('Restore bookmark');
+  await click('Clear saved position'); await text('Saved position cleared.'); await wait('!document.body.innerText.includes("Continue reading")','position cleared'); assert.deepEqual(await js(positionKeys),otherBooks,'clear removes only the current work position');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','back from work'); await wait('document.readyState === "complete" && !!document.querySelector("[data-testid=brain-tab-bar]")'); await pause(500); await clickTab('entry:knowledge'); await text('Storage architecture'); await screenshot('08-knowledge'); await click('By category'); await text('categories may overlap'); await screenshot('14-category-groups');
   await clickTab('more'); await click('Browse categories'); await text('Root categories');
   assert.equal(await js('document.body.innerText.split("Categories").length'),2,'no duplicate category title');
@@ -254,10 +265,14 @@ try {
   await wait("!localStorage.getItem('naikan.basemaps.v1')", 'offline map removed');
   await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
   await clickTab('home'); await type('Storage architecture'); await text('Search results');
-  await click('Storage architecture'); await text('Explore connections'); await click('Explore connections');
-  await click('Explore Database internals · Technology · ← Part of');
+  await clickResult('Storage architecture'); await text('Explore connections'); await click('Explore connections');
+  await click('Explore Database internals · Technology · Contains');
   await text('One step back'); await click('Explore Systems lab · Project · Referenced by');
   await text('No further connections on this path.'); await screenshot('50-entity-trail');
+  const trailOrigin=await js('location.pathname');
+  await click('Open details');await wait('location.pathname !== '+JSON.stringify(trailOrigin),'open trail detail');
+  await js('history.back()');await wait('location.pathname === '+JSON.stringify(trailOrigin),'return to trail');
+  await text('No further connections on this path.');
   await click('One step back'); await click('Return to Storage architecture'); await click('Close');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return from exploration');
   await text('Search results'); await click('Cancel');
@@ -270,12 +285,20 @@ try {
   assert.ok(bar.top>=0&&bar.bottom<=390+2&&bar.height>=44,'landscape tabs remain on screen');
   await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
   await clickTab('more'); await click('日本語'); await text('言語');
+  assert.ok(await js(`(async()=>{
+    await document.fonts.ready;
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    canvas.width=canvas.height=48;
+    ctx.font='32px '+getComputedStyle(document.querySelector('[aria-label="日本語"]')??document.body).fontFamily;
+    const glyph=ch=>{ctx.clearRect(0,0,48,48);ctx.fillText(ch,4,36);return canvas.toDataURL();};
+    return new Set(['内','観','語','あ','。','\u0378'].map(glyph)).size===6;
+  })()`),'Japanese glyphs must render distinctly before taking screenshots');
   await clickTab('home'); await text('最近の更新'); await text('Sample library'); await nav('/'); await text('最近の更新'); await screenshot('17-japanese-home');
   await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
   await clickTab('entry:reading'); await text('6作品'); await screenshot('25-shelf-ja');
   await click('絞り込み'); await text('6作品を表示'); await screenshot('26-filter-ja'); await click('閉じる');
   await click('リスト表示'); await screenshot('28-list-ja'); await click('タイル表示');
-  await click('The quiet sea'); await click('読み始める'); await text('港町に朝が来た');
+  await click('The quiet sea'); await click('最初から読む'); await text('港町に朝が来た');
   await click('表示と読書'); await click('縦書き'); await click('完了'); await pause(300); await screenshot('27-reading-ja');
   await press(`document.querySelector('[aria-label^="港町に朝"]')`, 'vertical chapter text');
   await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))');
@@ -310,6 +333,7 @@ try {
   await clickTab('more'); await click('Browse files'); await text('Repository files'); await click('objects');
   await click('guide'); await text('body.md'); await screenshot('37-files'); await click('body.md'); await text('Next steps');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/explore"','back to files');
+  await click('‹ Parent folder'); await text('guide');
   await click('Files'); await type('guide/body'); await click('Include subfolders'); await text('body.md');
   await screenshot('38-file-search');
   await nav('/'); await text('Sample library'); await clickTab('more'); await click('日本語'); await text('言語');

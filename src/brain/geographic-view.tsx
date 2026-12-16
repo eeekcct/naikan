@@ -1,3 +1,4 @@
+import {localStamp} from './instant';
 import {fieldName,timeFormat} from './activity-labels';
 import {MapControls,inset,bottomInset} from './map-controls';
 import {useLocalMap} from './offline-maps';
@@ -22,7 +23,7 @@ export function GeographicView({rows,columns,spec}:{rows:string[][];columns:Colu
  const metric=field??fields[0],current=points[index],row=current?rows[current.row]:undefined;
  const order=columns.findIndex(c=>c.name===spec.order_by);
  const stamp=row?.[order];
- const pointLabel=columns[order]?.type==='datetime'?stamp?.replace('T',' ').replace(/(?:[.]000)?Z$/,' UTC'):stamp;
+ const pointLabel=columns[order]?.type==='datetime'&&stamp?localStamp(stamp):stamp;
  const color=c.dark?'#6ddbc2':'#007563';
  const count=model.segments.reduce((n,s)=>n+s.length,0),project=useMemo(()=>geographicProjection(model.segments,width-inset,height-bottomInset(width),vp),[model,width,vp]);
  const local=useLocalMap(project,width,height);

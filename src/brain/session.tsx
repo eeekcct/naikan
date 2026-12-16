@@ -2,7 +2,7 @@ import {createContext,useCallback,useContext,useEffect,useRef,useState,type Reac
 import {AppState} from 'react-native';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
 import {armOpening,watchPrivacyLease,type PrivacyLease} from './privacy-core';
-import {bindPrivateReading} from './private-reading-session';
+import {bindPrivateReading,transferPositions} from './private-reading-session';
 import {snapshotStatus,type SnapshotStatus} from './snapshot-status';
 import {showcaseSource} from './showcase';
 import {openBrain,type Brain,type Source} from './model';
@@ -10,14 +10,14 @@ import {AccountSession,accountAvailable,type AccountView} from './account-sessio
 import {pendingConnection,openingFailureMessage,type ConnectionIssue,type ConnectionStage} from './connection-error';
 import {normalizeClientId} from './client-id';
 import {repositorySource} from './repository-source';
-import type {AuthorizedRepository} from './account-core';
+import {AccessRemoved,type AuthorizedRepository} from './account-core';
 import {clearIndexCache} from './index-cache';
 import {readSources,writeSources} from './source-storage';
 
 type Sample='sample'|'engineering';
 type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository;session?:{expiresAt:number;lease?:PrivacyLease;close():void}};
 type State={
- privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
+ refreshResult?:'current'|'updated'|'failed'|'canceled';privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
  configureAccount(value:string):void;login(id?:string):void;connecting?:string;opening?:ConnectionStage;refreshing:boolean;reloadAccount():void;cancelAccount():void;logout():void;
  openRepository(identity:string):void;library?:Library;busy:boolean;error?:string;connectionIssue?:ConnectionIssue;
  ready:boolean;storageWarning?:string;resetSources():void;demo():void;engineering():void;cancel():void;
@@ -31,6 +31,9 @@ export function LibraryProvider({children}:{children:ReactNode}){
  const [connectionIssue,setConnectionIssue]=useState<ConnectionIssue>();
  const [account,setAccount]=useState<AccountView>({signedIn:false,working:false,repositories:[]});const accountRef=useRef<AccountSession|null>(null);
  useEffect(()=>{if(!accountAvailable)return;const a=new AccountSession(setAccount);accountRef.current=a;void a.restore();return()=>{a.dispose();accountRef.current=null;};},[]);
+ const [refreshResult,result]=useState<State['refreshResult']>();
+ const staging=useRef<AbortController|null>(null);
+ const transport=useRef<AbortController|null>(null);
  const ref=useRef<AbortController|null>(null),readyRef=useRef(false);
  // Only the bundled Web preview remembers which sample to open.
  const load=useCallback(async(selection:Sample,persist=true)=>{
@@ -58,6 +61,48 @@ export function LibraryProvider({children}:{children:ReactNode}){
   });
   return()=>{live=false;readyRef.current=false;ref.current?.abort();};
  },[load]);
+ async function refresh(old:Library,repo:AuthorizedRepository,owner:AbortController){
+  const session=old.session,accountSession=accountRef.current;
+  if(!session||!accountSession||owner.signal.aborted||staging.current)return;
+  const c=new AbortController();
+  staging.current=c;setBusy(true);setRefreshing(true);result(undefined);
+  const abort=()=>c.abort();
+  owner.signal.addEventListener('abort',abort,{once:true});
+  const gate=pendingConnection(()=>{if(!c.signal.aborted)session.close();});
+  try{
+   const token=await accountSession.verifyOpen(repo,c.signal);
+   if(c.signal.aborted)return;
+   const source=await repositorySource(repo,token,c.signal,session.expiresAt,gate.close);
+   gate.check();
+   if(c.signal.aborted)return;
+   if(source.key===old.source.key){result('current');return;}
+   const brain=await openBrain(source);
+   gate.check();
+   if(c.signal.aborted)return;
+   if(Date.now()>=session.expiresAt)throw new AccessRemoved();
+   if(old.brain&&(!brain||old.brain.id!==brain.id))throw Error('Brain changed');
+   if(brain){
+    bindPrivateReading(brain,c.signal);
+    if(old.brain)transferPositions(old.brain,brain);
+    brain.onInvalid=()=>{if(!c.signal.aborted)session.close();};
+   }
+   gate.publish();
+   const previous=transport.current;
+   transport.current=c;
+   setLibrary({...old,source,brain,snapshot:snapshotStatus(source,Date.now())});
+   previous?.abort();
+   result('updated');
+  }catch(e){
+   if(c.signal.aborted)return;
+   const issue=gate.failure(e,'repository');
+   if(e instanceof AccessRemoved||openingFailureMessage(issue)==='Unable to open authorized Brain. Check GitHub access.'||issue.reason==='Unexpected GitHub response URL')session.close();
+   else result('failed');
+  }finally{
+   if(transport.current!==c)c.abort();
+   owner.signal.removeEventListener('abort',abort);
+   if(staging.current===c){staging.current=null;setRefreshing(false);setBusy(false);}
+  }
+ }
  function closeLibrary(){
   ref.current?.abort();setLibrary(undefined);setBusy(false);setError(undefined);setConnectionIssue(undefined);clearIndexCache();
  }
@@ -69,7 +114,11 @@ export function LibraryProvider({children}:{children:ReactNode}){
  // check. GitHub's public API visibility is not an authorization shortcut.
  async function openRepository(identity:string){
   if(!readyRef.current||!accountRef.current||!account.signedIn||account.working||busy||!account.repositories.some(r=>r.identity===identity))return;
-  ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setConnectionIssue(undefined);setBusy(true);
+  if(library?.repository?.identity===identity&&library.session&&ref.current)
+    return refresh(library,library.repository,ref.current);
+  ref.current?.abort();const c=new AbortController();ref.current=c;setLibrary(undefined);setError(undefined);setConnectionIssue(undefined);setBusy(true);result(undefined);
+  const stream=new AbortController();transport.current=stream;
+  c.signal.addEventListener('abort',()=>{transport.current?.abort();staging.current?.abort();staging.current=null;},{once:true});
   setConnecting(identity);setRefreshing(library?.repository?.identity===identity);setOpening('authorization');
   let stage:ConnectionStage='authorization';
   const gate=pendingConnection(issue=>{if(!c.signal.aborted){setLibrary(undefined);setBusy(false);clearIndexCache();setError('GitHub connection closed. Select an authorized repository again.');setConnectionIssue(issue);c.abort();}});
@@ -82,12 +131,12 @@ export function LibraryProvider({children}:{children:ReactNode}){
     if(c.signal.aborted)return;
    }
    stage='repository';setOpening(stage);
-   const source=await repositorySource(repo,token,c.signal,expiresAt,failure=>{if(!c.signal.aborted)gate.close(failure);});
+   const source=await repositorySource(repo,token,stream.signal,expiresAt,failure=>{if(transport.current===stream&&!c.signal.aborted)gate.close(failure);});
    if(c.signal.aborted)return;gate.check();stage='brain';setOpening(stage);
    const brain=await openBrain(source);if(c.signal.aborted)return;gate.check();
-   if(brain)brain.onInvalid=()=>{if(!c.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');setConnectionIssue({stage:'brain',reason:'Indexed metadata does not match canonical object'});c.abort();setBusy(false);}};
+   if(brain)brain.onInvalid=()=>{if(!stream.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');setConnectionIssue({stage:'brain',reason:'Indexed metadata does not match canonical object'});c.abort();setBusy(false);}};
    gate.publish();
-   if(brain)bindPrivateReading(brain,c.signal);
+   if(brain)bindPrivateReading(brain,stream.signal);
    setLibrary({source,brain,repository:repo,session:{expiresAt,lease,close:gate.close},snapshot:snapshotStatus(source,Date.now())});
   }catch(e){if(!c.signal.aborted){const issue=gate.failure(e,stage);setError(openingFailureMessage(issue));setConnectionIssue(issue);c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
@@ -116,14 +165,17 @@ export function LibraryProvider({children}:{children:ReactNode}){
  }
  return <Context.Provider value={{
   privacy,account,accountAvailable,accountEnabled:!!account.clientId&&!account.configurationBlocked,configureAccount,
-  connecting,opening,refreshing,login:id=>{if(!busy&&!account.signedIn){if(id===undefined)void accountRef.current?.login();else void accountRef.current?.signInWithClient(id);}},
+  connecting,opening,refreshing,refreshResult,login:id=>{if(!busy&&!account.signedIn){if(id===undefined)void accountRef.current?.login();else void accountRef.current?.signInWithClient(id);}},
   reloadAccount:()=>{closeLibrary();void accountRef.current?.reload();},
   cancelAccount:()=>accountRef.current?.cancel(),
   logout:()=>{closeLibrary();void accountRef.current?.logout();},
   openRepository:identity=>{void openRepository(identity);},
   library,busy,error,connectionIssue,ready,storageWarning,resetSources,
   demo:()=>choose('sample'),engineering:()=>choose('engineering'),
-  cancel:()=>cancelConnection(ref.current)
+  cancel:()=>{
+   if(staging.current){staging.current.abort();staging.current=null;result('canceled');setRefreshing(false);setBusy(false);}
+   else cancelConnection(ref.current);
+  }
  }}>{children}</Context.Provider>;
 }
 export function useLibrary(){const s=useContext(Context);if(!s)throw Error('Library provider missing');return s;}

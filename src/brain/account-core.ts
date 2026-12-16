@@ -13,6 +13,7 @@ export function decodeAccount(raw:string|null,clientId:string):Account|null{
  return {version:1,clientId,credentials:{accessToken:appAccessToken(c.accessToken),refreshToken:c.refreshToken,expiresAt:c.expiresAt,refreshExpiresAt:c.refreshExpiresAt}};
 }
 export function encodeAccount(value:Account){const raw=JSON.stringify(value);decodeAccount(raw,value.clientId);return raw;}
+export class AccessRemoved extends Error {}
 export async function authorizedRepositories(fetch:GitHubFetch,token:string,signal:AbortSignal):Promise<AuthorizedRepository[]>{
  const authorization='Bearer '+appAccessToken(token);
  async function get(path:string){
@@ -20,11 +21,12 @@ export async function authorizedRepositories(fetch:GitHubFetch,token:string,sign
   const url='https://api.github.com'+path,c=new AbortController(),abort=()=>c.abort();signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();const timer=setTimeout(abort,15000);
   try{
    const r=await fetch(url,{method:'GET',headers:{Authorization:authorization,Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28','Cache-Control':'no-store'},credentials:'omit',redirect:'error',signal:c.signal});
+   if([401,403,404].includes(r.status))throw new AccessRemoved('GitHub request denied');
    if(!r.ok||r.redirected||r.url!==url||!r.body)throw Error('GitHub request denied');
    const reader=r.body.getReader(),parts:Uint8Array[]=[];let n=0;
    try{while(true){const {done,value}=await reader.read();if(done)break;if(value){n+=value.length;if(n>2*1024*1024)throw Error('Response too large');parts.push(value);}}if(c.signal.aborted)throw Error('Request canceled or timed out');}finally{c.abort();try{await reader.cancel();}catch{/* closed */}}
    if(signal.aborted)throw Error('Canceled');const bytes=new Uint8Array(n);let at=0;for(const p of parts){bytes.set(p,at);at+=p.length;}const text=decodeUtf8(bytes);if(text===undefined)throw Error('Invalid response');return dict(JSON.parse(text));
-  }catch{throw Error('Could not verify authorized GitHub repositories');}finally{clearTimeout(timer);signal.removeEventListener('abort',abort);c.abort();}
+  }catch(error){if(error instanceof AccessRemoved)throw error;throw Error('Could not verify authorized GitHub repositories');}finally{clearTimeout(timer);signal.removeEventListener('abort',abort);c.abort();}
  }
  const ids:number[]=[];
  for(let page=1;page<=5;page++){

@@ -34,6 +34,11 @@ jobs:
       - run: bun --no-env-file run lint
       - run: bun --no-env-file test
       - run: bun --no-env-file x --no-install expo export --platform web
+      - name: Install Japanese glyphs for visual tests
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+          fc-match -f '%{family}' 'sans-serif:lang=ja' | grep -i 'Noto'
       - name: Browser smoke and synthetic screenshots
         shell: bash
         run: |

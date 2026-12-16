@@ -1,18 +1,19 @@
+import {TabMemory,type ViewMemory} from './tab-memory';
 import {HomeDrag} from './home-drag';
 import {ReadingOptions} from './reading-style';
 import {normalizeClientId} from './client-id';
 import {Browse} from './browse';
-import {Empty,Input,Pill,Sheet,Skeleton,useLabel,row} from './controls';
+import {SheetHost,Empty,Input,Pill,Sheet,Skeleton,useLabel,row} from './controls';
 import {normalize} from './catalog';
 import {bodySearch} from './body-search';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {hasLegacyCopies,deleteLegacyCopies} from './source-storage';
 import {useLanguage} from './language';
-import {useEffect,useMemo,useRef,useState} from 'react';
-import {AccessibilityInfo,Alert,Image,Linking,Pressable,Text,TextInput,View} from 'react-native';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {BackHandler,Platform,AccessibilityInfo,Alert,Image,Linking,Pressable,Text,TextInput,View} from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
 import {Glyph,SectionTitle,QuietRow} from './design';
-import {router} from 'expo-router';
+import {router,useFocusEffect} from 'expo-router';
 import {useLibrary} from './session';
 import {openVerification,copyVerificationCode} from './account-session';
 import type {ConnectionStage} from './connection-error';
@@ -26,8 +27,13 @@ import {readHome,writeHome} from './home-storage';
 
 function Section({title}:{title:string}){return <SectionTitle>{title}</SectionTitle>;}
 function LanguageSettings(){const {t,preference,choose,warning}=useLanguage(),c=useColors();return <><Section title={t('Language')}/><View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>{(['system','ja','en'] as const).map(p=><Pressable key={p} accessibilityRole="button" accessibilityState={{selected:preference===p}} onPress={()=>choose(p)} style={{backgroundColor:preference===p?c.accent:c.fill,padding:12,minHeight:44,borderRadius:9}}><Text style={{color:preference===p?c.onAccent:c.fg}}>{p==='system'?t('System'):p==='ja'?'日本語':'English'}</Text></Pressable>)}</View>{warning?<Copy muted>{t(warning)}</Copy>:null}</>;}
-function ClientIdSettings(){const {t}=useLanguage();const s=useLibrary(),c=useColors(),[draft,setDraft]=useState(s.account.clientId??'');
- return <View style={{gap:8}}><Copy muted size={12}>{t('Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.')}</Copy><TextInput accessibilityLabel={t('GitHub App Client ID')} value={draft} onChangeText={setDraft} editable={!!s.account.configurationReady&&!s.account.working&&!s.busy} autoCapitalize="none" autoCorrect={false} maxLength={100} placeholder="GitHub App Client ID" placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:8}}/>{s.account.configurationReady&&!s.account.working&&!s.busy?<><Action label={t('Save Client ID')} onPress={()=>s.configureAccount(draft)}/>{s.account.clientId||s.account.configurationBlocked?<Action label={t('Remove Client ID')} onPress={()=>{setDraft('');s.configureAccount('');}}/>:null}<Copy muted size={12}>{t('Changing or removing the Client ID signs out the current account on this device.')}</Copy></>:<Copy muted>{t('Loading…')}</Copy>}</View>;
+function ClientIdSettings(){const {t}=useLanguage(),l=useLabel();const s=useLibrary(),c=useColors(),[draft,setDraft]=useState(s.account.clientId??'');
+ let id='';
+ try{id=normalizeClientId(draft);}catch{/* Display validation next to this input. */}
+ const changed=!!id&&id!==s.account.clientId;
+ return <View style={{gap:8}}><Copy muted size={12}>{t('Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.')}</Copy><TextInput accessibilityLabel={t('GitHub App Client ID')} value={draft} onChangeText={setDraft} editable={!!s.account.configurationReady&&!s.account.working&&!s.busy} autoCapitalize="none" autoCorrect={false} maxLength={100} placeholder="GitHub App Client ID" placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:12,borderRadius:8}}/>
+ {draft&&!id?<Text accessibilityLiveRegion="polite" style={{color:c.fg}}>{l('Check the Client ID. A numeric App ID cannot be used.','Client IDを確認してください。数字だけのApp IDは使えません。')}</Text>:null}
+ {s.account.configurationReady&&!s.account.working&&!s.busy?<><Pressable accessibilityRole="button" disabled={!changed} accessibilityState={{disabled:!changed}} onPress={()=>s.configureAccount(id)} style={{minHeight:44,justifyContent:'center',borderRadius:9,backgroundColor:c.fill,paddingHorizontal:14}}><Text style={{color:changed?c.accent:c.muted}}>{t('Save Client ID')}</Text></Pressable>{s.account.clientId||s.account.configurationBlocked?<Action label={t('Remove Client ID')} onPress={()=>{setDraft('');s.configureAccount('');}}/>:null}<Copy muted size={12}>{t('Changing or removing the Client ID signs out the current account on this device.')}</Copy></>:<Copy muted>{t('Loading…')}</Copy>}</View>;
 }
 function DeviceChallenge({code}:{code:string}){
  const {t}=useLanguage(),c=useColors();
@@ -109,17 +115,22 @@ function Connect(){
  {a.userCode?<DeviceChallenge key={a.userCode} code={a.userCode}/>:<Skeleton/>}
  {!a.signingOut?<Pill title={t('Cancel GitHub operation')} press={s.cancelAccount}/>:null}</>
  :a.signedIn?<><Section title={l('Choose a repository','リポジトリを選択')}/>
- {s.error?<><Copy>{t(s.error)}</Copy>{current&&s.connectionIssue?<Pill title={l('Retry · ','再試行 · ')+current.name} press={()=>s.openRepository(current.identity)}/>:null}{s.connectionIssue?<><Pill title={t('Connection diagnostics')} press={()=>explain(!details)}/>{details?<ConnectionIssuePanel/>:null}</>:null}</>:null}
+ {s.error==='Connection canceled'?<><Copy>{t(s.error)}</Copy><Pill title={l('Reload list','一覧を再読み込み')} press={s.reloadAccount}/></>:s.error?<><Copy>{t(s.error)}</Copy>{current&&s.connectionIssue?<Pill title={l('Retry · ','再試行 · ')+current.name} press={()=>s.openRepository(current.identity)}/>:null}{s.connectionIssue?<><Pill title={t('Connection diagnostics')} press={()=>explain(!details)}/>{details?<ConnectionIssuePanel/>:null}</>:null}</>:null}
  <RepositoryList/><AccountPanel/></>:<>
  <Text accessibilityRole="header" style={{marginTop:22,fontWeight:'600',fontSize:24,color:c.fg}}>{l('Connect to GitHub','GitHub 接続')}</Text>
  <Copy muted size={14}>{t('Sign in with your GitHub App to open an authorized repository.')}</Copy>
  {input?<View style={{gap:8}}>
  <Copy size={13}>GitHub App Client ID</Copy>
+ <Copy muted size={13}>{l('Enter only the public Client ID. Never enter a secret.','公開Client IDのみ入力してください。Client Secretは不要です。')}</Copy>
  <TextInput accessibilityLabel={t('GitHub App Client ID')} value={draft} onChangeText={v=>{set(v);warn(false)}} autoCapitalize="none" autoCorrect={false} maxLength={100} placeholder="Client ID" placeholderTextColor={c.muted} style={{color:c.fg,backgroundColor:c.fill,padding:14,borderRadius:10}} onSubmitEditing={submit}/>
  {invalid?<Copy muted size={13}>{t('Invalid GitHub App Client ID')}</Copy>:null}</View>:<QuietRow icon="settings" label={l('Change Client ID','Client ID を変更')} onPress={()=>editing(true)}/>}
  <Pill wide active title={l('Sign in to GitHub','GitHub でログイン')} press={submit}/>
  <QuietRow label={l('How to create a GitHub App','GitHub App の作成手順')} icon="document" onPress={()=>expand(!help)}/>
- {help?<><Copy muted size={13}>GitHub → Settings → Developer settings → GitHub Apps → New GitHub App</Copy><Copy size={14}>{t('Create your own read-only GitHub App, enable Device Flow and install it on the repositories you choose. Enter only its public Client ID.')}</Copy><Copy muted size={13}>{l('Grant only read access to Contents and Metadata.','Contents と Metadata の読み取りだけを許可します。')}</Copy></>:null}
+ {help?<View style={{gap:10}}>
+   <Copy size={14}>{l('1. Create an app under GitHub → Settings → Developer settings → GitHub Apps → New GitHub App.','1. GitHubの Settings → Developer settings → GitHub Apps → New GitHub App でアプリを作成します。')}</Copy>
+   <Copy size={14}>{l('2. Enable Device Flow. Allow only read access to Contents and Metadata.','2. Device Flowを有効にし、ContentsとMetadataに読み取り権限だけを付けます。')}</Copy>
+   <Copy size={14}>{l('3. Use Install App to select your repository. Copy the public Client ID from General and sign in here.','3. Install Appで対象リポジトリを選びます。Generalの公開Client IDをコピーし、この画面でログインします。')}</Copy>
+ </View>:null}
  <Copy muted size={12}>{t('Preview authentication. Use a test account and repositories until device checks pass.')}</Copy>
  {a.error?<Action label={t('Sign out of GitHub on this device')} onPress={s.logout}/>:null}</>}
  {a.error?<Copy muted size={13}>{t(a.error)}</Copy>:null}
@@ -187,7 +198,7 @@ function PreviewTabs({tabs}:{tabs:Tab[]}){
     <Text numberOfLines={1} style={{fontSize:11,color:c.fg}}>{x.label}</Text></View>)}
  </View>;
 }
-function SourceSettings({top=false}:{top?:boolean}){
+function SourceSettings({top=false}:{top?:boolean}){const l=useLabel();
  const {t}=useLanguage(),s=useLibrary(),c=useColors(),[reset,setReset]=useState(false);
  const selected=s.library?.repository;
  return <>
@@ -203,7 +214,13 @@ function SourceSettings({top=false}:{top?:boolean}){
     <Copy muted size={12}>{t("Content is loaded on demand. Refresh to check for changes.")}</Copy>
    </>:null}
   </View>
-  {s.ready&&!s.busy&&selected?<Action label={t("Refresh snapshot")} onPress={()=>s.openRepository(selected.identity)}/>:null}
+   {selected&&s.busy&&s.refreshing?<View style={row}><Copy>{l('Checking for updates…','更新を確認中…')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>:null}
+ {selected&&s.refreshResult?<Copy muted size={13}>{({
+ current:l('Already up to date','最新の状態です'),updated:l('Updated. Positions kept for unchanged indexed texts.','更新しました。変更のない索引付き作品の読書位置を引き継ぎました。'),
+ failed:l('Update failed. Previous content is still open.','更新できませんでした。前の内容を表示しています。'),
+ canceled:l('Update canceled','更新をキャンセルしました')
+ })[s.refreshResult]}</Copy>:null}
+ {s.ready&&!s.busy&&selected?<Action label={t("Refresh snapshot")} onPress={()=>s.openRepository(selected.identity)}/>:null}
   </>:null}
   {top?null:s.ready&&!s.busy?<>
    {s.accountAvailable?<><AccountPanel/><LegacyCleanup/></>:<>
@@ -246,11 +263,11 @@ export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeS
  },[b,t]);
  return <Browse scope={b} items={objects}
   render={(results,_,record)=><Objects items={results} record={record}/>}
-  body={q=><BodySearchPanel key={q} b={b} q={q}/>} home={<>
- <Pressable accessibilityRole="button" accessibilityLabel={t("Switch Brain")} onPress={()=>s.accountAvailable?show(true):onMore} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:3}}><Text style={{color:c.muted,fontSize:12}}>{t("Current Brain")}</Text><Text accessibilityRole="header" style={{color:c.fg,fontSize:25,fontWeight:'600',letterSpacing:-.6}} numberOfLines={2}>{b.title}</Text></View><View style={{padding:9,backgroundColor:c.fill,borderRadius:20}}><Glyph name="down" size={20} color={c.muted}/></View></Pressable>
+  body={q=><BodySearchPanel key={q} b={b} q={q}/>} home={select=><>
+ <Pressable accessibilityRole="button" accessibilityLabel={t("Switch Brain")} onPress={()=>s.accountAvailable?show(true):onMore()} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:3}}><Text style={{color:c.muted,fontSize:12}}>{t("Current Brain")}</Text><Text accessibilityRole="header" style={{color:c.fg,fontSize:25,fontWeight:'600',letterSpacing:-.6}} numberOfLines={2}>{b.title}</Text></View><View style={{padding:9,backgroundColor:c.fill,borderRadius:20}}><Glyph name="down" size={20} color={c.muted}/></View></Pressable>
  {picker?<Sheet title={l("Switch Brain","Brain を切り替え")} close={()=>show(false)}><RepositoryList compact/></Sheet>:null}
  {issues(b)?<Copy muted size={13}>{l('Some navigation links are unavailable. See More for details.','一部のリンクを開けません。詳しくは「その他」をご覧ください。')}</Copy>:null}
- {sections.map(id=><View key={id}>{id==='stats'?<View style={{flexDirection:'row',paddingVertical:10,borderBottomWidth:1,borderTopWidth:1,borderColor:c.line}}>{stats.map((x,i)=><View key={x.label} style={{flex:1,gap:5,paddingLeft:i===0?0:14,borderLeftWidth:i===0?0:1,borderColor:c.line}}><Text style={{color:c.fg,fontSize:27,fontWeight:'500',fontVariant:['tabular-nums'],letterSpacing:-.8}}>{x.n}</Text><Copy muted size={12}>{x.label}</Copy></View>)}</View>:id==='recent'?<View style={{gap:4}}><SectionTitle detail={t("Latest 4")}>{t("Recent updates")}</SectionTitle><Objects items={recent}/></View>:<HomeCollections b={b} items={collections}/>}</View>)}
+ {sections.map(id=><View key={id}>{id==='stats'?<View style={{flexDirection:'row',paddingVertical:10,borderBottomWidth:1,borderTopWidth:1,borderColor:c.line}}>{stats.map((x,i)=><Pressable accessibilityRole="button" accessibilityLabel={x.label+' · '+x.n} onPress={()=>select(i)} key={x.label} style={{flex:1,gap:5,paddingLeft:i===0?0:14,borderLeftWidth:i===0?0:1,borderColor:c.line}}><Text style={{color:c.fg,fontSize:27,fontWeight:'500',fontVariant:['tabular-nums'],letterSpacing:-.8}}>{x.n}</Text><Copy muted size={12}>{x.label}</Copy></Pressable>)}</View>:id==='recent'?<View style={{gap:4}}><SectionTitle detail={t("Latest 4")}>{t("Recent updates")}</SectionTitle><Objects items={recent}/></View>:<HomeCollections b={b} items={collections}/>}</View>)}
  </>}/>;}
 const sectionNames={stats:'Knowledge statistics',recent:'Recent updates',collections:'Collections'} as const;
 function HomeEditor({sections,onSave,sessionOnly=false}:{sections:HomeSection[];sessionOnly?:boolean;onSave(next:HomeSection[]):Promise<void>}){
@@ -279,6 +296,10 @@ function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair
  async function savePins(next:Tab[]){if(!b.source.sessionOnly)await writeTabs(key,encodePins(b,next));setTabs(next);setEditing(false);replace(undefined);}
  useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readTabs(key)).then(raw=>{if(!live)return;const saved=readPins(b,raw);if(saved)setTabs(saved);else if(raw!==null&&raw!=='null')setWarning('Saved tabs are invalid; using defaults.');},()=>{if(live)setWarning('Could not load saved tabs.');}).finally(()=>{if(live)setReady(true);});return()=>{live=false;};},[key,b]);
  useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readHome(key)).then(raw=>{if(!live)return;const value=decodeHome(raw);if(value)setHome(value);else if(raw!==null)setHomeWarning('Saved home preferences are invalid; using defaults.');},()=>{if(live)setHomeWarning('Could not load home preferences.');}).finally(()=>{if(live)setHomeReady(true);});return()=>{live=false;};},[key,b.source.sessionOnly]);
+ const [memory]=useState(()=>new Map<string,ViewMemory>());
+ const slot=selected==='extra'&&extra?tabId(extra):selected;
+ const view=useMemo(()=>memory.get(slot)??new Map<string,unknown>(),[memory,slot]);
+ useEffect(()=>{memory.delete(slot);memory.set(slot,view);if(memory.size>16)memory.delete(memory.keys().next().value!);},[memory,slot,view]);
  const registerShelf=useShelfRegistration();
  useEffect(()=>{
   if(!registerShelf||!ready)return;
@@ -293,10 +314,28 @@ function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair
   }});
   return ()=>registerShelf();
  },[b,tabs,ready,registerShelf]);
+ const [discard,askDiscard]=useState<string>();
+ const displayed=selected==='extra'?'more':selected;
+ const leave=useCallback((id:string)=>{
+   if(editing||editingHome){askDiscard(id);return;}
+   setSelected(id);replace(undefined);
+ },[editing,editingHome]);
+ useFocusEffect(useCallback(()=>{
+   if(Platform.OS!=='android'||(!editing&&!editingHome&&selected!=='extra'))return;
+   const sub=BackHandler.addEventListener('hardwareBackPress',()=>{leave('more');return true;});
+   return ()=>sub.remove();
+ },[editing,editingHome,selected,leave]));
  const entries=[{id:'home',label:t('Home'),icon:'home' as const},...tabs.map(t=>({id:tabId(t),label:t.label,icon:t.icon})),{id:'more',label:t('More'),icon:'more' as const}];
  const chosen=selected==='extra'?extra:tabs.find(t=>tabId(t)===selected),target=chosen?resolveTab(b,chosen):null;
- return <SafeAreaView style={{flex:1,backgroundColor:c.bg}} edges={['top','bottom','left','right']}><HistoryOrigin.Provider value={selected}><Screen key={selected+(editing?'edit':editingHome?'setup':'')}>{selected==='home'?<Home b={b} sections={home} onMore={()=>setSelected('more')}/>:selected==='more'?editingHome?<HomeEditor sections={home} sessionOnly={!!b.source.sessionOnly} onSave={async next=>{if(!b.source.sessionOnly)await writeHome(key,JSON.stringify(next));setHome(next);setHomeWarning('');setEditingHome(false);}}/>:editing?<Editor b={b} tabs={tabs.filter(x=>tabId(x)!==repair)} replacing={!!repair} onSave={savePins}/>:<><SourceSettings top/><QuickBrowse b={b}/><NavigationIssues b={b}/>{(b.entryPoints??[]).filter(e=>!e.unavailable&&!tabs.some(t=>t.entry===e.id&&resolveTab(b,t))).map(e=><Action key={e.id} label={e.label} onPress={()=>{setExtra(entryTab(b,e));setSelected('extra');}}/>)}{ready?<><Section title={t("Navigation")}/>{process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1'&&!b.source.sessionOnly?<Action label={t('Independent tab preview')} onPress={()=>router.push('/workspace/home')}/>:null}{homeReady?<QuietRow label={t("Edit home")} icon="grid" onPress={()=>setEditingHome(true)}/>:null}{homeWarning?<Copy muted>{t(homeWarning)}</Copy>:null}{b.source.sessionOnly?<Copy muted size={12}>{t("Tab preferences are session-only.")}</Copy>:null}<QuietRow label={t("Edit tabs")} icon="grid" onPress={()=>setEditing(true)}/><QuietRow label={t("Use Brain defaults")} icon="refresh" onPress={()=>{const next=defaultTabs(b);(b.source.sessionOnly?Promise.resolve():writeTabs(key,'null')).then(()=>{setTabs(next);setWarning('');},()=>setWarning('Could not reset tabs.'));}}/></>:<Copy muted>{t("Loading preferences…")}</Copy>}{warning?<Copy muted>{t(warning)}</Copy>:null}<ReadingOptions settings/><SourceSettings/></>:target?<ViewBoundary key={selected}>{target.object.status!=='active'?<Copy muted size={12}>{target.object.status}</Copy>:null}{target.projection?<ViewPanel b={b} o={target.object} index={-1} projectionId={target.projection}/>:target.index===undefined?<ObjectDetail b={b} o={target.object}/>:<ViewPanel b={b} o={target.object} index={target.index}/>}</ViewBoundary>:<><Copy muted>{t("This tab is unavailable. Its target may have been removed.")}</Copy><Pill title={l('Choose a new destination','リンク先を選び直す')} press={()=>{replace(selected);setSelected('more');setEditing(true);}}/>
+ return <SafeAreaView style={{flex:1,backgroundColor:c.bg}} edges={['top','bottom','left','right']}><SheetHost><HistoryOrigin.Provider value={selected}><TabMemory.Provider value={editing||editingHome?undefined:view}><Screen key={slot+(editing?'edit':editingHome?'setup':'')}>
+ {selected==='extra'?<View style={row}><Pill title={'‹ '+t('More')} press={()=>leave('more')}/><Text numberOfLines={2} style={{flex:1,color:c.fg,fontSize:16,fontWeight:'600'}}>{extra?.label}</Text></View>:null}
+ {editing||editingHome?<Pill title={t('Cancel')} press={()=>leave('more')}/>:null}
+ {discard?<Sheet title={l('Discard unsaved edits?','編集中の変更を破棄しますか？')} close={()=>askDiscard(undefined)}>
+   <Pill wide active title={l('Keep editing','編集を続ける')} press={()=>askDiscard(undefined)}/>
+   <Pill wide title={l('Discard edits','変更を破棄')} press={()=>{setEditing(false);setEditingHome(false);replace(undefined);setSelected(discard);askDiscard(undefined);}}/>
+ </Sheet>:null}
+ {selected==='home'?<Home b={b} sections={home} onMore={()=>setSelected('more')}/>:selected==='more'?editingHome?<HomeEditor sections={home} sessionOnly={!!b.source.sessionOnly} onSave={async next=>{if(!b.source.sessionOnly)await writeHome(key,JSON.stringify(next));setHome(next);setHomeWarning('');setEditingHome(false);}}/>:editing?<Editor b={b} tabs={tabs.filter(x=>tabId(x)!==repair)} replacing={!!repair} onSave={savePins}/>:<><SourceSettings top/><QuickBrowse b={b}/><NavigationIssues b={b}/>{(b.entryPoints??[]).filter(e=>!e.unavailable&&!tabs.some(t=>t.entry===e.id&&resolveTab(b,t))).map(e=><Action key={e.id} label={e.label} onPress={()=>{setExtra(entryTab(b,e));setSelected('extra');}}/>)}{ready?<><Section title={t("Navigation")}/>{process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1'&&!b.source.sessionOnly?<Action label={t('Independent tab preview')} onPress={()=>router.push('/workspace/home')}/>:null}{homeReady?<QuietRow label={t("Edit home")} icon="grid" onPress={()=>setEditingHome(true)}/>:null}{homeWarning?<Copy muted>{t(homeWarning)}</Copy>:null}{b.source.sessionOnly?<Copy muted size={12}>{t("Tab preferences are session-only.")}</Copy>:null}<QuietRow label={t("Edit tabs")} icon="grid" onPress={()=>setEditing(true)}/><QuietRow label={t("Use Brain defaults")} icon="refresh" onPress={()=>{const next=defaultTabs(b);(b.source.sessionOnly?Promise.resolve():writeTabs(key,'null')).then(()=>{setTabs(next);setWarning('');},()=>setWarning('Could not reset tabs.'));}}/></>:<Copy muted>{t("Loading preferences…")}</Copy>}{warning?<Copy muted>{t(warning)}</Copy>:null}<ReadingOptions settings/><SourceSettings/></>:target?<ViewBoundary key={selected}>{target.object.status!=='active'?<Copy muted size={12}>{target.object.status}</Copy>:null}{target.projection?<ViewPanel b={b} o={target.object} index={-1} projectionId={target.projection}/>:target.index===undefined?<ObjectDetail b={b} o={target.object}/>:<ViewPanel b={b} o={target.object} index={target.index}/>}</ViewBoundary>:<><Copy muted>{t("This tab is unavailable. Its target may have been removed.")}</Copy><Pill title={l('Choose a new destination','リンク先を選び直す')} press={()=>{replace(selected);setSelected('more');setEditing(true);}}/>
   <Pill title={l('Remove tab','タブから外す')} press={()=>{void savePins(tabs.filter(x=>tabId(x)!==selected)).then(()=>setSelected('home'),()=>setWarning('Could not save tabs.'));}}/>
-  {warning?<Copy muted>{t(warning)}</Copy>:null}</>}{!editing&&!editingHome?<TabHistoryPanel key={selected} b={b} tab={selected}/>:null}</Screen></HistoryOrigin.Provider><View testID="brain-tab-bar" accessibilityRole="tablist" style={{flexDirection:'row',flexShrink:0,borderTopWidth:1,borderColor:c.line,backgroundColor:c.bg,paddingTop:5,paddingBottom:5}}>{entries.map(t=><Pressable key={t.id} accessibilityRole="tab" aria-selected={selected===t.id} accessibilityState={{selected:selected===t.id}} testID={'brain-tab-'+t.id} accessibilityLabel={t.label} onPress={()=>{setSelected(t.id);replace(undefined);setEditing(false);setEditingHome(false);}} style={{flex:1,alignItems:'center',justifyContent:'center',gap:3,minHeight:54,paddingHorizontal:2}}><View style={{paddingHorizontal:14,paddingVertical:5,borderRadius:18,backgroundColor:selected===t.id?c.fill:c.bg}}><Glyph name={t.icon} color={selected===t.id?c.fg:c.muted} size={23}/></View><Text numberOfLines={1} style={{color:selected===t.id?c.fg:c.muted,fontSize:11,fontWeight:selected===t.id?'600':'400'}}>{t.label}</Text></Pressable>)}</View></SafeAreaView>;
+  {warning?<Copy muted>{t(warning)}</Copy>:null}</>}{!editing&&!editingHome?<TabHistoryPanel key={selected} b={b} tab={selected}/>:null}</Screen></TabMemory.Provider></HistoryOrigin.Provider><View testID="brain-tab-bar" accessibilityRole="tablist" style={{flexDirection:'row',flexShrink:0,borderTopWidth:1,borderColor:c.line,backgroundColor:c.bg,paddingTop:5,paddingBottom:5}}>{entries.map(t=><Pressable key={t.id} accessibilityRole="tab" aria-selected={displayed===t.id} accessibilityState={{selected:displayed===t.id}} testID={'brain-tab-'+t.id} accessibilityLabel={t.label} onPress={()=>leave(t.id)} style={{flex:1,alignItems:'center',justifyContent:'center',gap:3,minHeight:54,paddingHorizontal:2}}><View style={{paddingHorizontal:14,paddingVertical:5,borderRadius:18,backgroundColor:displayed===t.id?c.fill:c.bg}}><Glyph name={t.icon} color={displayed===t.id?c.fg:c.muted} size={23}/></View><Text numberOfLines={1} style={{color:displayed===t.id?c.fg:c.muted,fontSize:11,fontWeight:displayed===t.id?'600':'400'}}>{t.label}</Text></Pressable>)}</View></SheetHost></SafeAreaView>;
 }
 export function Navigation(){const {t}=useLanguage();const s=useLibrary(),c=useColors(),b=s.library?.brain;if(s.accountAvailable&&(!s.account.signedIn||!s.library)){return <SafeAreaView style={{flex:1,backgroundColor:c.bg}}><Screen><Connect key={s.account.clientId??''}/></Screen></SafeAreaView>;}return b?<LibraryTabs key={scope(b)+':'+b.source.key} b={b}/>:<SafeAreaView style={{flex:1,backgroundColor:c.bg}}><Screen>{s.busy?<><Skeleton/>{s.ready?<Action label={t("Cancel")} onPress={s.cancel}/>:null}</>:null}{s.error?<Copy muted>{t(s.error)}</Copy>:null}{s.library?<><Heading>{s.library.source.label}</Heading><Action label={t("Browse files")} onPress={()=>router.push('/explore')}/></>:null}<SourceSettings/></Screen></SafeAreaView>;}

@@ -94,8 +94,17 @@ test('distance and map focus use the original source row across segments', () =>
   for (const invalid of ['', '-1', '15'])
     expect(routeAxis([points], [[invalid], ['10'], ['0']], column).axis).toEqual([0, 1, 2]);
 });
-test('activity weeks start Monday UTC across year boundaries', () => {
-  expect(timeGroup('2026-01-04T23:00:00Z', 'week')).toBe('2025-12-29');
-  expect(timeGroup('2026-01-01T01:00:00+09:00', 'month')).toBe('2025-12');
+test('activity weeks start Monday in the display zone across year boundaries', () => {
+  expect(timeGroup('2026-01-04', 'week')).toBe('2025-12-29');
+  expect(timeGroup('2026-01-01T01:00:00', 'month')).toBe('2026-01');
   expect(timeGroup('invalid', 'year')).toBe('');
+});
+
+test('search prioritizes normalized exact subjects and indexes translated event kinds',()=>{
+ const near=book('near', ['kubernetes']),exact=book('Kubernetes',[]),run=book('jog',[]);
+ run.raw.profiles={'brain:event':{version:1,data:{kind:'run'}}};
+ const data=catalog([near,exact,run],false);
+ const q='ＫＵＢＥＲＮＥＴＥＳ';
+ expect(ordered(evaluate(data,q,emptyFilter).matches,'default',q)[0].o).toBe(exact);
+ expect(evaluate(data,'ランニング',emptyFilter).matches.map(x=>x.o.id)).toEqual(['jog']);
 });

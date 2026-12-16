@@ -1,3 +1,4 @@
+import {localDay,deviceZone} from './instant';
 import { fieldName, metricTitle, intervalTitle, timeFormat } from './activity-labels';
 import { runDistanceColumn, runRows } from './runs';
 import { RunList } from './run-views';
@@ -61,7 +62,14 @@ export function ActivityView({
   const field = (runs && mode !== 'chart' ? undefined : chosen) ?? str(a.field),
     operation = str(a.operation);
   const config = { ...a, field, interval: range === 'year' ? 'month' : range === 'all' ? a.interval : 'day' };
-  const result = rollup(data, columns, config),
+  // Use the protocol's UTC reducer on calendar keys, preserving the original rows for routes and metrics.
+  const calendar = data.map(row=>{
+    if(!row[time])return row;
+    const copy=row.slice();
+    copy[time]=localDay(row[time])+'T00:00:00Z';
+    return copy;
+  });
+  const result = rollup(calendar, columns, config),
     total = metric(data, columns, field, operation);
 
   const format = operation === 'count' ? undefined : timeFormat(field, total.unit);
@@ -74,7 +82,7 @@ export function ActivityView({
     year: l('Year', '年'),
   };
   const selected = index === undefined ? undefined : data[index];
-  const date = (value: string) => (value ? new Date(value).toISOString().slice(0, 10) : '—');
+  const date = (value: string) => (value ? localDay(value) : '—');
   const columnIndex = columns.findIndex((c) => c.name === field);
   return (
     <>
@@ -108,7 +116,7 @@ export function ActivityView({
           )}
           <Text style={{ color: c.fg }}>
             {label ?? '—'}
-            {range === 'week' ? ' 〜' : ''} UTC
+            {range === 'week' ? ' 〜' : ''} {deviceZone()}
           </Text>
           {at > 0 ? (
             <Pill title="›" label={l('Later', '次の期間')} press={() => select(periods[at - 1])} />
@@ -149,7 +157,7 @@ export function ActivityView({
             unit={operation === 'count' ? undefined : result.buckets[0]?.unit}
             formatValue={format}
             title={intervalTitle(String(config.interval), field, language)}
-            note={result.missing ? 'UTC · ' + result.missing + t(' rows without time') : 'UTC'}
+            note={result.missing ? deviceZone()+' · ' + result.missing + t(' rows without time') : deviceZone()}
           />
           <Pill title={l('View records for this period', 'この期間の記録を見る')} press={() => show('list')} />
         </>

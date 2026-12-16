@@ -1,33 +1,17 @@
-import {useEffect,useMemo,useState} from 'react';
+import {usePageStart} from './viewer-controls';
+import {useCallback,useEffect,useMemo,useRef,useState} from 'react';
+import {useFocusEffect} from 'expo-router';
 import {ScrollView,Text,View} from 'react-native';
 import {Sheet,Input,Pill,useLabel,wrap} from './controls';
 import {QuietRow,SectionTitle,useColors} from './design';
 import {type Neighbor,attributes,entityKind,connections,occurrence,usage,usageRecords} from './entity-graph';
-import {nextLinks,eventRows,filterLinks,rolesOf,groupLabels,groupLinks,linkType} from './entity-view';
+import {combineNeighbors,nextLinks,eventRows,filterLinks,rolesOf,groupLabels,groupLinks,linkType} from './entity-view';
 import {UsageBudgetError} from './usage-records';
 import {excerpt} from './graph-excerpt';
 import {useOpenObject} from './tab-history-context';
 import type {Brain,Obj} from './model';
 
-const labels:Record<string,[string,string]>={
-  'hardware:ram':['RAM','メモリ'],technology:['Technology','技術'],service:['Service','サービス'],character:['Character','登場人物'],
-  'media-title':['Media title','作品名'],book:['Book','蔵書'],project:['Project','プロジェクト'],
-  concept:['Concept','概念'],work:['Work','作品'],record:['Record','記録'],preference:['Preference','好み'],
-  'life:request':['Request','申請'],'data:import':['Import','取り込み'],
-  'life:reservation':['Reservation','予約'],'life:selection':['Choice','選択'],
-  'tech:migration':['Migration','移行'],'tech:deployment':['Deployment','導入'],
-  'life:cancellation':['Cancellation','取消'],'tech:update':['Update','更新'],
-  item:['Item','個体'], 'product-model':['Product model','製品型'],organization:['Organization','組織'],
-  person:['Person','人物'],place:['Place','場所'],purchase:['Purchase','購入'],sale:['Sale','売却'],
-  transfer:['Transfer','譲渡'],run:['Run','ランニング'],use:['Use','使用'],failure:['Failure','故障'],
-  'brain:price':['Total price','取引総額'],'brain:distance':['Distance','距離'],
-  'brain:actor':['Actor','行為者'],'brain:instrument':['Equipment','使用したもの'],
-  'brain:item':['Item','対象'],'brain:from':['From','譲渡元'],'brain:to':['To','取得者'],
-  'brain:place':['Place','場所'],'brain:manufacturer':['Manufacturer','メーカー'],
-  'brain:instance-of':['Model','製品型'],'brain:candidate':['Candidate','比較候補'],
-  part_of:['Part of','所属'],dataset:['Dataset','データセット'],collection:['Collection','一覧'],page:['Page','ページ'],
-  references:['Reference','参照'],depends_on:['Depends on','依存先'],related_to:['Related','関連'],
-};
+import {labels} from './subject-labels';
 function Usage({b,items}:{b:Brain;items:Obj[]}){
   const l=useLabel(),c=useColors();
   const [attempt,start]=useState(0);
@@ -86,7 +70,9 @@ function label(l:Label,key:string){return Object.hasOwn(labels,key)?l(...labels[
 
 function roleName(l:Label,direction:Neighbor['direction'],role:string){
   if(role==='references')return direction==='in'?l('Referenced by','参照元'):l('References','参照先');
-  return (direction==='in'?'← ':'→ ')+label(l,role);
+  if(role==='part_of')return direction==='in'?l('Contains','所属する項目'):l('Part of','所属先');
+  if(role==='depends_on')return direction==='in'?l('Required by','依存元'):l('Depends on','依存先');
+  return (direction==='in'?l('Incoming · ','参照元 · '):l('Outgoing · ','参照先 · '))+label(l,role);
 }
 
 function Choices({value,options,choose,title}:{value:string;options:Map<string,string>;choose:(key:string)=>void;title:string}){
@@ -96,6 +82,10 @@ function Choices({value,options,choose,title}:{value:string;options:Map<string,s
     <Pill title={title+' · '+l('All','すべて')} active={!value} press={()=>choose('')}/>
     {[...options].map(([key,text])=><Pill key={key} title={text} active={value===key} press={()=>choose(key)}/>)}
   </ScrollView>;
+}
+
+function relationNames(l:Label,row:Neighbor){
+  return [...rolesOf([row]).values()].map(({direction,role})=>roleName(l,direction,role));
 }
 
 function roleOptions(l:Label,items:Neighbor[]){
@@ -109,28 +99,40 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
   const matched=useMemo(()=>filterLinks(links,kind,role,query),[links,kind,role,query]);
   const groups=useMemo(()=>groupLinks(o,matched),[o,matched]);
   const first=page*20;
-  return <View style={{gap:8}}>
-    <SectionTitle detail={String(matched.length)}>{l('Connections','つながり')}</SectionTitle>
+  const {ref:pageRef,top:pageTop}=usePageStart();
+  const [preview,peek]=useState<Obj>();
+  const pages=<Pages count={matched.length} page={page} go={n=>{show(n);pageTop();}}/>;
+  return <View ref={pageRef} collapsable={false} style={{gap:8}}>
+    {preview?<Sheet title={l('Preview','プレビュー')} close={()=>peek(undefined)}>
+      <SectionTitle>{preview.title}</SectionTitle>
+      {preview.summary?<Text style={{color:c.fg}}>{preview.summary}</Text>:null}
+      <Text style={{color:c.muted}}>{preview.tags.join(' · ')}</Text>
+      <Pill wide active title={l('Open details','詳細を開く')} press={()=>{peek(undefined);open(preview.id);}}/>
+    </Sheet>:null}
+    <SectionTitle detail={matched.length+' / '+links.length}>{l('Connections','つながり')}</SectionTitle>
     <Choices title={l('Type','種類')} value={kind} options={new Map([...types].map(key=>[key,label(l,key)]))}
       choose={key=>{choose(key);show(0);}}/>
     <Choices title={l('Role','役割')} value={role} options={roleOptions(l,links)}
       choose={key=>{assign(key);show(0);}}/>
     {links.length>12?<Input label={l('Find a connection','つながりを検索')} value={query} change={q=>{change(q);show(0);}}/>:null}
     {!matched.length?<Text style={{color:c.muted}}>{l('No matching connections','条件に合うつながりはありません')}</Text>:null}
-    <Pages count={matched.length} page={page} go={show}/>
+    {kind||role||query?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{choose('');assign('');change('');show(0);}}/>:null}
+    {pages}
     {groups.map(({key,items,start})=>{
       if(start+items.length<=first||start>=first+20)return null;
       return <View key={key} style={{gap:5}}>
         <SectionTitle detail={groups.length>1?String(items.length):undefined}>{l(groupLabels[key][0],groupLabels[key][1])}</SectionTitle>
-        {items.slice(Math.max(0,first-start),first+20-start).map(({item,direction,roles})=>
-          <View key={direction+':'+item.id}>
-            <QuietRow label={item.title} detail={[label(l,linkType(item)),...roles.map(r=>roleName(l,direction,r))].join(' · ')}
-              onPress={()=>open(item.id)}/>
-            {entityKind(o)&&direction==='in'&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
+        {items.slice(Math.max(0,first-start),first+20-start).map(entry=>{
+          const {item,direction}=entry;
+          return <View key={direction+':'+item.id}>
+            <QuietRow label={item.title} detail={[label(l,linkType(item)),...relationNames(l,entry)].join(' · ')}
+              onPress={()=>peek(item)}/>
+            {entityKind(o)&&(direction==='in'||entry.opposite)&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
               ?<SourcePreview b={b} item={item} target={o.id}/>:null}
-          </View>)}
+          </View>;})}
       </View>;
     })}
+    {pages}
   </View>;
 }
 
@@ -139,11 +141,13 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
   const [filter,select]=useState(''),[role,assign]=useState(''),[page,more]=useState(0),[oldest,sort]=useState(false);
   const kinds=useMemo(()=>new Set(history.map(x=>occurrence(x.item).kind)),[history]);
   const rows=useMemo(()=>eventRows(history,filter,role,oldest),[history,filter,role,oldest]);
+  const {ref:pageRef,top:pageTop}=usePageStart();
+  const pages=<Pages count={rows.length} page={page} go={n=>{more(n);pageTop();}}/>;
   const heading=['item','product-model'].includes(entity)?l('Equipment history','機材の履歴'):
     ['place','organization'].includes(entity)?l('Place and organization history','場所・事業者に関する記録'):
     l('History','関連する出来事');
-  return <View style={{gap:8}}>
-    <SectionTitle detail={String(rows.length)}>{heading}</SectionTitle>
+  return <View ref={pageRef} collapsable={false} style={{gap:8}}>
+    <SectionTitle detail={rows.length+' / '+history.length}>{heading}</SectionTitle>
     <Choices title={l('Event','出来事')} value={filter} options={new Map([...kinds].map(key=>[key,label(l,key)]))}
       choose={kind=>{select(kind);more(0);}}/>
     <Choices title={l('Role','役割')} value={role} options={roleOptions(l,history)}
@@ -153,13 +157,15 @@ function History({entity,history}:{entity:string;history:Neighbor[]}){
       <Pill title={l('Oldest first','古い順')} active={oldest} press={()=>{sort(true);more(0);}}/>
     </View>:null}
     {!rows.length?<Text style={{color:c.muted}}>{l('No matching events','条件に合う出来事はありません')}</Text>:null}
-    <Pages count={rows.length} page={page} go={more}/>
-    {rows.slice(page*20,(page+1)*20).map(({item,roles})=>{
-      const event=occurrence(item);
+    {filter||role?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{select('');assign('');more(0);}}/>:null}
+    {pages}
+    {rows.slice(page*20,(page+1)*20).map(row=>{
+      const {item}=row,event=occurrence(item);
       return <QuietRow key={item.id} label={item.title}
-        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...roles.map(r=>label(l,r))].join(' · ')}
+        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...relationNames(l,row)].join(' · ')}
         onPress={()=>open(item.id)}/>;
     })}
+    {pages}
   </View>;
 }
 
@@ -168,25 +174,43 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
   const [path,setPath]=useState<Neighbor[]>([]);
   const [query,change]=useState(''),[page,show]=useState(0),[kind,choose]=useState('');
   const current=path.at(-1)?.item??root;
-  const next=useMemo(()=>nextLinks(b,root,path),[b,root,path]);
+  const next=useMemo(()=>combineNeighbors(nextLinks(b,root,path)),[b,root,path]);
   const options=useMemo(()=>new Set(next.map(row=>linkType(row.item))),[next]);
   const matches=useMemo(()=>filterLinks(next,kind,'',query),[next,kind,query]);
+  type Frame={query:string;kind:string;page:number;offset:number;row:string};
+  const frames=useRef<Frame[]>([]),offset=useRef(0);
+  const [focused,focus]=useState(true);
+  const [restored,highlight]=useState('');
+  useFocusEffect(useCallback(()=>{
+    focus(true);
+    return ()=>focus(false);
+  },[]));
   function move(steps:Neighbor[]){
-    change('');choose('');show(0);setPath(steps);
+    const depth=steps.length;
+    if(depth>path.length){
+      frames.current.push({query,kind,page,offset:offset.current,row:steps[depth-1].item.id});
+      offset.current=0;highlight('');change('');choose('');show(0);
+    }else{
+      const frame=frames.current[depth];
+      frames.current.length=depth;
+      highlight(frame.row);change(frame.query);choose(frame.kind);show(frame.page);offset.current=frame.offset;
+    }
+    setPath(steps);
   }
   const trail=[root,...path.map(step=>step.item)];
-  return <Sheet key={current.id} title={l('Explore connections','つながりを辿る')} close={close}
-    footer={path.length?<View style={wrap}>
-      <Pill title={l('One step back','一つ戻る')} press={()=>move(path.slice(0,-1))}/>
-      <Pill active title={l('Open details','詳細を開く')} press={()=>{close();open(current.id);}}/>
-    </View>:undefined}>
+  function turn(n:number){offset.current=0;show(n);}
+  const back=()=>path.length?move(path.slice(0,-1)):close();
+  if(!focused)return null;
+  return <Sheet key={current.id+':'+page} title={l('Explore connections','つながりを辿る')} close={close} back={back} offset={offset}
+    header={path.length?<Pill title={l('One step back','一つ戻る')} press={back}/>:undefined}
+    footer={path.length?<Pill active title={l('Open details','詳細を開く')} press={()=>open(current.id)}/>:undefined}>
     {path.length?<View style={wrap}>
       {trail.slice(0,-1).map((item,i)=><Pill key={item.id} title={item.title}
         label={l('Return to ','戻る · ')+item.title} press={()=>move(path.slice(0,i))}/>)}
     </View>:null}
     <View style={{gap:5}}>
       {path.length?<Text style={{color:c.muted}}>{trail[trail.length-2].title+' · '+
-        path[path.length-1].roles.map(role=>roleName(l,path[path.length-1].direction,role)).join(' · ')}</Text>:null}
+        relationNames(l,path[path.length-1]).join(' · ')}</Text>:null}
       <Text style={{color:c.fg,fontSize:19,fontWeight:'600'}}>{current.title}</Text>
       {current.summary?<Text numberOfLines={3} style={{color:c.muted}}>{current.summary}</Text>:null}
     </View>
@@ -196,14 +220,16 @@ function Explorer({b,root,close}:{b:Brain;root:Obj;close:()=>void}){
       value={kind} choose={key=>{choose(key);show(0);}}/>
     {!matches.length?<Text style={{color:c.muted}}>{next.length?l('No matches','該当する項目がありません'):
       l('No further connections on this path.','この経路の先につながりはありません。')}</Text>:null}
-    <Pages count={matches.length} page={page} go={show}/>
+    <Pages count={matches.length} page={page} go={turn}/>
     {matches.slice(page*20,(page+1)*20).map(step=>{
-      const {item,direction,roles}=step,event=occurrence(item);
-      const detail=[label(l,event.kind||linkType(item)),event.on,...roles.map(r=>roleName(l,direction,r))].filter(Boolean).join(' · ');
+      const {item,direction}=step,event=occurrence(item);
+      const detail=[label(l,event.kind||linkType(item)),event.on,...relationNames(l,step)].filter(Boolean).join(' · ');
       return <QuietRow key={direction+':'+item.id} label={item.title} detail={detail}
+        style={item.id===restored?{backgroundColor:c.fill}:undefined}
         accessibilityLabel={l('Explore ','辿る · ')+item.title+' · '+detail}
         onPress={()=>move([...path,step])}/>;
     })}
+    <Pages count={matches.length} page={page} go={turn}/>
   </Sheet>;
 }
 
@@ -211,7 +237,11 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
   const l=useLabel(),c=useColors();
   const [exploring,explore]=useState(false);
   const [expanded,expand]=useState(false);
-  const {history,links}=useMemo(()=>connections(b,o),[b,o]);
+  const {history,links}=useMemo(()=>{
+    const raw=connections(b,o);
+    const merged=combineNeighbors([...raw.history,...raw.links]);
+    return {history:merged.slice(0,raw.history.length),links:merged.slice(raw.history.length)};
+  },[b,o]);
   const equipment=useMemo(()=>usageRecords(history),[history]);
   const entity=entityKind(o),event=occurrence(o),fields=attributes(o);
   const name=(key:string)=>label(l,key);

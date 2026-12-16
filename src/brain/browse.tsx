@@ -1,3 +1,5 @@
+import {useTabState} from './tab-memory';
+import {names} from './subject-labels';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, View, useWindowDimensions } from 'react-native';
 import {
@@ -90,7 +92,7 @@ function Filters({
     tags: t('Tags'),
     types: l('Type', '種類'),
   };
-  const label = (k: Field, v: string) => (k === 'types' ? t(v) : v);
+  const label = (k: Field, v: string) => (k === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v);
   const { matches, counts, status } = useMatches(rows, q, draft);
   const keys: Field[] = shelf ? ['sources', 'leads', 'tags'] : ['types', 'tags'];
   const chosenCounts = key ? counts[key] : undefined;
@@ -99,8 +101,8 @@ function Filters({
     if (!key) return [];
     const needle = normalize(query), selected = new Set(draft[key]);
     const values = [...selected, ...choices.filter(v => !selected.has(v))];
-    return needle ? values.filter(v => normalize(key === 'types' ? t(v) : v).includes(needle)) : values;
-  }, [key, query, draft, choices, t]);
+    return needle ? values.filter(v => normalize(key === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v).includes(needle)) : values;
+  }, [key, query, draft, choices, t,language]);
   const choose = (k: Field, v: string) => set((old) => toggle(old, k, v));
   if (key) {
     const selected = new Set(draft[key]);
@@ -148,7 +150,7 @@ function Filters({
           <Pill
             wide
             active
-            title={l('Done', '決定') + ' · ' + selected.size + l(' selected', '件を選択中')}
+            title={l('Back to filters', '条件に戻る') + ' · ' + selected.size + l(' selected', '件を選択中')}
             press={() => pick(undefined)}
           />
         }
@@ -281,7 +283,7 @@ export function Browse({
   items: Obj[];
   scope: object;
   shelf?: boolean;
-  home?: ReactNode;
+  home?: (select:(group:number)=>void)=>ReactNode;
   render: (items: Obj[], grid: boolean, record: () => void) => ReactNode;
   body?: (q: string) => ReactNode;
   group?: ReactNode;
@@ -290,10 +292,10 @@ export function Browse({
   const { t, language } = useLanguage(),
     c = useColors(),
     l = useLabel();
-  const [q, change] = useState(''),
-    [filter, setFilter] = useState(emptyFilter),
-    [order, sort] = useState<'default' | 'title' | 'date'>('default');
-  const [grid, setGrid] = useState(true),
+  const [q, change] = useTabState('query',''),
+    [filter, setFilter] = useTabState('filter',emptyFilter),
+    [order, sort] = useTabState<'default' | 'title' | 'date'>('order','default');
+  const [grid, setGrid] = useTabState('grid',true),
     [editing, edit] = useState(false),
     [sheet, show] = useState<'sort' | 'filter'>();
   const [history, setHistory] = useState(() => histories.get(scope) ?? []);
@@ -304,10 +306,12 @@ export function Browse({
   function record() {
     if (!shelf && q.trim()) save(remember(history, q));
   }
-  const searching = shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
-  const rows = useMemo(() => createCatalog(searching ? items : [], shelf), [items, shelf, searching]);
+  const [section,select]=useTabState('section',-1);
+  const scoped=useMemo(()=>section<0?items:items.filter(o=>section===1?o.type==='work':section===2?o.type==='project':!['collection','page','work','project'].includes(o.type)),[items,section]);
+  const searching = section>=0 || shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
+  const rows = useMemo(() => createCatalog(searching ? scoped : [], shelf), [scoped, shelf, searching]);
   const { matches, counts, status } = useMatches(rows, q, filter);
-  const results = useMemo(() => ordered(matches, order).map((r) => r.o), [matches, order]);
+  const results = useMemo(() => ordered(matches, order,q).map((r) => r.o), [matches, order,q]);
   const labels = {
     default: l('Default', '標準順'),
     date: l('Recently updated', '更新日順'),
@@ -319,7 +323,7 @@ export function Browse({
     setFilter(next);
     show(undefined);
   }
-  const popular = !shelf && !q && !count && editing;
+  const popular = section<0 && !shelf && !q && !count && editing;
   const tags = useMemo(() => popular ? options(counts.tags).slice(0, 8) : [], [popular, counts.tags]);
   return (
     <>
@@ -349,7 +353,7 @@ export function Browse({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              edit(false);
+              edit(false);select(-1);
               change('');
               apply(emptyFilter);
               sort('default');
@@ -380,13 +384,13 @@ export function Browse({
         </Sheet>
       ) : null}
       {!searching ? (
-        home
-      ) : !shelf && !q.trim() && !count ? (
+        home?.(select)
+      ) : section<0 && !shelf && !q.trim() && !count ? (
         <>
           <SectionTitle>{l('Recent searches', '最近の検索')}</SectionTitle>
           {history.map((term) => (
             <View key={term} style={row}>
-              <Pressable accessibilityRole="button" style={{ flex: 1 }} onPress={() => change(term)}>
+              <Pressable accessibilityRole="button" style={{ flex: 1, minHeight:44,justifyContent:'center' }} onPress={() => change(term)}>
                 <Text style={{ color: c.fg }}>{term}</Text>
               </Pressable>
               <Icon
@@ -416,12 +420,13 @@ export function Browse({
         </>
       ) : (
         <>
+          {section>=0?<Pill title={t(['Knowledge','Works','Projects'][section])+' ×'} press={()=>select(-1)}/>:null}
           {count ? (
             <View style={wrap}>
               {chips.slice(0, 3).map(({ k, v }) => (
                 <Pill
                   key={k + ':' + v}
-                  title={(k === 'types' ? t(v) : v) + ' ×'}
+                  title={(k === 'types' ? names(v)?.[language==='ja'?1:0]??t(v) : v) + ' ×'}
                   press={() => apply(toggle(filter, k, v))}
                 />
               ))}
@@ -446,17 +451,15 @@ export function Browse({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={l('Sort by', '並べ替え')}
-              style={{ ...row, minHeight: 38 }}
+              style={{ ...row, minHeight: 44 }}
               onPress={() => show('sort')}
             >
               <Text style={{ color: c.fg, fontSize: 13 }}>{labels[order]}</Text>
               <Glyph name="down" size={16} color={c.muted} />
             </Pressable>
           </View>
-          {results.length ? (
+           {status?null:results.length ? (
             render(results, grid, record)
-          ) : status ? (
-            <Text style={{ color: c.muted }}>{status}</Text>
           ) : !items.length && shelf ? (
             <Empty
               icon="book"
@@ -470,9 +473,10 @@ export function Browse({
               icon="search"
               title={l('No results', '該当する項目がありません')}
               hint={
-                count
+                (q.trim()?l('Searched titles, aliases, summaries, tags and other metadata. Body text is excluded. ', 'タイトル・別名・要約・タグなどを検索しました。本文は対象外です。'):'')+
+                (count
                   ? l('Try clearing filters.', '条件を減らしてもう一度お試しください。')
-                  : t('No matching metadata. Try a shorter or different search term.')
+                  : t('No matching metadata. Try a shorter or different search term.'))
               }
             >
               {count ? (
@@ -480,7 +484,7 @@ export function Browse({
               ) : null}
             </Empty>
           )}
-          {!status && q.trim() && !count ? body?.(q) : null}
+          {!status && q.trim() && !count && section<0 ? body?.(q) : null}
         </>
       )}
     </>

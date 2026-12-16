@@ -1,6 +1,6 @@
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, ScrollView } from 'react-native';
-import { router } from 'expo-router';
+import { useCallback,type ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
+import { BackHandler,Platform,View, Text, ScrollView } from 'react-native';
+import { Stack,useFocusEffect,router } from 'expo-router';
 import { useLanguage } from '../brain/language';
 import { useLibrary } from '../brain/session';
 import { StackPage } from '../brain/ui';
@@ -51,12 +51,19 @@ function Browser({ source }: { source: Source }) {
   const entries = useMemo(() => directory(paths ?? [], folder, query, deep), [paths, folder, query, deep]);
   const part = pageSlice(entries, page, 50),
     crumbs = folder ? folder.split('/') : [];
-  function visit(path: string) {
+  const visit=useCallback((path:string)=>{
+
     setFolder(path);
     setQuery('');
     setPage(0);
     top();
-  }
+  },[top]);
+  const up=useCallback(()=>visit(folder.split('/').slice(0,-1).join('/')),[folder,visit]);
+  useFocusEffect(useCallback(()=>{
+    if(!folder||Platform.OS!=='android')return;
+    const sub=BackHandler.addEventListener('hardwareBackPress',()=>{up();return true;});
+    return ()=>sub.remove();
+  },[folder,up]));
   if (paths === undefined) return <Skeleton />;
   if (!paths)
     return (
@@ -76,6 +83,10 @@ function Browser({ source }: { source: Source }) {
     );
   return (
     <View ref={ref} collapsable={false} style={{ gap: 12 }}>
+      <Stack.Screen options={{
+        headerBackVisible:folder?false:undefined,
+        headerLeft:folder?()=> <Pill title={l('‹ Parent folder','‹ 親フォルダ')} press={up}/>:undefined,
+      }}/>
       <Input
         label={deep ? l('Search files below', '配下のファイルを検索') : t('Filter this folder')}
         value={query}
