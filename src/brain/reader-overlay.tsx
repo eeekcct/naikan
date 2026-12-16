@@ -44,7 +44,11 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
   useLayoutEffect(() => { active.current = pages; }, [pages]);
 
   const surface = useMemo<Surface>(() => ({
-    menu: setMenu, pages: setPages, height,
+    menu(next) {
+      setMenu(next);
+      if (next) resize(size.current.height);
+    },
+    pages: setPages, height,
     toggle: () => show(v => !v),
     hide: () => show(false),
     turn(delta) {
@@ -68,7 +72,7 @@ export function useReaderSurface(scrollTo: (y: number) => void) {
   }
   return {
     surface, menu, pages, shown, percent, seek,
-    layout(value: number) { resize(value); update({ height: value }); },
+    layout(value: number) { if (menu) resize(value); update({ height: value }); },
     content(value: number) { update({ content: value }); },
     drag() { seeking.current = null; if (menu) surface.hide(); },
     scroll(y: number) {
@@ -95,18 +99,20 @@ export function ReaderPage({ menu, children }: { menu: Menu; children: ReactNode
       testID="reader-page"
       accessible={false}
       onTouchStart={e => {
-        const { pageX: x, pageY: y, touches } = e.nativeEvent;
-        start.current = touches.length === 1 ? { x, y } : null;
+        const { touches } = e.nativeEvent;
+        start.current = touches.length === 1 ? { x: touches[0].pageX, y: touches[0].pageY } : null;
         moved.current = !start.current;
       }}
       onTouchMove={e => {
         const p = start.current;
-        if (p && Math.hypot(e.nativeEvent.pageX - p.x, e.nativeEvent.pageY - p.y) > 9) moved.current = true;
+        const point = e.nativeEvent.touches[0];
+        if (p && point && Math.hypot(point.pageX - p.x, point.pageY - p.y) > 9) moved.current = true;
       }}
       onTouchEnd={e => {
         const p = start.current;
         start.current = null;
-        if (p && moved.current) surface?.turn(pageSwipe(e.nativeEvent.pageX - p.x, e.nativeEvent.pageY - p.y));
+        const point = e.nativeEvent.changedTouches[0];
+        if (p && point && moved.current) surface?.turn(pageSwipe(point.pageX - p.x, point.pageY - p.y));
       }}
       onTouchCancel={() => { start.current = null; moved.current = true; }}
       onPressIn={() => { if (Platform.OS === 'web') moved.current = false; }}
@@ -127,7 +133,7 @@ function Progress({ reader, fg, label }: { reader: Reader; fg: string; label: st
   const l = useLabel();
   const width = useRef(0);
   const [pending, preview] = useState<number>();
-  const position = pages ? fraction(pages.index, pages.count - 1) : percent / 100;
+  const position = pages ? (pages.count === 1 ? 1 : fraction(pages.index, pages.count - 1)) : percent / 100;
   const at = pending ?? position;
   const target = (event: GestureResponderEvent) => fraction(event.nativeEvent.locationX - 7, width.current - 14);
   const disabled = pages ? pages.count <= 1 : false;

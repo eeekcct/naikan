@@ -130,7 +130,9 @@ try {
   await click('Close'); await click('Close');
   await cdp('Runtime.evaluate',{expression:'history.back()'}); await wait('location.pathname === "/"','return to results');
   await text('Concept ×'); await click('Cancel');
-  await clickTab('entry:reading'); await click('List view'); await click('Filters'); await text('Night Atlas'); await click('Mira');
+  await clickTab('entry:reading'); await click('List view');
+  await wait(`!!document.querySelector('[aria-label="Tile view"]')`, 'list layout active');
+  await click('Filters'); await text('Reset filters'); await text('Night Atlas'); await click('Mira');
   await screenshot('21-filter'); await click('Show 1 result'); await text('1 work');
   await click('A sky of paper, Night Atlas, Mira');await click('Start reading');await text('The sky was quiet');
   await readerClick('Go to bookshelf');await wait('location.pathname === "/"','one tap back to the filtered shelf');
@@ -368,6 +370,9 @@ try {
   assert.deepEqual(external,[]);
   assert.deepEqual(errors,[]);
   console.log('PASS: indexed sample home, search, chapter picker, inline references, activity maps, offline import and removal, home drag, rollup, brain switching, metric, file navigation, tree, timeline, grid, gallery; no external requests or console errors.');
+} catch (error) {
+  await screenshot('failure');
+  throw error;
 } finally { socket.close(); }
 } finally {
   if (chromium.pid && chromium.exitCode === null && chromium.signalCode === null) {
