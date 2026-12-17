@@ -116,13 +116,21 @@ export function showcaseSource(engineering=false):Source {
  add('samples','collection','Gallery','Colour studies.',{query:{ids:['palette']},views:[{kind:'gallery',id:'colours'}]});
  manifest.entry_points.push({id:'swatches',label:'Gallery',target:'samples',view:'colours'},{id:'samples',label:'Route data',target:'track'});
  if(engineering){
-  manifest.required_features.push('brain:entity-graph-v1','brain:relation-types-v1','brain:edge-evidence-v1');
+  manifest.required_features.push('brain:entity-graph-v1','brain:relation-types-v1','brain:edge-evidence-v1','brain:web-links-v1','brain:property-evidence-v1');
   for(const id of ['storage','database','project-lab']){
     const key='objects/'+id+'/object.json',o=JSON.parse(files[key]);
     if(id==='project-lab')o.relations=[{type:'brain:uses',target:'database',evidence:{
       provenance:{assertion:'observation',review:'confirmed',sources:[{locator:'example:lab/dependencies'}]},confidence:'high',
     }}];
     else o.profiles={'brain:entity':{version:1,data:{kind:'technology'}}};
+    if(id==='database'){
+      o.profiles['brain:web-links']={version:1,data:{links:[{rel:'documentation',url:'https://example.org/database'}]}};
+      o.profiles['brain:properties']={version:1,data:{values:{'demo:page-size':{number:'8',unit:'KiB'}}}};
+      o.profiles['brain:property-evidence']={version:1,data:{by_key:{'demo:page-size':{
+        label:'Page size',condition:'Sample configuration',verified_at:time,
+        provenance:{assertion:'statement',review:'unreviewed',sources:[{locator:'example:lab/config'}]},
+      }}}};
+    }
     files[key]=JSON.stringify(o);
   }
  }

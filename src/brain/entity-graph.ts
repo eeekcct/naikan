@@ -1,4 +1,4 @@
-import {confirmedInstrument,TYPED} from './linked-relations';
+import {confirmedInstrument,TYPED,propertyProofs} from './linked-relations';
 import {evidence} from './usage-records';
 import {canonical,cmp,current,type Brain,type Obj} from './model';
 import {ENTITY,EVENT,GRAPH,MENTIONS,MAX_MENTIONS,PROPERTIES,profile,record} from './graph-profiles';
@@ -127,6 +127,9 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(co
     runs++;
     const values=profile(obj.raw,PROPERTIES)?.values;
     if(!record(values)||!Object.hasOwn(values,'brain:distance'))continue;
+    const proofForDistance=propertyProofs(obj)['brain:distance'];
+    if(proofForDistance&&(proofForDistance.condition||proofForDistance.provenance.review!=='confirmed'||
+      !['statement','observation'].includes(proofForDistance.provenance.assertion)))continue;
     const d=values['brain:distance'];
     if(!record(d)||d.unit!=='m'||typeof d.number!=='string'||d.number.length>128||
        !/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(d.number))throw Error('Invalid distance');

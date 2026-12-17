@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `ff858a23bbef34012d588bbacbfae9ff35fc93e5`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `5459a7934079394b64e9599916a1fd6c8507beed`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -109,7 +109,7 @@ Choose **Explore connections** to follow one relationship at a time. Select a pr
 
 ### Linked graph
 
-The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/ff858a23bbef34012d588bbacbfae9ff35fc93e5/spec/linked-graph.md) extends Entity Graph with three independent declarations.
+The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/5459a7934079394b64e9599916a1fd6c8507beed/spec/linked-graph.md) extends Entity Graph with three independent declarations.
 
 - `brain:relation-types-v1` activates the six directed roles. Their labels depend on direction. Older snapshots retain their original interpretation.
 - `brain:edge-evidence-v1` keeps only a qualification marker in indexed relations. Choose **Show evidence** to verify the source object, including when browsing incoming relations. Equipment usage checks that device’s own evidence, review, conditions and exact time interval. A separate run summary measures the run itself.
@@ -118,3 +118,11 @@ The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/ff858a23
 **Shortest path** searches both directions within 2, 4 or 8 steps. It reports budget exhaustion separately from no match. Interactive search uses a snapshot-local adjacency map built on first use, with limits of 5,000 visited IDs and 20,000 examined groups. Limits apply after opening the snapshot. Paths describe recorded edges and do not establish additional facts.
 
 The optional `pinnedWindow` reader accepts a separately trusted descriptor digest, scope, manifest bytes and page reader. It only reads intersecting pages. The ordinary GitHub viewer uses local metadata and does not assume that a trusted sidecar has been provisioned. Rebuild and fully verify a sidecar before issuing a new binding. Never reuse offsets after changing the pin, direction or subject.
+
+## Subject details
+
+The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/5459a7934079394b64e9599916a1fd6c8507beed/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
+
+- `brain:web-links-v1` also works without the graph. A detail view displays each purpose and destination. Opening an HTTP(S) link requires confirmation of the actual URL. Source locators follow the same policy. No previews or automatic network requests are made for links.
+- `brain:property-evidence-v1` requires the entity graph. A value keeps its unit, condition and individual review. Expand its sources to see the check time and selectors. An unavailable historical revision cannot open a different version. Usage sums exclude disputed, unconfirmed or conditional distances with individual evidence while retaining eligible runs.
+- Opening an indexed detail verifies its canonical bytes. Neither web links nor property evidence are copied into the list index.

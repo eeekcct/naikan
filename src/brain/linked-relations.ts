@@ -1,9 +1,10 @@
-import {ENTITY,GRAPH,profile,record} from './graph-profiles';
+import {ENTITY,GRAPH,PROPERTIES,profile,record} from './graph-profiles';
 import {canonical,current,isId,list,fullObject,type Brain,type Obj,type Dict} from './model';
 import {compareInstants} from './instant';
 
 export const TYPED='brain:relation-types-v1', EVIDENCE='brain:edge-evidence-v1', EXTERNAL='brain:external-links-v1';
-export const LINKED=[TYPED,EVIDENCE,EXTERNAL];
+export const WEB='brain:web-links-v1', PROPERTY='brain:property-evidence-v1';
+export const LINKED=[TYPED,EVIDENCE,EXTERNAL,PROPERTY,WEB];
 export const roles=['brain:based-on','brain:lead','brain:character-of','brain:about','brain:uses','brain:lists'];
 export type Proof={provenance:{sources:Dict[];review:string;assertion:string};confidence?:string;condition?:string;valid_from?:string;valid_until?:string};
 export type Relation={type:string;target:string;qualified?:true;evidence?:Proof};
@@ -20,18 +21,7 @@ function instant(v:unknown):v is string{
 function proof(value:unknown,features:string[]):asserts value is Proof {
   check(features.includes(EVIDENCE)&&record(value)&&record(value.provenance));
   fields(value,['provenance','confidence','valid_from','valid_until','condition']);
-  const p=value.provenance;
-  fields(p,['sources','assertion','review','agent']);
-  check(text(p.assertion)&&['statement','observation','inference','hypothesis','opinion','mixed'].includes(p.assertion));
-  check(text(p.review)&&['confirmed','unreviewed','disputed'].includes(p.review)&&(!('agent'in p)||text(p.agent)));
-  const sources=list(p.sources);
-  check(sources.length>0);
-  for(const s of sources){
-    fields(s,['object','revision','locator','selector']);
-    check(!('selector'in s)||text(s.selector));
-    if('object'in s)check(isId(s.object)&&!('locator'in s)&&(!('revision'in s)||positive(s.revision)));
-    else check(text(s.locator)&&!('revision'in s));
-  }
+  checkProvenance(value.provenance);
   if('confidence'in value)check(text(value.confidence)&&['low','medium','high'].includes(value.confidence));
   if('condition'in value)check(text(value.condition));
   if('valid_from'in value)check(instant(value.valid_from));
@@ -87,6 +77,7 @@ function sources(b:Brain,e?:Proof){
   }
 }
 export function validateLinked(b:Brain,o:Obj){
+  validateDetails(b,o);
   const typed=b.features.includes(TYPED);
   const seen=new Map<string,boolean>();
   for(const edge of o.relations){
@@ -129,5 +120,90 @@ export async function edgeProofs(b:Brain,source:Obj,target:string){
   return full.relations.filter(e=>e.evidence&&canonical(b,e.target)?.id===target);
 }
 export function checkFeatures(features:string[]){
-  if(features.some(f=>LINKED.includes(f)))check(features.includes(GRAPH));
+  if(features.some(f=>f!==WEB&&LINKED.includes(f)))check(features.includes(GRAPH));
+}
+
+function checkProvenance(p:unknown):asserts p is Proof['provenance']{
+  check(record(p));
+  fields(p,['sources','assertion','review','agent']);
+  check(text(p.assertion)&&['statement','observation','inference','hypothesis','opinion','mixed'].includes(p.assertion));
+  check(text(p.review)&&['confirmed','unreviewed','disputed'].includes(p.review)&&(!('agent'in p)||text(p.agent)));
+  const sources=list(p.sources);
+  check(sources.length>0);
+  for(const s of sources){
+    fields(s,['object','revision','locator','selector']);
+    check(!('selector'in s)||text(s.selector));
+    if('object'in s)check(isId(s.object)&&!('locator'in s)&&(!('revision'in s)||positive(s.revision)));
+    else check(text(s.locator)&&!('revision'in s));
+  }
+}
+
+export const purposes=['homepage','specifications','manual','documentation','repository','support','reference'];
+export type WebLink={rel:string;url:string;label?:string;verified_at?:string};
+export type PropertyProof=Pick<Proof,'provenance'|'condition'>&{label?:string;verified_at?:string};
+export function webLinks(o:Obj):WebLink[]{
+  return (profile(o.raw,'brain:web-links')?.links??[]) as WebLink[];
+}
+export function propertyProofs(o:Obj):Record<string,PropertyProof>{
+  return (profile(o.raw,'brain:property-evidence')?.by_key??{}) as Record<string,PropertyProof>;
+}
+const namespaced=/^[a-z][a-z0-9.-]*:[a-z][a-z0-9.-]*$(?![\s\S])/;
+function checkValue(v:unknown){
+  check(record(v));
+  if('text' in v){fields(v,['text']);check(typeof v.text==='string'&&v.text.length);return;}
+  if('boolean' in v){fields(v,['boolean']);check(typeof v.boolean==='boolean');return;}
+  const money='amount' in v,num=money?v.amount:v.number;
+  fields(v,money?['amount','currency']:['number','unit']);
+  check(typeof num==='string'&&/^-?(0|[1-9][0-9]*)(\.[0-9]+)?$(?![\s\S])/.test(num));
+  if(money)check(typeof v.currency==='string'&&/^[A-Z]{3}$(?![\s\S])/.test(v.currency));
+  else check(typeof v.unit==='string'&&v.unit.length);
+}
+export function webTarget(url:unknown):string|undefined{
+  if(typeof url!=='string'||url.length>4096||/[^!-~]|[<>"{}|\\^`]|%(?![a-fA-F0-9]{2})/.test(url))return;
+  const authority=/^https?:\/\/([^/?#]+)/.exec(url)?.[1];
+  if(!authority||/[@%]|:$/.test(authority)||/#[^#]*#/.test(url))return;
+  try{
+    const parsed=new URL(url);
+    if(parsed.hostname&&!parsed.username&&!parsed.password&&parsed.port!=='0')return parsed.href;
+  }catch{/* Invalid or unsupported URL. */}
+}
+function validateDetails(b:Brain,o:Obj){
+  const profiles=o.raw.profiles;
+  if(!record(profiles))return;
+  function common(entry:Dict){
+    if('label' in entry)check(text(entry.label));
+    if('verified_at' in entry)check(instant(entry.verified_at)&&instant(o.raw.updated_at)&&
+      compareInstants(entry.verified_at,o.raw.updated_at)<=0);
+  }
+  for(const [name,flag] of [['brain:web-links',WEB],['brain:property-evidence',PROPERTY]]){
+    if(!Object.hasOwn(profiles,name))continue;
+    const envelope=profiles[name],data=profile(o.raw,name);
+    check(b.features.includes(flag)&&record(envelope)&&data);
+    fields(envelope,['version','data']);
+    if(flag===WEB){
+      fields(data,['links']);
+      const links=list(data.links),seen=new Set<string>();
+      check(links.length>=1&&links.length<=64);
+      for(const link of links){
+        fields(link,['rel','url','label','verified_at']);common(link);
+        check(text(link.rel)&&(purposes.includes(link.rel)||namespaced.test(link.rel))&&webTarget(link.url));
+        const key=JSON.stringify([link.rel,link.url]);
+        check(!seen.has(key));seen.add(key);
+      }
+    }else{
+      fields(data,['by_key']);
+      const values=profile(o.raw,PROPERTIES)?.values;
+      check(record(values)&&record(data.by_key)&&(profile(o.raw,ENTITY)||profile(o.raw,'brain:event')));
+      const entries=Object.entries(data.by_key);
+      check(entries.length>=1&&entries.length<=64);
+      for(const [key,entry] of entries){
+        check(namespaced.test(key)&&Object.hasOwn(values,key)&&record(entry));
+        checkValue(values[key]);
+        fields(entry,['provenance','label','verified_at','condition']);common(entry);
+        if('condition'in entry)check(text(entry.condition));
+        checkProvenance(entry.provenance);
+        sources(b,{provenance:entry.provenance});
+      }
+    }
+  }
 }
