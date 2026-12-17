@@ -1,13 +1,14 @@
-import {ENTITY,GRAPH,PROPERTIES,profile,record} from './graph-profiles';
+import {coreSubject,needsProvenance,validateContext} from './entity-context';
+import {CONTEXT,ENTITY,GRAPH,PROPERTIES,profile,record} from './graph-profiles';
 import {canonical,current,isId,list,fullObject,type Brain,type Obj,type Dict} from './model';
 import {compareInstants} from './instant';
 
 export const TYPED='brain:relation-types-v1', EVIDENCE='brain:edge-evidence-v1', EXTERNAL='brain:external-links-v1';
 export const WEB='brain:web-links-v1', PROPERTY='brain:property-evidence-v1';
-export const LINKED=[TYPED,EVIDENCE,EXTERNAL,PROPERTY,WEB];
+export const LINKED=[TYPED,EVIDENCE,EXTERNAL,PROPERTY,WEB,CONTEXT];
 export const roles=['brain:based-on','brain:lead','brain:character-of','brain:about','brain:uses','brain:lists'];
 export type Proof={provenance:{sources:Dict[];review:string;assertion:string};confidence?:string;condition?:string;valid_from?:string;valid_until?:string};
-export type Relation={type:string;target:string;qualified?:true;evidence?:Proof};
+export type Relation={type:string;target:string;quantity?:number;qualified?:true;evidence?:Proof};
 export type Pin={brain:string;target:string;revision:number;type:string;sha256:string;evidence?:Proof};
 
 function check(ok:unknown):asserts ok{if(!ok)throw Error('Invalid linked relation');}
@@ -30,9 +31,13 @@ function proof(value:unknown,features:string[]):asserts value is Proof {
 }
 function positive(v:unknown){return typeof v==='number'&&Number.isSafeInteger(v)&&v>0;}
 export function relation(r:Dict,features:string[],indexed:boolean):Relation{
-  fields(r,indexed?['type','target','qualified']:['type','target','evidence']);
+  fields(r,['type','target','quantity',indexed?'qualified':'evidence']);
   check(isId(r.target)&&text(r.type));
-  const edge={target:r.target,type:r.type};
+  const edge:Relation={target:r.target,type:r.type};
+  if('quantity'in r){
+    check(features.includes(CONTEXT)&&positive(r.quantity)&&['brain:component','brain:item'].includes(r.type));
+    edge.quantity=Number(r.quantity);
+  }
   if('qualified'in r){
     check(indexed&&features.includes(EVIDENCE)&&r.qualified===true&&!('evidence'in r));
     return {...edge,qualified:true};
@@ -76,7 +81,9 @@ function sources(b:Brain,e?:Proof){
     check(target&&(s.revision===undefined||(rev!==undefined&&Number(s.revision)<=rev)));
   }
 }
-export function validateLinked(b:Brain,o:Obj){
+export function validateLinked(b:Brain,o:Obj,indexed=false){
+  validateContext(b,o);
+  if(!indexed&&b.features.includes(CONTEXT)&&needsProvenance(o))checkProvenance(o.raw.provenance);
   validateDetails(b,o);
   const typed=b.features.includes(TYPED);
   const seen=new Map<string,boolean>();
@@ -193,7 +200,7 @@ function validateDetails(b:Brain,o:Obj){
     }else{
       fields(data,['by_key']);
       const values=profile(o.raw,PROPERTIES)?.values;
-      check(record(values)&&record(data.by_key)&&(profile(o.raw,ENTITY)||profile(o.raw,'brain:event')));
+      check(record(values)&&record(data.by_key)&&(profile(o.raw,ENTITY)||profile(o.raw,'brain:event')||(b.features.includes(CONTEXT)&&coreSubject(o))));
       const entries=Object.entries(data.by_key);
       check(entries.length>=1&&entries.length<=64);
       for(const [key,entry] of entries){

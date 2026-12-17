@@ -1,3 +1,4 @@
+import {contextRoles,CONTEXT} from './entity-context';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Text,View} from 'react-native';
 import {Input,Pill,Sheet,useLabel,wrap} from './controls';
@@ -13,6 +14,12 @@ import type {Neighbor} from './entity-graph';
 
 type Label=(en:string,ja:string)=>string;
 const directed:Record<string,[string,string,string,string]>={
+  'brain:configuration-of':['System','構成対象','Configuration','構成記録'],
+  'brain:component':['Component','構成要素','Included in','構成に含まれる'],
+  'brain:seller':['Seller','販売者','Sold in','販売した取引'],
+  'brain:provider':['Provider','提供元','Provides','提供しているもの'],
+  'brain:implemented-in':['Implemented in','実装技術','Used to implement','実装に利用'],
+  'brain:located-in':['Location','所在地','Located here','この場所にあるもの'],
   references:['References','参照先','Referenced by','参照元'],
   part_of:['Part of','所属先','Contains','所属する項目'],
   depends_on:['Depends on','依存先','Required by','依存元'],
@@ -29,7 +36,7 @@ export function directedName(l:Label,side:'in'|'out',role:string){
   return side==='out'?l(a,b):l(c,d);
 }
 function description(l:Label,b:Brain,side:'in'|'out',role:string){
-  const name=(!role.startsWith('brain:')||b.features.includes(TYPED))&&directedName(l,side,role);
+  const name=(!role.startsWith('brain:')||b.features.includes(contextRoles.includes(role)?CONTEXT:TYPED))&&directedName(l,side,role);
   const term=names(role);
   return name||(term?l(...term):role);
 }
@@ -150,7 +157,7 @@ export function ExternalLinks({o}:{o:Obj}){
   return <>
     <SectionTitle detail={String(links.length)}>{l('Other Brains','別のBrainへの参照')}</SectionTitle>
     {links.slice(0,limit).map((p,i)=><QuietRow key={i} label={p.brain+' / '+p.target}
-      detail={(directedName(l,'out',p.type)??p.type)+' · rev. '+p.revision} onPress={()=>select(p)}/>)}
+      detail={(contextRoles.includes(p.type)?p.type:directedName(l,'out',p.type)??p.type)+' · rev. '+p.revision} onPress={()=>select(p)}/>)}
     {limit<links.length?<Pill title={l('Show more','もっと見る')} press={()=>more(n=>n+10)}/>:null}
     {pin?<PinCheck o={o} pin={pin} close={()=>select(undefined)}/>:null}
   </>;

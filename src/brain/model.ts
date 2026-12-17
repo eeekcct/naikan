@@ -76,7 +76,7 @@ export async function openBrain(source:Source,expectedId?:string):Promise<Brain|
    base.unavailableRedirects=(base.unavailableRedirects??0)+1;
  }
  const b:Brain={...base,taxonomy:new Taxonomy(base,features.includes(TAXONOMY_FEATURE))};
- for(const obj of b.objects.values())validateLinked(b,obj);
+ for(const obj of b.objects.values())validateLinked(b,obj,!!b.index);
  const home=m.home===undefined?active(b).filter(o=>['page','collection'].includes(o.type)).map(o=>o.id):ids(m.home);
  b.home=[...new Set(home.flatMap(id=>{
    const o=canonical(b,id);

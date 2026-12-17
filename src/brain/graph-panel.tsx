@@ -1,3 +1,4 @@
+import {CONTEXT,contextRoles,eventActors,contextSection} from './entity-context';
 import {directedName,PathSearch,EdgeDetails,ExternalLinks} from './graph-details';
 import {pins} from './linked-relations';
 import {usePageStart} from './viewer-controls';
@@ -70,15 +71,15 @@ function Pages({count,page,go}:{count:number;page:number;go:(page:number)=>void}
 type Label=(en:string,ja:string)=>string;
 function label(l:Label,key:string){return Object.hasOwn(labels,key)?l(...labels[key]):key;}
 
-function roleName(l:Label,direction:Neighbor['direction'],role:string,typed=false){
-  const name=(typed||!role.startsWith('brain:'))&&directedName(l,direction,role);
+function roleName(l:Label,direction:Neighbor['direction'],role:string,typed=false,context=false){
+  const name=(!role.startsWith('brain:')||(contextRoles.includes(role)?context:typed))&&directedName(l,direction,role);
   if(name)return name;
   return (direction==='in'?l('Incoming · ','参照元 · '):l('Outgoing · ','参照先 · '))+label(l,role);
 }
 
-function Choices({value,options,choose,title}:{value:string;options:Map<string,string>;choose:(key:string)=>void;title:string}){
+function Choices({value,options,choose,title,single=false}:{single?:boolean;value:string;options:Map<string,string>;choose:(key:string)=>void;title:string}){
   const l=useLabel();
-  if(options.size<2)return null;
+  if(options.size<(single?1:2))return null;
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:6}}>
     <Pill title={title+' · '+l('All','すべて')} active={!value} press={()=>choose('')}/>
     {[...options].map(([key,text])=><Pill key={key} title={text} active={value===key} press={()=>choose(key)}/>)}
@@ -86,11 +87,15 @@ function Choices({value,options,choose,title}:{value:string;options:Map<string,s
 }
 
 function relationNames(l:Label,row:Neighbor){
-  return [...rolesOf([row]).values()].map(({direction,role})=>roleName(l,direction,role,row.typed));
+  return [...rolesOf([row]).values()].map(({direction,role})=>{
+    const name=roleName(l,direction,role,row.typed,!!row.section);
+    const count=(direction===row.direction?row.quantities:row.oppositeQuantities)?.[role];
+    return count===undefined?name:name+' × '+count;
+  });
 }
 
 function roleOptions(l:Label,items:Neighbor[]){
-  return new Map([...rolesOf(items)].map(([key,{direction,role}])=>[key,roleName(l,direction,role,items[0]?.typed)]));
+  return new Map([...rolesOf(items)].map(([key,{direction,role}])=>[key,roleName(l,direction,role,items[0]?.typed,!!items[0]?.section)]));
 }
 
 function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
@@ -126,7 +131,7 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
         {items.slice(Math.max(0,first-start),first+20-start).map(entry=>{
           const {item,direction}=entry;
           return <View key={direction+':'+item.id}>
-            <QuietRow label={item.title} detail={[label(l,linkType(item)),...relationNames(l,entry)].join(' · ')}
+            <QuietRow label={item.title} detail={[label(l,entry.section==='configuration'?entry.section:linkType(item)),...relationNames(l,entry)].join(' · ')}
               onPress={()=>peek(item)}/>
             <EdgeDetails b={b} o={o} row={entry}/>
             {entityKind(o)&&(direction==='in'||entry.opposite)&&item.content.some(x=>x.role==='primary'&&['text/markdown','text/plain'].includes(x.media_type))
@@ -138,18 +143,30 @@ function ConnectionList({b,o,links}:{b:Brain;o:Obj;links:Neighbor[]}){
   </View>;
 }
 
-function History({b,o,entity,history}:{b:Brain;o:Obj;entity:string;history:Neighbor[]}){
+function History({b,o,entity,history,purchases=false}:{purchases?:boolean;b:Brain;o:Obj;entity:string;history:Neighbor[]}){
   const l=useLabel(),open=useOpenObject(),c=useColors();
   const [filter,select]=useState(''),[role,assign]=useState(''),[page,more]=useState(0),[oldest,sort]=useState(false);
+  const [actor,setActor]=useState('');
+  const actors=useMemo(()=>{
+    const options=new Map<string,string>(),byId=new Map<string,ReturnType<typeof eventActors>>();
+    if(b.features.includes(CONTEXT))for(const {item} of history){
+      const people=eventActors(b,item);
+      byId.set(item.id,people);
+      for(const [id,p] of people)options.set(id,p.title);
+    }
+    return {options,byId};
+  },[b,history]);
   const kinds=useMemo(()=>new Set(history.map(x=>occurrence(x.item).kind)),[history]);
-  const rows=useMemo(()=>eventRows(history,filter,role,oldest),[history,filter,role,oldest]);
+  const rows=useMemo(()=>eventRows(actor?history.filter(r=>actors.byId.get(r.item.id)?.has(actor)):history,filter,role,oldest),[history,actor,actors,filter,role,oldest]);
   const {ref:pageRef,top:pageTop}=usePageStart();
   const pages=<Pages count={rows.length} page={page} go={n=>{more(n);pageTop();}}/>;
-  const heading=['item','product-model'].includes(entity)?l('Equipment history','機材の履歴'):
+  const heading=purchases?l('Purchase history','購入履歴'):['item','product-model'].includes(entity)?l('Equipment history','機材の履歴'):
     ['place','organization'].includes(entity)?l('Place and organization history','場所・事業者に関する記録'):
     l('History','関連する出来事');
   return <View ref={pageRef} collapsable={false} style={{gap:8}}>
     <SectionTitle detail={rows.length+' / '+history.length}>{heading}</SectionTitle>
+    {actors.options.size?<Choices single title={l('Actor','行為者')} value={actor} options={actors.options}
+      choose={id=>{setActor(id);more(0);}}/>:null}
     <Choices title={l('Event','出来事')} value={filter} options={new Map([...kinds].map(key=>[key,label(l,key)]))}
       choose={kind=>{select(kind);more(0);}}/>
     <Choices title={l('Role','役割')} value={role} options={roleOptions(l,history)}
@@ -159,12 +176,13 @@ function History({b,o,entity,history}:{b:Brain;o:Obj;entity:string;history:Neigh
       <Pill title={l('Oldest first','古い順')} active={oldest} press={()=>{sort(true);more(0);}}/>
     </View>:null}
     {!rows.length?<Text style={{color:c.muted}}>{l('No matching events','条件に合う出来事はありません')}</Text>:null}
-    {filter||role?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{select('');assign('');more(0);}}/>:null}
+    {filter||role||actor?<Pill title={l('Reset filters','絞り込みを解除')} press={()=>{select('');assign('');setActor('');more(0);}}/>:null}
     {pages}
     {rows.slice(page*20,(page+1)*20).map(row=>{
       const {item}=row,event=occurrence(item);
+      const people=[...(actors.byId.get(item.id)?.values()??[])].map(p=>p.title+(p.qualified?l(' (see evidence)','（根拠あり）'):''));
       return <View key={item.id}><QuietRow label={item.title}
-        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...relationNames(l,row)].join(' · ')}
+        detail={[event.on||l('Undated','日時不明'),label(l,event.kind),...people,...relationNames(l,row)].join(' · ')}
         onPress={()=>open(item.id)}/><EdgeDetails b={b} o={o} row={row}/></View>;
     })}
     {pages}
@@ -245,6 +263,14 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
     const merged=combineNeighbors([...raw.history,...raw.links]);
     return {history:merged.slice(0,raw.history.length),links:merged.slice(raw.history.length)};
   },[b,o]);
+  const {purchases,rest}=useMemo(()=>{
+    const purchases:Neighbor[]=[],rest:Neighbor[]=[];
+    for(const row of history){
+      if(row.section==='event'&&occurrence(row.item).kind==='purchase'&&row.roles.includes('brain:item'))purchases.push(row);
+      else rest.push(row);
+    }
+    return {purchases,rest};
+  },[history]);
   const equipment=useMemo(()=>usageRecords(history),[history]);
   const entity=entityKind(o),event=occurrence(o),fields=attributes(o);
   const name=(key:string)=>label(l,key);
@@ -253,7 +279,8 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
   if(compact&&!expanded)return <Pill title={l('Connections','つながり')+' · '+(links.length+history.length)}
     press={()=>expand(true)}/>;
   const eventsFirst=['place','organization','item','product-model','person'].includes(entity);
-  const timeline=history.length?<History b={b} o={o} entity={entity} history={history}/>:null;
+  const timeline=rest.length?<History b={b} o={o} entity={entity} history={rest}/>:null;
+  const configuration=b.features.includes(CONTEXT)&&contextSection(o)==='configuration';
   return <View style={{gap:8}}>
     {compact?<Pill title={l('Hide connections','つながりを閉じる')} press={()=>expand(false)}/>:null}
     {entity||event.kind?<Text style={{color:c.muted,fontSize:13}}>{[name(entity),name(event.kind),event.on].filter(Boolean).join(' · ')}</Text>:null}
@@ -266,6 +293,8 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
     <ExternalLinks o={o}/>
     {searching?<PathSearch b={b} root={o} close={()=>search(false)}/>:null}
     {exploring?<Explorer b={b} root={o} close={()=>explore(false)}/>:null}
+    {configuration?<SectionTitle>{l('Configuration','構成記録')}</SectionTitle>:null}
+    {purchases.length?<History purchases b={b} o={o} entity={entity} history={purchases}/>:null}
     {eventsFirst?timeline:null}
     {links.length?<ConnectionList b={b} o={o} links={links}/>:null}
     {!eventsFirst?timeline:null}

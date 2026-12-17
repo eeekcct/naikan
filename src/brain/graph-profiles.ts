@@ -2,6 +2,7 @@ import type {Dict} from './model';
 
 export const MAX_MENTIONS=1024;
 export const GRAPH = 'brain:entity-graph-v1';
+export const CONTEXT='brain:entity-context-v1';
 export const ENTITY = 'brain:entity', EVENT = 'brain:event';
 export const PROPERTIES = 'brain:properties', MENTIONS = 'brain:mentions';
 

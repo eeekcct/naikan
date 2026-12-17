@@ -1,3 +1,4 @@
+import {CONTEXT,contextSection,coreSubject} from './entity-context';
 import {confirmedInstrument,TYPED,propertyProofs} from './linked-relations';
 import {evidence} from './usage-records';
 import {canonical,cmp,current,type Brain,type Obj} from './model';
@@ -6,8 +7,8 @@ import {compareInstants,localDay} from './instant';
 import {sha256} from './hash';
 import type {Mention} from '../core/reader-content';
 
-export type Neighbor={item:Obj;direction:'in'|'out';roles:string[];typed?:boolean;qualified?:boolean;oppositeQualified?:boolean;opposite?:string[]};
-type Labels=Set<string>&{qualified?:boolean};
+export type Neighbor={item:Obj;direction:'in'|'out';roles:string[];section?:ReturnType<typeof contextSection>;quantities?:Record<string,number>;oppositeQuantities?:Record<string,number>;typed?:boolean;qualified?:boolean;oppositeQualified?:boolean;opposite?:string[]};
+type Labels=Set<string>&{quantities?:Record<string,number>;qualified?:boolean};
 type Edges=Map<string,Map<string,Labels>>;
 const incoming=new WeakMap<Brain,Edges>();
 
@@ -26,6 +27,7 @@ function reverse(b:Brain){
       let roles=sources.get(obj.id);
       if(!roles){roles=new Set();sources.set(obj.id,roles);}
       roles.add(r.type);
+      if(r.quantity!==undefined)(roles.quantities??={})[r.type]=r.quantity;
       if(r.qualified||r.evidence)roles.qualified=true;
     }
   }
@@ -57,6 +59,7 @@ export function neighborhood(b:Brain,o:Obj):Neighbor[]{
     let labels=out.get(obj.id);
     if(!labels){labels=new Set();out.set(obj.id,labels);}
     labels.add(edge.type);
+    if(edge.quantity!==undefined)(labels.quantities??={})[edge.type]=edge.quantity;
     if(edge.qualified||edge.evidence)labels.qualified=true;
   }
   const rows:Neighbor[]=[];
@@ -65,7 +68,9 @@ export function neighborhood(b:Brain,o:Obj):Neighbor[]{
     group?.forEach((labels,key)=>{
       const item=b.objects.get(key);
       if(item&&item.status==='active'&&current(b,item))
-        rows.push({item,direction,...(b.features.includes(TYPED)?{typed:true}:{}),...(labels.qualified?{qualified:true}:{}),roles:[...labels].sort(cmp)});
+        rows.push({item,direction,
+          ...(b.features.includes(CONTEXT)?{section:contextSection(item)}:{}),
+          ...(labels.quantities?{quantities:{...labels.quantities}}:{}),...(b.features.includes(TYPED)?{typed:true}:{}),...(labels.qualified?{qualified:true}:{}),roles:[...labels].sort(cmp)});
     });
   }
   const dated=rows.map(row=>({row,...occurrence(row.item)}));
@@ -78,7 +83,7 @@ export function neighborhood(b:Brain,o:Obj):Neighbor[]{
 // duplicate concept just to appear next to an entity in the reader.
 export function connections(b:Brain,o:Obj){
   const history:Neighbor[]=[],links:Neighbor[]=[];
-  const subject=entityKind(o)||occurrence(o).kind||o.type==='work'||o.type==='project';
+  const subject=entityKind(o)||occurrence(o).kind||o.type==='work'||o.type==='project'||(b.features.includes(CONTEXT)&&(coreSubject(o)||contextSection(o)==='configuration'));
   for(const entry of neighborhood(b,o)){
     const other=entry.item;
     if(entry.direction==='in'&&occurrence(other).kind)history.push(entry);
