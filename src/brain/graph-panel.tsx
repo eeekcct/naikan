@@ -258,9 +258,6 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
     {compact?<Pill title={l('Hide connections','つながりを閉じる')} press={()=>expand(false)}/>:null}
     {entity||event.kind?<Text style={{color:c.muted,fontSize:13}}>{[name(entity),name(event.kind),event.on].filter(Boolean).join(' · ')}</Text>:null}
     {entity&&o.aliases.length?<Text selectable style={{color:c.muted}}>{l('Also known as · ','別名 · ')}{o.aliases.join(' · ')}</Text>:null}
-    {fields.map(({key,value})=><View key={key} style={{...wrap,justifyContent:'space-between'}}>
-      <Text style={{color:c.muted}}>{name(key)}</Text><Text selectable style={{color:c.fg,fontWeight:'600'}}>{value}</Text>
-    </View>)}
     {links.length+history.length>0?<View style={wrap}>
       <Pill title={l('Explore connections','つながりを辿る')} press={()=>explore(true)}/>
       <Pill title={l('Shortest path','最短経路')} press={()=>search(true)}/>
