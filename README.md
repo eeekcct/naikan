@@ -132,3 +132,9 @@ The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/dba
 [Entity context](https://github.com/eeekcct/brain-protocol/blob/dbaf00ccb804d6361be02d3db987a1567727a496/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
 
 Open a configuration to inspect its system and components. Counts appear only on the relation that declared them. Purchases and configurations remain independent. Model pages link to individual units without inheriting their personal history. Older snapshots keep the original role semantics.
+
+### Browsing by topic
+
+The repository chooses the members of each collection. A topic list can select articles with explicit IDs and a category, while a separate directory can select entities from the same category. Directory links are available on list views. On a topic, use the shortcuts above the body to open a directly referenced item or list. The full connections panel retains incoming links, reverse history and evidence.
+
+The technology shortcut uses declared outgoing project roles. References, unresolved qualifications and conditional links stay under related subjects. Equipment links alone do not imply ownership, purchase or use. Category details keep entities and history in expandable sections. Search and explicit collection queries still include their requested results.

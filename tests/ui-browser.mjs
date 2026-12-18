@@ -303,6 +303,14 @@ try {
   await text('No further connections on this path.'); await screenshot('50-entity-trail');
   const trailOrigin=await js('location.pathname');
   await click('Open details');await wait('location.pathname !== '+JSON.stringify(trailOrigin),'open trail detail');
+  const projectPath=await js('location.pathname');
+  await click('Technologies used · 1');
+  await click('Technologies used · Database internals');
+  await wait('location.pathname !== '+JSON.stringify(projectPath),'open linked technology');
+  await text('Page size');
+  await js('history.back()');
+  await wait('location.pathname === '+JSON.stringify(projectPath),'back to project');
+  await text('Technologies used · 1');
   await click('Show evidence'); await text('example:lab/dependencies'); await click('Close evidence');
   await js('history.back()');await wait('location.pathname === '+JSON.stringify(trailOrigin),'return to trail');
   await text('No further connections on this path.');
