@@ -1,3 +1,5 @@
+import {TopicShortcuts} from './topic-shortcuts';
+import {categorySections} from './topic-links';
 import {ReferenceDetails} from './reference-details';
 import {WEB} from './linked-relations';
 import {ReaderPage,ReaderSurface,ReaderOverlay,readerInsets,useReaderSurface} from './reader-overlay';
@@ -549,12 +551,19 @@ function Work({b,o,footer}:{b:Brain;o:Obj;footer:ReactNode}){const {t}=useLangua
 export function CategoryLinks({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const ids=b.taxonomy.ids(o),missing=b.taxonomy.missingAssignments.has(o.id);if(!ids.length&&!missing)return null;return <View style={{gap:4}}>{missing?<Copy muted>{t('Unavailable category')}</Copy>:null}<SectionTitle>{t("Categories")}</SectionTitle>{b.taxonomy.ordered(ids).map(c=><ObjectLink key={c.id} o={c} compact/>)}</View>;}
 export function CategoryDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage(),l=useLabel();
  const [recursive,setRecursive]=useState(true),c=useColors();const members=b.taxonomy.members(o.id,recursive),items=[...b.objects.values()].filter(a=>a.status==='active'&&members.has(a.id)).sort((a,b)=>cmp(a.title,b.title)||cmp(a.id,b.id));
+ const {topics,entities,records}=categorySections(b,items);
+ const [showEntities,toggleEntities]=useState(false),[showRecords,toggleRecords]=useState(false);
  const children=b.taxonomy.ordered(b.taxonomy.children.get(o.id)??[]),parents=b.taxonomy.ordered(b.taxonomy.parents.get(o.id)??[]);
  return <><Heading>{o.title}</Heading><Copy muted size={13}>{t("Category")}{o.status==='active'?'':' · '+o.status}</Copy>{o.summary?<Copy>{o.summary}</Copy>:null}{!current(b,o)?<Copy muted>{t("Category metadata is stale.")}</Copy>:null}
  {b.taxonomy.incomplete?<Copy muted>{l('Some category links are missing. Counts may be incomplete.','一部のカテゴリが参照切れのため、件数に含まれない項目があります。')}</Copy>:null}
  {parents.length?<View><SectionTitle>{t("Broader categories")}</SectionTitle><Objects items={parents} compact/></View>:null}
  {children.length?<View><SectionTitle detail={String(children.length)}>{t("Subcategories")}</SectionTitle><Objects items={children} compact/></View>:null}
- <View style={{gap:8}}><SectionTitle detail={String(items.length)}>{t("Knowledge")}</SectionTitle><Pressable accessibilityRole="button" accessibilityLabel={recursive?t("Show direct assignments"):t("Include descendants")} onPress={()=>setRecursive(v=>!v)} style={{backgroundColor:c.fill,borderRadius:8,padding:10,minHeight:44,justifyContent:'center',alignSelf:'flex-start',maxWidth:'100%'}}><Text style={{color:c.fg,fontSize:12}}>{recursive?t("With descendants"):t("Direct only")}</Text></Pressable></View><Copy muted size={12}>{t("Active objects · ")}{recursive?t("includes subcategories"):t("direct assignments only")}</Copy><Objects items={items}/>{current(b,o)?<BodyList b={b} o={o} title={o.title}/>:null}</>;
+ <View style={{gap:8}}><SectionTitle detail={String(topics.length)}>{t("Knowledge")}</SectionTitle><Pressable accessibilityRole="button" accessibilityLabel={recursive?t("Show direct assignments"):t("Include descendants")} onPress={()=>setRecursive(v=>!v)} style={{backgroundColor:c.fill,borderRadius:8,padding:10,minHeight:44,justifyContent:'center',alignSelf:'flex-start',maxWidth:'100%'}}><Text style={{color:c.fg,fontSize:12}}>{recursive?t("With descendants"):t("Direct only")}</Text></Pressable></View><Copy muted size={12}>{t("Active objects · ")}{recursive?t("includes subcategories"):t("direct assignments only")}</Copy><Objects items={topics}/>
+ {entities.length?<><Pill title={l('Entities','Entity一覧')+' · '+entities.length} active={showEntities} press={()=>toggleEntities(x=>!x)}/>
+ {showEntities?<Objects items={entities} collectionId={o.id+':entities'}/>:null}</>:null}
+ {records.length?<><Pill title={l('Events and configurations','履歴・構成')+' · '+records.length} active={showRecords} press={()=>toggleRecords(x=>!x)}/>
+ {showRecords?<Objects items={records} collectionId={o.id+':records'}/>:null}</>:null}
+ {current(b,o)?<BodyList b={b} o={o} title={o.title}/>:null}</>;
 }
 function groupLabel(b:Brain,o:Obj,v:ViewSpec,key:string|null,t:(s:string)=>string){if(v.projection!==undefined&&list(o.data.projections??[]).find(p=>p.id===v.projection)?.group_by==='category'){if(key===null)return t('No recorded classification');const cat=b.taxonomy.categories.get(key);if(!cat)throw Error('Unavailable category');return cat.title+(cat.status==='active'?'':' · '+cat.status);}return key??t('Unclassified');}
 // Keep overlapping groups bounded in the rendered tree, not in query semantics.
@@ -574,6 +583,7 @@ export function ViewPanel({b,o,index,projectionId}:{b:Brain;o:Obj;index:number;p
  const resolved=projectionItems(b,o,v??{kind:'list'});
  const partial=resolved.missing||resolved.partialCategories;
  return <>
+ {!projectionId&&v?.kind==='list'?<TopicShortcuts key={o.id} b={b} o={o}/>:null}
  {resolved.matched>resolved.items.length?<Copy muted>{l('View limited to the first '+resolved.items.length+' of '+resolved.matched+' items.',resolved.matched+'件のうち、先頭の'+resolved.items.length+'件を表示しています。')}</Copy>:null}
  {resolved.missing?<MissingItems count={resolved.missing}/>:null}
  {resolved.partialCategories?<Copy muted>{l('Category links are incomplete','カテゴリの参照切れがあります。')}</Copy>:null}
@@ -600,7 +610,7 @@ function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=
 function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const article=o.content.length>0&&!entityKind(o)&&!occurrence(o).kind;const graph=b.features.includes(GRAPH)&&current(b,o)?<GraphPanel key={b.source.key+':'+o.id} b={b} o={o}/>:null;const reference=current(b,o)?<ReferenceDetails key={b.source.key+':'+o.id} b={b} o={o}/>:null;const footer=<>{article||o.type==='work'||b.taxonomy.categories.has(o.id)?reference:null}{article||o.type==='work'||b.taxonomy.categories.has(o.id)?graph:null}<MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
- return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{current(b,o)&&occurrence(o).kind==='run'?<EventMap key={o.id} b={b} o={o}/>:null}{article?null:<>{reference}{graph}</>}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
+ return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}{o.type!=='collection'?<TopicShortcuts key={o.id} b={b} o={o}/>:null}{current(b,o)&&occurrence(o).kind==='run'?<EventMap key={o.id} b={b} o={o}/>:null}{article?null:<>{reference}{graph}</>}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
 
 
 export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const r=useLoad(b.source.key+':detail:'+o.id,()=>o.type==='work'||(b.features.includes(WEB)&&current(b,o))||(b.features.includes(GRAPH)&&o.type!=='dataset'&&o.type!=='collection'&&o.type!=='page'&&current(b,o))?fullObject(b,o):Promise.resolve(o));if(r.error)return <LoadError message={r.error} retry={r.retry}/>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}
