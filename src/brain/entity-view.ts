@@ -2,6 +2,9 @@ import {neighborhood,entityKind,occurrence,type Neighbor} from './entity-graph';
 import type {Brain,Obj} from './model';
 
 export const groupLabels={
+  components:['Components','構成要素'],host:['System','構成対象'],configurations:['Configurations','構成記録'],
+  purchases:['Purchased items','購入品'],seller:['Seller','販売者'],actors:['Participants','行為者'],
+  locations:['Location','所在地'],miscSubjects:['Other subjects','その他の対象'],
   study:['Learning notes','学習メモ'], books:['Books','関連書籍'],
   projects:['Projects','開発プロジェクト'], subjects:['Technology and services','技術・サービス'],
   characters:['Characters','登場人物'], titles:['Media titles','関連する作品名'],
@@ -22,13 +25,22 @@ const priorities:Partial<Record<string,Group[]>>={
 };
 export function linkType(o:Obj){return entityKind(o)||o.type;}
 
-function section(source:Obj,{item,direction,roles,typed,opposite}:Neighbor):Group {
+function section(source:Obj,{item,direction,roles,typed,opposite,section:context}:Neighbor):Group {
   const outgoing=direction==='out'?roles:opposite;
+  if(context){
+    if(context==='configuration')return 'configurations';
+    if(outgoing?.includes('brain:configuration-of'))return 'host';
+    if(outgoing?.includes('brain:component'))return 'components';
+    if(outgoing?.includes('brain:seller'))return 'seller';
+    if(outgoing?.includes('brain:actor'))return 'actors';
+    if(outgoing?.includes('brain:located-in'))return 'locations';
+    if(outgoing?.includes('brain:item')&&occurrence(source).kind==='purchase')return 'purchases';
+  }
   if(typed&&outgoing?.some(role=>role==='brain:based-on'||role==='brain:character-of'))return 'originals';
   const subject=linkType(source);
   if(occurrence(item).kind)return 'events';
   switch(linkType(item)){
-    case 'technology':case 'service':return 'subjects';
+    case 'tool':case 'software':case 'language':case 'technology':case 'service':return 'subjects';
     case 'project':return 'projects';
     case 'book':return 'books';
     case 'work':return 'works';
@@ -46,6 +58,7 @@ function section(source:Obj,{item,direction,roles,typed,opposite}:Neighbor):Grou
     case 'organization':case 'place':return 'places';
     case 'person':return 'people';
     default:
+      if(context==='subject')return 'miscSubjects';
       if(item.tags.includes('learning'))return 'study';
       return item.content.length||['concept','preference','record'].includes(item.type)?'notes':'other';
   }
@@ -62,7 +75,7 @@ export function groupLinks(subject:Obj,links:Neighbor[]){
     else groups.set(key,[link]);
   }
   const first=Object.hasOwn(priorities,kind)?priorities[kind]??[]:[];
-  const order=new Set([...first,...Object.keys(groupLabels) as Group[]]);
+  const order=new Set<Group>(['host','components','configurations','purchases','seller','actors',...first,...Object.keys(groupLabels) as Group[]]);
   let offset=0;
   return [...order].flatMap(key=>{
     const items=groups.get(key);
@@ -82,7 +95,7 @@ export function combineNeighbors(rows:Neighbor[]){
   for(const row of rows){
     const prior=byId.get(row.item.id);
     if(!prior)byId.set(row.item.id,{...row});
-    else if(prior.direction!==row.direction){prior.opposite=row.roles;if(row.qualified)prior.oppositeQualified=true;}
+    else if(prior.direction!==row.direction){prior.opposite=row.roles;if(row.quantities)prior.oppositeQuantities=row.quantities;if(row.qualified)prior.oppositeQualified=true;}
   }
   return [...byId.values()];
 }
