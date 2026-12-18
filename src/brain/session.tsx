@@ -76,7 +76,13 @@ export function LibraryProvider({children}:{children:ReactNode}){
    const source=await repositorySource(repo,token,c.signal,session.expiresAt,gate.close);
    gate.check();
    if(c.signal.aborted)return;
-   if(source.key===old.source.key){result('current');return;}
+   if(source.key===old.source.key){
+    // A repository can switch default branches without moving the commit.
+    // Keep the live transport, open time and reading session.
+    if(old.snapshot && old.snapshot.defaultBranch!==source.defaultBranch)
+     setLibrary({...old,snapshot:snapshotStatus(source,old.snapshot.openedAt)});
+    result('current');return;
+   }
    const brain=await openBrain(source);
    gate.check();
    if(c.signal.aborted)return;

@@ -7,6 +7,7 @@ import {Browse} from './browse';
 import {SheetHost,Empty,Input,Pill,Sheet,Skeleton,useLabel,row} from './controls';
 import {normalize} from './catalog';
 import {bodySearch} from './body-search';
+import type {SnapshotStatus} from './snapshot-status';
 import {DiagnosticsPanel} from './diagnostics-panel';
 import {hasLegacyCopies,deleteLegacyCopies} from './source-storage';
 import {useLanguage} from './language';
@@ -111,7 +112,7 @@ function Connect(){
  <Text style={{flex:1,color:c.fg,fontWeight:'600',fontSize:19}}>Naikan</Text><Pill title={language==='ja'?'日本語 ▾':'English ▾'} press={()=>choose(!languages)}/></View>
  {languages?<LanguageSettings/>:null}
  {s.busy?<>{current?<Section title={current.name}/>:null}
- <View style={{...row,justifyContent:'space-between'}}><Copy muted size={13}>{s.opening==='brain'?l('Reading index','索引を読み込み中'):s.opening==='repository'?t('Repository metadata'):s.refreshing?l('Checking for updates','更新を確認中'):t('Authorization check')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>{s.refreshing?null:<Skeleton/>}</>
+ <View style={{...row,justifyContent:'space-between'}}><Copy muted size={13}>{s.opening==='brain'?l('Reading index','索引を読み込み中'):s.opening==='repository'?t('Repository metadata'):s.refreshing?l('Syncing…','同期中…'):t('Authorization check')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>{s.refreshing?null:<Skeleton/>}</>
  :!a.configurationReady?<Skeleton/>:a.working?<><Section title={a.userCode?l('Authorize on GitHub','GitHub で認証'):a.signingOut?t('Signing out…'):t('Connecting…')}/>
  {a.userCode?<DeviceChallenge key={a.userCode} code={a.userCode}/>:<Skeleton/>}
  {!a.signingOut?<Pill title={t('Cancel GitHub operation')} press={s.cancelAccount}/>:null}</>
@@ -199,6 +200,31 @@ function PreviewTabs({tabs}:{tabs:Tab[]}){
     <Text numberOfLines={1} style={{fontSize:11,color:c.fg}}>{x.label}</Text></View>)}
  </View>;
 }
+function RepositoryRevision({snapshot}:{snapshot:SnapshotStatus}){
+ const c=useColors(),l=useLabel(),{t,language}=useLanguage();
+ const [expanded,setExpanded]=useState(false);
+ const short=snapshot.commit.slice(0,12);
+ return <View style={{gap:4,marginTop:4}}>
+  <View style={{...row,flexWrap:'wrap',justifyContent:'space-between'}}>
+   <Copy muted size={13}>{l('Default branch','デフォルトブランチ')}</Copy>
+   <Text selectable style={{color:c.fg,fontSize:14,fontWeight:'500'}}>{snapshot.defaultBranch??'—'}</Text>
+  </View>
+  <Pressable accessibilityRole="button" accessibilityState={{expanded}}
+   accessibilityLabel={'Commit SHA · '+short}
+   accessibilityHint={expanded?l('Hide full SHA','SHAの全文を閉じます'):l('Show full SHA','SHAの全文を表示します')}
+   onPress={()=>setExpanded(v=>!v)} style={{...row,flexWrap:'wrap',alignContent:'center',justifyContent:'space-between',minHeight:44}}>
+   <Text style={{color:c.muted,fontSize:13}}>Commit SHA</Text>
+   <View style={row}>
+    <Text style={{color:c.fg,fontFamily:Platform.OS==='ios'?'Menlo':'monospace',fontSize:14}}>{short}</Text>
+    <Glyph name={expanded?'down':'chevron'} size={16} color={c.muted}/>
+   </View>
+  </Pressable>
+  {expanded?<>
+   <Text selectable style={{color:c.fg,fontSize:13,fontFamily:Platform.OS==='ios'?'Menlo':'monospace'}}>{snapshot.commit}</Text>
+   <Copy muted size={12}>{t('Opened on this device: ')}{new Date(snapshot.openedAt).toLocaleString(language==='ja'?'ja-JP':'en-US',{dateStyle:'short',timeStyle:'short'})}</Copy>
+  </>:null}
+ </View>;
+}
 function SourceSettings({top=false}:{top?:boolean}){const l=useLabel();
  const {t}=useLanguage(),s=useLibrary(),c=useColors(),[reset,setReset]=useState(false);
  const selected=s.library?.repository;
@@ -209,19 +235,15 @@ function SourceSettings({top=false}:{top?:boolean}){const l=useLabel();
    <Text style={{color:c.fg,fontSize:18,fontWeight:'500'}}>{s.library?.brain?.title??s.library?.source.label??t("No library selected")}</Text>
    {selected? (s.library?.brain?<Copy muted size={12}>{selected.name}</Copy>:null)
     :<Copy muted size={12}>{t(s.library?"Offline sample":"No active source")}</Copy>}
-   {s.library?.snapshot&&!top?<>
-    <Copy muted size={12}>{t("Snapshot commit: ")}{s.library.snapshot.commit.slice(0,12)}</Copy>
-    <Copy muted size={12}>{t("Opened on this device: ")}{new Date(s.library.snapshot.openedAt).toLocaleString()}</Copy>
-    <Copy muted size={12}>{t("Content is loaded on demand. Refresh to check for changes.")}</Copy>
-   </>:null}
+   {selected&&s.library?.snapshot?<RepositoryRevision key={s.library.source.key} snapshot={s.library.snapshot}/>:null}
   </View>
-   {selected&&s.busy&&s.refreshing?<View style={row}><Copy>{l('Checking for updates…','更新を確認中…')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>:null}
+   {selected&&s.busy&&s.refreshing?<View style={row}><Copy>{l('Syncing…','同期中…')}</Copy><Pill title={t('Cancel')} press={s.cancel}/></View>:null}
  {selected&&s.refreshResult?<Copy muted size={13}>{({
- current:l('Already up to date','最新の状態です'),updated:l('Updated. Positions kept for unchanged indexed texts.','更新しました。変更のない索引付き作品の読書位置を引き継ぎました。'),
- failed:l('Update failed. Previous content is still open.','更新できませんでした。前の内容を表示しています。'),
- canceled:l('Update canceled','更新をキャンセルしました')
+ current:l('Already up to date','最新の状態です'),updated:l('Synced. Positions kept for unchanged indexed texts.','同期しました。変更のない索引付き作品の読書位置を引き継ぎました。'),
+ failed:l('Sync failed. Previous content is still open.','同期できませんでした。前の内容を表示しています。'),
+ canceled:l('Sync canceled','同期をキャンセルしました')
  })[s.refreshResult]}</Copy>:null}
- {s.ready&&!s.busy&&selected?<Action label={t("Refresh snapshot")} onPress={()=>s.openRepository(selected.identity)}/>:null}
+ {s.ready&&!s.busy&&selected?<Action label="Sync" onPress={()=>s.openRepository(selected.identity)}/>:null}
   </>:null}
   {top?null:s.ready&&!s.busy?<>
    {s.accountAvailable?<><AccountPanel/><LegacyCleanup/></>:<>

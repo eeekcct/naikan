@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {snapshotStatus} from '../src/brain/snapshot-status';
 import {gitBlobId} from '../src/brain/blob-cache';
 import {ConnectionFailure,pendingConnection} from '../src/brain/connection-error';
 import {githubSource,type GitHubFetch,type GitHubRequest} from '../src/brain/github-source';
@@ -12,7 +13,7 @@ function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:str
  const calls:{url:string;request:GitHubRequest}[]=[];
  const fetch:GitHubFetch=async(url,request)=>{
   calls.push({url,request});const suffix=url.slice(base.length);
-  const json=suffix===''?{id:42,private:privateRepo,full_name:'Test/Brain'}:suffix==='/commits?per_page=1'?[{sha:commit,commit:{tree:{sha:tree}}}]:suffix==='/git/trees/'+tree?{truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5}]}:undefined;
+  const json=suffix===''?{id:42,private:privateRepo,full_name:'Test/Brain',default_branch:'main'}:suffix==='/commits?per_page=1&sha=main'?[{sha:commit,commit:{tree:{sha:tree}}}]:suffix==='/git/trees/'+tree?{truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5}]}:undefined;
   const defaults=json===undefined?'hello':JSON.stringify(json),over=change?.(suffix),response=new Response(over?.body??defaults,{status:over?.status??200});
   return {ok:response.ok,status:response.status,headers:response.headers,body:response.body,redirected:over?.redirected??false,url:over?.url??url};
  };
@@ -20,8 +21,8 @@ function mock(privateRepo=true,change?:(suffix:string)=>{status?:number;url?:str
 }
 test('authenticated candidate reads only selected repository at pinned snapshot and closes on abort',async()=>{
  const m=mock(),c=new AbortController();const source=await githubSource(m.fetch,'test/brain',c.signal,{expectedPrivate:true,token:fake},'repo-42');
- expect(source.identity).toBe('repo-42');expect(source.reuseIndex).toBe(false);expect(source.key).toBe('test/brain@'+commit);expect(await source.read('README.md')).toBe('hello');
- expect(m.calls.map(c=>c.url)).toEqual([base,base+'/commits?per_page=1',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
+ expect(source.identity).toBe('repo-42');expect(source.defaultBranch).toBe('main');expect(source.reuseIndex).toBe(false);expect(source.key).toBe('test/brain@'+commit);expect(await source.read('README.md')).toBe('hello');
+ expect(m.calls.map(c=>c.url)).toEqual([base,base+'/commits?per_page=1&sha=main',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
  for(const {request} of m.calls){expect(request.method).toBe('GET');expect(request.redirect).toBe('error');expect(request.credentials).toBe('omit');expect(request.headers.Authorization).toBe('Bearer '+fake);}
  expect(JSON.stringify(source)).not.toContain(fake);
  c.abort();await expect(source.read('README.md')).rejects.toThrow('closed');expect(m.calls.length).toBe(4);
@@ -114,7 +115,7 @@ test('authorized public repository uses bearer token and verifies visibility',as
 });
 
 test('initial HTTP denial reports the actual request stage/status without prematurely closing the visible library',async()=>{
- const m=mock(true,s=>s==='/commits?per_page=1'?{status:403,body:fake+' test/brain'}:undefined),c=new AbortController();
+ const m=mock(true,s=>s==='/commits?per_page=1&sha=main'?{status:403,body:fake+' test/brain'}:undefined),c=new AbortController();
  const visible:{stage:string;status?:number}[]=[],gate=pendingConnection(issue=>{visible.push(issue);c.abort();});
  let error:unknown;try{await githubSource(m.fetch,'test/brain',c.signal,{expectedPrivate:true,token:fake,onClose:gate.close},'repo-42');}catch(e){error=e;}
  expect(error).toBeInstanceOf(ConnectionFailure);expect(c.signal.aborted).toBe(false);expect(visible).toEqual([]);
@@ -134,13 +135,13 @@ test('SHA-256 repository opens and verifies exact blobs using the pinned format'
  const c=new AbortController(),m=mock(true,undefined,'sha256'),commit='a'.repeat(64),tree='b'.repeat(64),blob=gitBlobId(utf8('hello'),'sha256');
  const s=await githubSource(m.fetch,'test/brain',c.signal,{expectedPrivate:true,token:fake},'repo-42');
  expect(s.key).toBe('test/brain@'+commit);expect(await s.read('README.md')).toBe('hello');
- expect(m.calls.map(x=>x.url)).toEqual([base,base+'/commits?per_page=1',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
+ expect(m.calls.map(x=>x.url)).toEqual([base,base+'/commits?per_page=1&sha=main',base+'/git/trees/'+tree,base+'/git/blobs/'+blob]);
  expect(m.calls.every(x=>x.request.headers.Authorization==='Bearer '+fake)).toBe(true);
  c.abort();await expect(s.read('README.md')).rejects.toThrow('closed');
 });
 test('SHA-256 transport rejects mixed commit/tree, mixed entries and same-size tampering',async()=>{
  const signal=new AbortController().signal,sha='a'.repeat(64),tree='b'.repeat(64);
- const mixed=mock(true,s=>s==='/commits?per_page=1'?{body:JSON.stringify([{sha,commit:{tree:{sha:'b'.repeat(40)}}}])}:undefined,'sha256');
+ const mixed=mock(true,s=>s==='/commits?per_page=1&sha=main'?{body:JSON.stringify([{sha,commit:{tree:{sha:'b'.repeat(40)}}}])}:undefined,'sha256');
  await expect(githubSource(mixed.fetch,'test/brain',signal,{expectedPrivate:true,token:fake})).rejects.toThrow('Invalid snapshot');expect(mixed.calls.length).toBe(2);
  const entry=mock(true,s=>s==='/git/trees/'+tree?{body:JSON.stringify({truncated:false,tree:[{path:'README.md',sha:blob,type:'blob',mode:'100644',size:5}]})}:undefined,'sha256');
  await expect(githubSource(entry.fetch,'test/brain',signal,{expectedPrivate:true,token:fake})).rejects.toThrow('Invalid directory entry');expect(entry.calls.length).toBe(3);
@@ -191,8 +192,8 @@ test('flat 50,000-object Git tree supports lazy canonical metadata and body read
  const fetch:GitHubFetch=async(url,request)=>{
   calls.push(url);expect(request.headers['Cache-Control']).toBe('no-store');
   const suffix=url.slice(base.length);let body:string|undefined;
-  if(suffix==='')body=JSON.stringify({id:42,private:true,full_name:'Test/Brain'});
-  else if(suffix==='/commits?per_page=1')body=JSON.stringify([{sha:commit,commit:{tree:{sha:tree}}}]);
+  if(suffix==='')body=JSON.stringify({id:42,private:true,full_name:'Test/Brain',default_branch:'main'});
+  else if(suffix==='/commits?per_page=1&sha=main')body=JSON.stringify([{sha:commit,commit:{tree:{sha:tree}}}]);
   else if(suffix==='/git/trees/'+tree+'?recursive=1')body=JSON.stringify({truncated:false,tree:manifest.objects.map((id:string)=>({type:'blob',mode:'100644',path:'objects/'+id+'/object.json',sha:'b'.repeat(40)}))});
   else if(suffix.startsWith('/git/trees/'))body=directories.get(suffix.slice('/git/trees/'.length));
   else if(suffix.startsWith('/git/blobs/'))body=blobs.get(suffix.slice('/git/blobs/'.length));
@@ -241,4 +242,41 @@ test('declared alternate object directories can exceed the ordinary tree respons
  source.declareObjectRoots!(new Set(['works']));
  expect(await source.has!('works/book/object.json')).toBe(false);
  owner.abort();
+});
+
+test('Sync follows the declared default branch even when only the branch name changes',async()=>{
+ const sha='a'.repeat(64),tree='b'.repeat(64);
+ const owner=new AbortController();
+ for(const branch of ['trunk',"release/日本語+#&'"]){
+  const query='/commits?per_page=1&sha='+encodeURIComponent(branch).replace(/'/g,'%27');
+  const transport=mock(true,suffix=>{
+   if(!suffix)return {body:JSON.stringify({id:42,private:true,full_name:'Test/Brain',default_branch:branch})};
+   if(suffix===query)return {body:JSON.stringify([{sha,commit:{tree:{sha:tree}}}])};
+  },'sha256');
+  const source=await githubSource(transport.fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake});
+  expect(transport.calls.map(c=>c.url)).toEqual([base,base+query,base+'/git/trees/'+tree]);
+  expect(source.key).toBe('test/brain@'+sha);
+  expect(snapshotStatus(source,123)).toEqual({defaultBranch:branch,commit:sha,openedAt:123});
+ }
+ owner.abort();
+});
+
+test('missing default branch stays unknown and a malformed label is never displayed',async()=>{
+ for(const branch of [undefined,'bad\nbranch','bad\u202ebranch']){
+  const transport=mock(true,suffix=>{
+   if(!suffix)return {body:JSON.stringify({id:42,private:true,full_name:'Test/Brain',default_branch:branch})};
+   if(suffix==='/commits?per_page=1')return {body:JSON.stringify([{sha:commit,commit:{tree:{sha:tree}}}])};
+  });
+  const owner=new AbortController();
+  const opened=githubSource(transport.fetch,'test/brain',owner.signal,{expectedPrivate:true,token:fake});
+  if(branch){
+   await expect(opened).rejects.toThrow('Expected text');
+   expect(transport.calls).toHaveLength(1);
+  }else{
+   const pinned=snapshotStatus(await opened,123);
+   expect(pinned?.defaultBranch).toBeUndefined();
+   expect(pinned?.commit).toBe(commit);
+  }
+  owner.abort();
+ }
 });
