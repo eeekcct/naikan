@@ -1,3 +1,5 @@
+import {entityDirectory, matchDirectory} from './entity-directory';
+import {EntityFilter} from './entity-filter';
 import {TopicShortcuts} from './topic-shortcuts';
 import {categorySections} from './topic-links';
 import {ReferenceDetails} from './reference-details';
@@ -105,7 +107,28 @@ export function Screen({children,reading=false}:{children:ReactNode;reading?:boo
 export function Card({children}:{children:ReactNode}){const c=useColors();return <View style={{borderTopColor:c.line,borderTopWidth:1,paddingVertical:16,gap:12}}>{children}</View>;}
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
 function typeIcon(type:string):GlyphName{return type==='work'?'book':type==='collection'||type==='project'?'folder':type==='dataset'?'chart':type==='page'?'grid':'document';}
-export function ObjectLink({o,compact=false,record,layout}:{layout?:(e:LayoutChangeEvent)=>void;record?:()=>void;o:Obj;compact?:boolean}){const {t:tType,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??tType(kind),c=useColors(),open=useOpenObject();return <Pressable accessibilityRole="button" onLayout={layout} accessibilityLabel={record?[o.title,kindLabel,occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)].filter(Boolean).join(' · '):o.title} onPress={()=>{record?.();open(o.id)}} style={({pressed})=>({flexDirection:'row',alignItems:'center',gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}><View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View><View style={{flex:1,gap:4}}><Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>{record?<Copy muted size={12}>{kindLabel} · {occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)}</Copy>:o.summary&&!compact?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{o.summary}</Text>:null}{o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}</View><Glyph name="chevron" color={c.muted} size={15}/></Pressable>;}
+export function ObjectLink({o,compact=false,record,layout,directory=false,alias}:{
+ o:Obj; compact?:boolean; record?:()=>void; layout?:(e:LayoutChangeEvent)=>void; directory?:boolean; alias?:string;
+}){
+ const {t,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??t(kind);
+ const l=useLabel(),c=useColors(),open=useOpenObject();
+ const date=record?(occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)):'';
+ const alternate=alias?l('Alias · ','別名 · ')+alias:undefined;
+ const label=directory||record?[o.title,kindLabel,alternate,date].filter(Boolean).join(' · '):o.title;
+ const detail=directory?[kindLabel,alternate??o.summary].filter(Boolean).join(' · '):!compact?o.summary:undefined;
+ return <Pressable accessibilityRole="button" onLayout={layout} accessibilityLabel={label}
+   onPress={()=>{record?.();open(o.id);}} style={({pressed})=>({flexDirection:'row',alignItems:'center',
+   gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}>
+   <View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View>
+   <View style={{flex:1,gap:4}}>
+     <Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>
+     {record?<Copy muted size={12}>{kindLabel} · {date}</Copy>
+       :detail?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{detail}</Text>:null}
+     {o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}
+   </View>
+   <Glyph name="chevron" color={c.muted} size={15}/>
+ </Pressable>;
+}
 // Store the first visible ID in addition to the raw scroll offset. Layout can
 // change between visits (rotation, text size or a different number of columns).
 function useListAnchor(key:string|undefined,rows:Obj[],grid=false){
@@ -142,24 +165,29 @@ function useListAnchor(key:string|undefined,rows:Obj[],grid=false){
    boxes.current.set(id,{y,h:height});
  }};
 }
-export function Objects({items,compact=false,record,collectionId}:{collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean}){
+export function Objects({items,compact=false,record,collectionId,graph=false}:{graph?:boolean;collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean}){
  const {t}=useLanguage(),{ref,top}=usePageStart();
  const l=useLabel();
  const [query,search]=useTabState('list-query:'+collectionId,'');
  const [restored,rememberPage]=useTabState('list-page:'+(collectionId??'results'),0);
- const canSearch=!!collectionId&&items.length>50;
+ const [selected,choose]=useTabState('list-kind:'+collectionId,'');
+ const directory=useMemo(()=>graph&&collectionId?entityDirectory(items):undefined,[graph,collectionId,items]);
+ const canSearch=!!collectionId&&(!!directory||items.length>50);
  const needle=canSearch?normalize(query):'';
- const results=useMemo(()=>needle?items.filter(item=>[item.title,...item.aliases].some(x=>normalize(x).includes(needle))):items,[items,needle]);
+ const filtered=useMemo(()=>directory&&matchDirectory(directory,needle,selected),[directory,needle,selected]);
+ const results=useMemo(()=>filtered?.matches??(needle?items.filter(item=>[item.title,...item.aliases].some(x=>normalize(x).includes(needle))):items),[items,needle,filtered]);
  const [position,set]=useState({items,page:record||collectionId?restored:0});
  const {visible,page,pages}=pageSlice(results,collectionId||position.items===items?position.page:0,50);
  const {root,layout}=useListAnchor(record||collectionId?'anchor:'+(collectionId??'results'):undefined,visible);
  const change=(next:number)=>{if(record||collectionId)rememberPage(next);set({items,page:next});top();};
  return items.length?<View ref={ref} collapsable={false}>
-   {canSearch?<><Input label={l('Search this list','この一覧を検索')} value={query} change={v=>{search(v);change(0);}}/>
-     <Copy muted size={13}>{results.length} / {items.length}</Copy></>:null}
+   {canSearch?<><Input label={directory?l('Find by name or alias','名前・別名で検索'):l('Search this list','この一覧を検索')} value={query} change={v=>{search(v);change(0);}}/>
+     {directory&&filtered?<EntityFilter result={filtered} size={items.length} multiple={directory.kinds.size>1}
+       choose={kind=>{choose(kind);change(0);}} reset={filtered.kind||query?()=>{choose('');search('');change(0);}:undefined}/>
+       :<Copy muted size={13}>{results.length} / {items.length}</Copy>}</>:null}
    {!results.length?<Copy muted>{t('No matching objects.')}</Copy>:null}
    <Pager page={page} pages={pages} change={change}/>
-   <View ref={root} collapsable={false}>{visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record} layout={layout(o.id)}/>)}</View>
+   <View ref={root} collapsable={false}>{visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record} directory={!!directory} alias={filtered?.aliases.get(o.id)} layout={layout(o.id)}/>)}</View>
    <Pager page={page} pages={pages} change={change}/>
  </View>:<Copy muted>{t("No matching objects.")}</Copy>;
 }
@@ -560,7 +588,7 @@ export function CategoryDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage(),l=
  {children.length?<View><SectionTitle detail={String(children.length)}>{t("Subcategories")}</SectionTitle><Objects items={children} compact/></View>:null}
  <View style={{gap:8}}><SectionTitle detail={String(topics.length)}>{t("Knowledge")}</SectionTitle><Pressable accessibilityRole="button" accessibilityLabel={recursive?t("Show direct assignments"):t("Include descendants")} onPress={()=>setRecursive(v=>!v)} style={{backgroundColor:c.fill,borderRadius:8,padding:10,minHeight:44,justifyContent:'center',alignSelf:'flex-start',maxWidth:'100%'}}><Text style={{color:c.fg,fontSize:12}}>{recursive?t("With descendants"):t("Direct only")}</Text></Pressable></View><Copy muted size={12}>{t("Active objects · ")}{recursive?t("includes subcategories"):t("direct assignments only")}</Copy><Objects items={topics}/>
  {entities.length?<><Pill title={l('Entities','Entity一覧')+' · '+entities.length} active={showEntities} press={()=>toggleEntities(x=>!x)}/>
- {showEntities?<Objects items={entities} collectionId={o.id+':entities'}/>:null}</>:null}
+ {showEntities?<Objects graph key={String(recursive)} items={entities} collectionId={o.id+':entities:'+recursive}/>:null}</>:null}
  {records.length?<><Pill title={l('Events and configurations','履歴・構成')+' · '+records.length} active={showRecords} press={()=>toggleRecords(x=>!x)}/>
  {showRecords?<Objects items={records} collectionId={o.id+':records'}/>:null}</>:null}
  {current(b,o)?<BodyList b={b} o={o} title={o.title}/>:null}</>;
@@ -595,7 +623,12 @@ function CollectionContent({b,o,index,v,resolved}:{b:Brain;o:Obj;index:number;v?
  const {t}=useLanguage(),{items}=resolved;
  if(v?.kind==='list'&&!resolved.groups&&items.length&&items.every(x=>occurrence(x).kind==='run'))
    return <RunEvents b={b} items={items} render={rows=><Objects key={rows[0]?.id+':'+rows.length} collectionId={o.id} items={rows}/>}/>;
- if(!v)return <Objects items={items}/>;if(v.kind==='table')return <TablePages key={o.id+':'+index} b={b} o={o} v={v}/>;if(['comparison','chart','metric','rollup-chart','map','route'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return <Shelf b={b} items={items} groups={resolved.groups} v={v} o={o}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='summary'||v.kind==='list')return resolved.groups?<GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>:<Objects key={o.id} collectionId={o.id} items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
+ if(!v||v.kind==='summary'||v.kind==='list'){
+   if(v&&resolved.groups)return <GroupedItems b={b} o={o} v={v} groups={resolved.groups} total={items.length}/>;
+   const key=JSON.stringify([o.id,v?.id,v?.projection]);
+   return <Objects graph={b.features.includes(GRAPH)} key={key} collectionId={key} items={items}/>;
+ }
+ if(v.kind==='table')return <TablePages key={o.id+':'+index} b={b} o={o} v={v}/>;if(['comparison','chart','metric','rollup-chart','map','route'].includes(v.kind))return <DataView b={b} o={o} v={v} index={index}/>;if(v.kind==='bookshelf')return <Shelf b={b} items={items} groups={resolved.groups} v={v} o={o}/>;if(v.kind==='gallery')return <Gallery b={b} items={items}/>;if(v.kind==='timeline')return <Timeline b={b} items={items} v={v}/>;if(v.kind==='tree')return <Tree b={b} items={items}/>;if(v.kind==='document')return <>{items.map(a=><Card key={a.id}><ObjectLink o={a}/>{current(b,a)?<BodyList b={b} o={a}/>:<Copy muted>{t("Stale derived content.")}</Copy>}</Card>)}</>;return <><Copy muted>{t("View")} “{v.kind}” {t("is not supported; showing its collection.")}</Copy><Objects items={items}/></>;}
 function Collection({b,o}:{b:Brain;o:Obj}){
  const {t}=useLanguage(),vs=views(o);
  const [i,setI]=useState(()=>Math.max(0,vs.findIndex(v=>v.id===o.data.default_view)));
