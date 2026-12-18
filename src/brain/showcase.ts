@@ -36,6 +36,11 @@ export function showcaseSource(engineering=false):Source {
   const ch=id+'-chapter';add(ch,'record','Opening notes','The opening chapter.',undefined,'# Opening notes\n\n'+summary+'\n\nEvery collection begins with a small observation. Over time, these observations form a map of the things worth remembering.',1);
   add(id,'work',title,summary,{shelf,editions:[{id:'first',title:'First edition',chapters:[{id:'one',title:'Opening notes',object:ch}]}]},undefined,2);
  }
+ const winter=JSON.parse(files['objects/winter-light/object.json']);
+ winter.data.editions.push({id:'revised',title:'Revised edition',chapters:[
+   {id:'one',title:'First snowfall',object:'winter-light-chapter'},
+ ]});
+ files['objects/winter-light/object.json']=JSON.stringify(winter);
  const quiet=JSON.parse(files['objects/quiet-sea/object.json']);
  quiet.data.editions[0].chapters[0].title='港町の朝';
  files['objects/quiet-sea/object.json']=JSON.stringify(quiet);

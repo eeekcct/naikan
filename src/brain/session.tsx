@@ -1,3 +1,5 @@
+import {sessionLayout} from './session-layout';
+import {syncedContent} from './updates';
 import {createContext,useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
 import {AppState} from 'react-native';
 import {androidPrivacy,privacyBridge} from './privacy-platform';
@@ -15,7 +17,7 @@ import {clearIndexCache} from './index-cache';
 import {readSources,writeSources} from './source-storage';
 
 type Sample='sample'|'engineering';
-type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository;session?:{expiresAt:number;lease?:PrivacyLease;close():void}};
+type Library={source:Source;brain:Brain|null;snapshot?:SnapshotStatus;repository?:AuthorizedRepository;changes?:ReturnType<typeof syncedContent>;session?:{layout:ReturnType<typeof sessionLayout>;expiresAt:number;lease?:PrivacyLease;close():void}};
 type State={
  refreshResult?:'current'|'updated'|'failed'|'canceled';privacy?:PrivacyLease;account:AccountView;accountEnabled:boolean;accountAvailable:boolean;
  configureAccount(value:string):void;login(id?:string):void;connecting?:string;opening?:ConnectionStage;refreshing:boolean;reloadAccount():void;cancelAccount():void;logout():void;
@@ -96,7 +98,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
    gate.publish();
    const previous=transport.current;
    transport.current=c;
-   setLibrary({...old,source,brain,snapshot:snapshotStatus(source,Date.now())});
+   setLibrary({...old,source,brain,changes:syncedContent(old.brain,brain),snapshot:snapshotStatus(source,Date.now())});
    previous?.abort();
    result('updated');
   }catch(e){
@@ -144,7 +146,7 @@ export function LibraryProvider({children}:{children:ReactNode}){
    if(brain)brain.onInvalid=()=>{if(!stream.signal.aborted){setLibrary(undefined);setError('Index does not match canonical data. Reopen the repository.');setConnectionIssue({stage:'brain',reason:'Indexed metadata does not match canonical object'});c.abort();setBusy(false);}};
    gate.publish();
    if(brain)bindPrivateReading(brain,stream.signal);
-   setLibrary({source,brain,repository:repo,session:{expiresAt,lease,close:gate.close},snapshot:snapshotStatus(source,Date.now())});
+   setLibrary({source,brain,repository:repo,session:{layout:sessionLayout(c.signal),expiresAt,lease,close:gate.close},snapshot:snapshotStatus(source,Date.now())});
   }catch(e){if(!c.signal.aborted){const issue=gate.failure(e,stage);setError(openingFailureMessage(issue));setConnectionIssue(issue);c.abort();setBusy(false);}}finally{if(!c.signal.aborted)setBusy(false);}
  }
  // githubSource closes on expiry and denied reads. Resume needs no GitHub

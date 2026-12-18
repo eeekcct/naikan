@@ -118,6 +118,17 @@ try {
   await nav('/'); await text('Sample library'); await text('Recent updates'); await pause(500);
   assert.equal(await js('!!document.querySelector("[role=tablist]")'),true);
   await screenshot('01-home');
+  await click('View all updates'); await text('Recent updates ×'); await text('Recently updated');
+  await type('winter light'); await text('Winter light'); await screenshot('53-updates');
+  await clickResult('Winter light'); await text('Revised edition');
+  await click('Revised edition'); await click('Start reading'); await text('First snowfall');
+  await readerClick('Back to book details'); await text('Continue reading');
+  await click('First edition'); await text('Continue reading · Revised edition · First snowfall');
+  await click('Start reading'); await text('Opening notes');
+  await readerClick('Back to book details'); await text('Continue reading');
+  await click('Clear saved position'); await text('Saved position cleared.');
+  await js('history.back()'); await wait('location.pathname === "/"','return to updates');
+  await text('Recent updates ×'); await click('Cancel'); await text('Recent updates');
   await type('garden'); await text('Search results'); await click('Filters'); await text('Reset filters');
   await click('Concept'); await click('Show 1 result'); await text('Concept ×'); await screenshot('19-filtered');
   await clickResult('Knowledge garden'); await text('Next steps');
@@ -254,7 +265,9 @@ try {
   await readerClick('Next chapter'); await text('Mira followed the trail');
   assert.equal(await js('document.body.innerText.includes("The ferry was waiting")'),false);
   await readerClick('Contents'); await text('Harbour lights'); await screenshot('40-chapters');
-  await js(`document.querySelector('input[aria-label="Find a chapter"]').focus()`); await cdp('Input.insertText',{text:'Across'});
+  await text('Bookmark');
+  await js(`document.querySelector('input[aria-label="Find a chapter"]').focus()`);
+  await cdp('Input.insertText',{text:'３'});
   await click('Across the water'); await text('The ferry was waiting');
   assert.equal(await js('document.body.innerText.includes("Mira followed the trail")'),false);
   await readerClick('Previous chapter'); await text('Mira followed the trail');
