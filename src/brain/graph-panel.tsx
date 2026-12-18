@@ -1,3 +1,4 @@
+import {runningEnabled} from './domains';
 import {CONTEXT,contextRoles,eventActors,contextSection} from './entity-context';
 import {directedName,PathSearch,EdgeDetails,ExternalLinks} from './graph-details';
 import {pins} from './linked-relations';
@@ -288,7 +289,7 @@ export function GraphPanel({b,o}:{b:Brain;o:Obj}){
     {links.length+history.length>0?<View style={wrap}>
       <Pill title={l('Explore connections','つながりを辿る')} press={()=>explore(true)}/>
       <Pill title={l('Shortest path','最短経路')} press={()=>search(true)}/>
-      <Usage b={b} items={equipment} instrument={o.id}/>
+      {runningEnabled(b.features)&&<Usage b={b} items={equipment} instrument={o.id}/>}
     </View>:null}
     <ExternalLinks o={o}/>
     {searching?<PathSearch b={b} root={o} close={()=>search(false)}/>:null}
