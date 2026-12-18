@@ -26,7 +26,7 @@ export function TopicShortcuts({b, o}: {b: Brain; o: Obj}) {
       press={() => expand(!expanded)}/> : null}
     {selected ? <Sheet title={label(selected.key)} close={() => select(undefined)}>
       {selected.items.slice(0, limit).map(({item, qualified}) =>
-        <QuietRow key={item.id} label={item.title}
+        <QuietRow key={item.id} label={item.title} accessibilityLabel={label(selected.key)+" · "+item.title}
           detail={qualified ? l('See connection details for evidence', '根拠や条件は「つながり」で確認') : undefined}
           onPress={() => {select(undefined); open(item.id);}}/>)}
       {limit < selected.items.length ? <Pill title={l('Show more', 'もっと見る')}
