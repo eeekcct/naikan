@@ -1,3 +1,4 @@
+import {distanceMeters,runningEnabled} from './domains';
 import {CONTEXT,contextSection,coreSubject} from './entity-context';
 import {confirmedInstrument,TYPED,propertyProofs} from './linked-relations';
 import {evidence} from './usage-records';
@@ -113,6 +114,7 @@ export function usageRecords(rows:Neighbor[]){
 
 // Use exact decimal digits; absent measurements are never interpreted as zero.
 export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(count:number)=>void,measure?:(obj:Obj,meters:string)=>void,instrument?:string){
+  if(!runningEnabled(b.features))throw Error('Running usage is not enabled');
   let uses=0,runs=0,measured=0,scale=0,total=BigInt(0);
   let count=0;
   for await(const obj of evidence(b,records,live)){
@@ -127,21 +129,22 @@ export async function usage(b:Brain,records:Obj[],live:()=>boolean,progress?:(co
       const edge=obj.relations.find(r=>r.type==='brain:instrument'&&canonical(b,r.target)?.id===instrument);
       if(!edge||!confirmedInstrument(edge,occurrence(obj).at))continue;
     }
+    const {kind}=occurrence(obj);
+    if(kind!=='run'&&kind!=='use')continue;
     uses++;
-    if(occurrence(obj).kind!=='run')continue;
+    if(kind!=='run')continue;
     runs++;
     const values=profile(obj.raw,PROPERTIES)?.values;
     if(!record(values)||!Object.hasOwn(values,'brain:distance'))continue;
     const proofForDistance=propertyProofs(obj)['brain:distance'];
     if(proofForDistance&&(proofForDistance.condition||proofForDistance.provenance.review!=='confirmed'||
       !['statement','observation'].includes(proofForDistance.provenance.assertion)))continue;
-    const d=values['brain:distance'];
-    if(!record(d)||d.unit!=='m'||typeof d.number!=='string'||d.number.length>128||
-       !/^(0|[1-9][0-9]*)(\.[0-9]+)?$/.test(d.number))throw Error('Invalid distance');
-    const [whole,frac='']=d.number.split('.');
+    const distance=distanceMeters(values['brain:distance']);
+    if(distance.length>128)throw Error('Distance exceeds calculation budget');
+    const [whole,frac='']=distance.split('.');
     const places=Math.max(scale,frac.length);
     total=total*BigInt(10)**BigInt(places-scale)+BigInt(whole+frac.padEnd(places,'0'));
-    measure?.(obj,d.number);
+    measure?.(obj,distance);
     measured++;scale=places;
   }
   if(!live()||b.invalid||count!==records.length)throw Error('Incomplete usage');

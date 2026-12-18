@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `dbaf00ccb804d6361be02d3db987a1567727a496`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `0918da8ee1c7cc32c5c9b3a519e3f0f81de31e4b`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -87,6 +87,10 @@ Git snapshots support SHA-1 and SHA-256 object IDs with consistent format valida
 
 ## Entity graph
 
+The [domain registry](https://github.com/eeekcct/brain-protocol/blob/0918da8ee1c7cc32c5c9b3a519e3f0f81de31e4b/spec/extensions/README.md) separates publishing, products, transactions, creative works and running. Both drafts use `0.1.0-draft`. With no domain flags the reader keeps legacy support, so a missing first declaration cannot be distinguished from an old bundle. With any domain flag, it checks dependencies and visible triggers at open, then checks profiles and external roles when canonical records load. Owner profiles remain untouched. Unknown required features still block opening.
+
+Event distance is an exact decimal in metres. A walk can have a distance. Equipment totals require the running extension in the new draft and count only eligible uses and runs. Only runs contribute metres. Shelf labels, filtering and reader preferences are local choices.
+
 With `brain:entity-graph-v1`, object details show typed values, direct neighbors and dated events grouped by canonical ID. Event instants are grouped by the device’s local day, while date-only records keep their calendar day. Usage is computed on demand across all direct use/run records, independently of the 20-row display pages. The reader checks the remaining request budget, reserves eight requests for navigation and refuses incomplete totals. Only confirmed observations and statements contribute, and missing distances are kept separate.
 
 Primary plain text and Markdown support digest-verified mentions on a single visible text node. Links in code, existing links, changed files, ambiguous or overlapping quotes, and ranges crossing markup fall back to ordinary text. Access to exact bytes is required. Existing relations remain available through Related knowledge. Older brains do not need to enable the feature.
@@ -111,7 +115,7 @@ Choose **Explore connections** to follow one relationship at a time. Select a pr
 
 ### Linked graph
 
-The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/dbaf00ccb804d6361be02d3db987a1567727a496/spec/linked-graph.md) extends Entity Graph with three independent declarations.
+The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/0918da8ee1c7cc32c5c9b3a519e3f0f81de31e4b/spec/linked-graph.md) extends Entity Graph with three independent declarations.
 
 - `brain:relation-types-v1` activates the six directed roles. Their labels depend on direction. Older snapshots retain their original interpretation.
 - `brain:edge-evidence-v1` keeps only a qualification marker in indexed relations. Choose **Show evidence** to verify the source object, including when browsing incoming relations. Equipment usage checks that device’s own evidence, review, conditions and exact time interval. A separate run summary measures the run itself.
@@ -123,7 +127,7 @@ The optional `pinnedWindow` reader accepts a separately trusted descriptor diges
 
 ## Subject details
 
-The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/dbaf00ccb804d6361be02d3db987a1567727a496/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
+The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/0918da8ee1c7cc32c5c9b3a519e3f0f81de31e4b/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
 
 - `brain:web-links-v1` also works without the graph. A detail view displays each purpose and destination. Opening an HTTP(S) link requires confirmation of the actual URL. Source locators follow the same policy. No previews or automatic network requests are made for links.
 - `brain:property-evidence-v1` requires the entity graph. A value keeps its unit, condition and individual review. Expand its sources to see the check time and selectors. An unavailable historical revision cannot open a different version. Usage sums exclude disputed, unconfirmed or conditional distances with individual evidence while retaining eligible runs.
@@ -131,7 +135,7 @@ The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/dba
 
 ## Entity context
 
-[Entity context](https://github.com/eeekcct/brain-protocol/blob/dbaf00ccb804d6361be02d3db987a1567727a496/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
+[Entity context](https://github.com/eeekcct/brain-protocol/blob/0918da8ee1c7cc32c5c9b3a519e3f0f81de31e4b/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
 
 Open a configuration to inspect its system and components. Counts appear only on the relation that declared them. Purchases and configurations remain independent. Model pages link to individual units without inheriting their personal history. Older snapshots keep the original role semantics.
 

@@ -1,3 +1,4 @@
+import {DOMAINS,checkDomains,checkObjectDomains} from './domains';
 import {LINKED,checkFeatures,relation,validateLinked,type Relation} from './linked-relations';
 import {GRAPH,checkGraphProfiles,record} from './graph-profiles';
 import {compareInstants} from './instant';
@@ -32,9 +33,10 @@ const types=new Set(['record','concept','claim','experience','decision','prefere
 export async function openBrain(source:Source,expectedId?:string):Promise<Brain|null>{
  if(!(source.has?await source.has('brain.json'):source.paths.includes('brain.json')))return null;
  const m=parseManifest(await source.read('brain.json'));if(m.protocol!=='brain'||m.version!==VERSION||!isId(m.id))throw Error('Unsupported Brain manifest');
- const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![...LINKED,GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
+ const features=strings(m.required_features);if(new Set(features).size!==features.length)throw Error('Duplicate required feature');const unsupported=features.filter(f=>![...DOMAINS,...LINKED,GRAPH,TAXONOMY_FEATURE,ROOTS,CHAPTERS,PARTS,PAGING].includes(f));if(unsupported.length)throw Error('Unsupported required feature: '+unsupported.join(', '));
  if(expectedId!==undefined&&expectedId!==m.id)throw Error('Unexpected Brain identity');
  checkFeatures(features);
+ checkDomains(features);
  const paged=await readMembers(source,m,features);
  const members=ids(m.objects);
  const roots=rootsFor(m,new Set(members),features);
@@ -94,6 +96,7 @@ function parseObject(id:string,raw:Dict,features:string[],indexed=false):Obj{if(
   const relations=raw.relations===undefined?[]:list(raw.relations).map(r=>relation(r,features,indexed));
   const result={id,type,title:str(raw.title),revision:Number(raw.revision),status,summary:typeof raw.summary==='string'?raw.summary:undefined,tags:strings(raw.tags),aliases:strings(raw.aliases),data:raw.data===undefined?{}:dict(raw.data),content,relations,raw};
   checkGraphProfiles(raw,features.includes(GRAPH));
+  checkObjectDomains(result,features);
   checkChapters(result,features.includes(CHAPTERS));
   return result;
 }
