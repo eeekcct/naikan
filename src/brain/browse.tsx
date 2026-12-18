@@ -1,3 +1,5 @@
+import {isContent} from './updates';
+import {UpdateRows} from './update-rows';
 import {useTabState} from './tab-memory';
 import {names} from './subject-labels';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -269,12 +271,14 @@ function Filters({
     </Sheet>
   );
 }
+type HomeGroup = 'Knowledge' | 'Works' | 'Projects' | 'Recent updates' | 'sync';
 const histories = new WeakMap<object, string[]>();
 export function Browse({
   items,
   scope,
   shelf = false,
   home,
+  synced,
   render,
   body,
   group,
@@ -283,7 +287,8 @@ export function Browse({
   items: Obj[];
   scope: object;
   shelf?: boolean;
-  home?: (select:(group:number)=>void)=>ReactNode;
+  synced?: ReadonlySet<string>;
+  home?: (select:(group:HomeGroup)=>void)=>ReactNode;
   render: (items: Obj[], grid: boolean, record: () => void) => ReactNode;
   body?: (q: string) => ReactNode;
   group?: ReactNode;
@@ -306,9 +311,18 @@ export function Browse({
   function record() {
     if (!shelf && q.trim()) save(remember(history, q));
   }
-  const [section,select]=useTabState('section',-1);
-  const scoped=useMemo(()=>section<0?items:items.filter(o=>section===1?o.type==='work':section===2?o.type==='project':!['collection','page','work','project'].includes(o.type)),[items,section]);
-  const searching = section>=0 || shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
+  const [section,select]=useTabState<HomeGroup | null>('section',null);
+  const updates = section === 'Recent updates' || section === 'sync';
+  const scoped = useMemo(() => {
+    if (!section) return items;
+    if (section === 'Recent updates') return items.filter(isContent);
+    if (section === 'sync') return items.filter(o => isContent(o) && synced?.has(o.id));
+    return items.filter(o => section === 'Works' ? o.type === 'work' : section === 'Projects' ? o.type === 'project'
+      : !['collection','page','work','project'].includes(o.type));
+  }, [items,section,synced]);
+  const sectionLabel = section === 'sync' ? l('Last sync','今回の同期') :
+    section ? t(section) : '';
+  const searching = !!section || shelf || editing || !!q.trim() || !!filter.days || fields.some(k => filter[k].length);
   const rows = useMemo(() => createCatalog(searching ? scoped : [], shelf), [scoped, shelf, searching]);
   const { matches, counts, status } = useMatches(rows, q, filter);
   const results = useMemo(() => ordered(matches, order,q).map((r) => r.o), [matches, order,q]);
@@ -323,7 +337,7 @@ export function Browse({
     setFilter(next);
     show(undefined);
   }
-  const popular = section<0 && !shelf && !q && !count && editing;
+  const popular = !section && !shelf && !q && !count && editing;
   const tags = useMemo(() => popular ? options(counts.tags).slice(0, 8) : [], [popular, counts.tags]);
   return (
     <>
@@ -353,7 +367,7 @@ export function Browse({
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              edit(false);select(-1);
+              edit(false);select(null);
               change('');
               apply(emptyFilter);
               sort('default');
@@ -384,8 +398,8 @@ export function Browse({
         </Sheet>
       ) : null}
       {!searching ? (
-        home?.(select)
-      ) : section<0 && !shelf && !q.trim() && !count ? (
+        home?.(group => {select(group); sort(group === 'sync' || group === 'Recent updates' ? 'date' : 'default');})
+      ) : !section && !shelf && !q.trim() && !count ? (
         <>
           <SectionTitle>{l('Recent searches', '最近の検索')}</SectionTitle>
           {history.map((term) => (
@@ -420,7 +434,7 @@ export function Browse({
         </>
       ) : (
         <>
-          {section>=0?<Pill title={t(['Knowledge','Works','Projects'][section])+' ×'} press={()=>select(-1)}/>:null}
+          {!!section?<Pill title={sectionLabel+' ×'} press={()=>{select(null);sort('default');}}/>:null}
           {count ? (
             <View style={wrap}>
               {chips.slice(0, 3).map(({ k, v }) => (
@@ -459,7 +473,8 @@ export function Browse({
             </Pressable>
           </View>
            {status?null:results.length ? (
-            render(results, grid, record)
+            updates ? <UpdateRows items={results} record={record} criteria={JSON.stringify([section,q,filter,order])}/>
+              : render(results, grid, record)
           ) : !items.length && shelf ? (
             <Empty
               icon="book"
@@ -484,7 +499,7 @@ export function Browse({
               ) : null}
             </Empty>
           )}
-          {!status && q.trim() && !count && section<0 ? body?.(q) : null}
+          {!status && q.trim() && !count && !section ? body?.(q) : null}
         </>
       )}
     </>

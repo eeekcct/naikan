@@ -6,7 +6,8 @@ import { useFocusEffect } from 'expo-router';
 import { Sheet, Input, Pill, wrap, useLabel } from './controls';
 import { SectionTitle, useColors } from './design';
 import { useOpenObject } from './tab-history-context';
-import { normalize } from './catalog';
+import {chapterPage} from './book-contents';
+import {Pager,usePageStart} from './viewer-controls';
 import { useLanguage } from './language';
 import type { Position } from './reading-position';
 
@@ -37,106 +38,69 @@ export function ChapterNavigation({ onBack }: { onBack: () => void }) {
 }
 
 export function BookContents({
-  editions,
-  edition,
-  chapter,
-  saved,
-  close,
-  enter,
+  editions, edition, chapter, saved, marked, close, enter, disabled = false,
 }: {
   editions: Dict[];
   edition: string;
-  chapter: string;
+  chapter?: string;
   saved: Position | null;
-  close: () => void;
+  marked: Position | null;
+  close?: () => void;
   enter: (ed: string, ch: string) => void;
+  disabled?: boolean;
 }) {
-  const [id, set] = useState(edition),
-    [q, search] = useState(''),
-    [limit, more] = useState(60);
-  const { t } = useLanguage(),
-    l = useLabel(),
-    c = useColors();
-  const chapters = list(editions.find((e) => e.id === id)?.chapters)
-    .map((ch, i) => ({ ch, i }))
-    .filter(({ ch }) => normalize(str(ch.title)).includes(normalize(q)));
-  return (
-    <Sheet
-      title={t('Contents')}
-      close={close}
-      header={
-        <>
-          {editions.length > 1 ? (
-            <View style={wrap}>
-              {editions.map((e) => (
-                <Pill
-                  key={str(e.id)}
-                  title={str(e.title)}
-                  active={id === e.id}
-                  press={() => {
-                    set(str(e.id));
-                    search('');
-                    more(60);
-                  }}
-                />
-              ))}
-            </View>
-          ) : null}
-          <Input
-            label={l('Find a chapter', '章名を検索')}
-            value={q}
-            change={(v) => {
-              search(v);
-              more(60);
-            }}
-          />
-        </>
-      }
-    >
-      <View>
-        {chapters.slice(0, limit).map(({ ch, i }) => {
-          const here = id === edition && ch.id === chapter,
-            marked = saved?.edition === id && saved.chapter === ch.id;
-          return (
-            <Pressable
-              key={str(ch.id)}
-              accessibilityRole="button"
-              accessibilityLabel={str(ch.title)}
-              accessibilityState={{ selected: here }}
-              onPress={() => {
-                close();
-                if (!here) enter(id, str(ch.id));
-              }}
-              style={{
-                padding: 12,
-                minHeight: 48,
-                gap: 4,
-                borderRadius: 9,
-                backgroundColor: here ? c.fill : c.bg,
-              }}
-            >
-              <Text style={{ color: c.fg, fontSize: 16, fontWeight: here ? '600' : '400' }}>
-                {i + 1}　{str(ch.title)}
-              </Text>
-              {here || marked ? (
-                <Text style={{ color: c.muted, fontSize: 12 }}>
-                  {[here ? l('Reading', '読書中') : '', marked ? l('Saved position', 'しおり') : '']
-                    .filter(Boolean)
-                    .join(' · ')}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </View>
-      {!chapters.length ? (
-        <Text style={{ color: c.muted }}>{l('No chapters found', '該当する章はありません')}</Text>
-      ) : null}
-      {limit < chapters.length ? (
-        <Pill title={l('More chapters', 'さらに表示')} press={() => more(limit + 60)} />
-      ) : null}
-    </Sheet>
-  );
+  const [id, set] = useState(edition);
+  const [query, search] = useState('');
+  const [page, go] = useState<number>();
+  const [sheetKey, resetSheet] = useState(0);
+  const {t} = useLanguage(), l = useLabel(), c = useColors();
+  const {ref,top} = usePageStart();
+  const chapters = list(editions.find(e => e.id === id)?.chapters);
+  const current = edition === id ? chapter : undefined;
+  const resumed = saved?.edition === id ? saved.chapter : undefined;
+  const bookmark = marked?.edition === id ? marked.chapter : undefined;
+  const result = chapterPage(chapters,query,page,current ?? resumed);
+  const pager = <Pager page={result.page} pages={result.pages} change={n=>{
+    go(n);
+    if (close) resetSheet(k=>k+1);
+    else top();
+  }}/>;
+  const header = <>
+    {close && editions.length > 1 ? <View style={wrap}>
+      {editions.map(e => <Pill key={str(e.id)} title={str(e.title)} active={id === e.id}
+        press={() => {set(str(e.id)); search(''); go(undefined); resetSheet(k=>k+1);}}/>)}
+    </View> : null}
+    <Input label={l('Find a chapter', '章名・章番号で検索')} value={query}
+      change={v=>{search(v); go(undefined);}}/>
+  </>;
+  const rows = <>
+    {pager}
+    <View>
+      {result.visible.map(({chapter:ch,number}) => {
+        const here = current === ch.id;
+        const detail = [
+          here ? l('Reading','読書中') : '',
+          !here && resumed === ch.id ? l('Reading position','読書位置') : '',
+          bookmark === ch.id ? l('Bookmark','しおり') : '',
+        ].filter(Boolean).join(' · ');
+        return <Pressable key={str(ch.id)} accessibilityRole="button" accessibilityLabel={str(ch.title)}
+          accessibilityState={{selected:here,disabled}} accessibilityHint={detail || undefined} disabled={disabled}
+          onPress={()=>{close?.(); if(!here) enter(id,str(ch.id));}}
+          style={{minHeight:48,paddingVertical:12,paddingHorizontal:close?12:0,gap:4,
+            borderRadius:9,backgroundColor:here?c.fill:c.bg}}>
+          <Text style={{color:c.fg,fontSize:16,fontWeight:here?'600':'400'}}>{number}　{str(ch.title)}</Text>
+          {detail?<Text style={{color:c.muted,fontSize:12}}>{detail}</Text>:null}
+        </Pressable>;
+      })}
+    </View>
+    {!result.count?<Text style={{color:c.muted}}>{l('No chapters found','該当する章はありません')}</Text>:null}
+    {pager}
+  </>;
+  if (close) return <Sheet key={sheetKey} title={t('Contents')} close={close} header={header}>{rows}</Sheet>;
+  return <View ref={ref} collapsable={false} style={{gap:8}}>
+    <SectionTitle detail={query.trim()?result.count+' / '+chapters.length:String(chapters.length)}>{t('Contents')}</SectionTitle>
+    {header}{rows}
+  </View>;
 }
 
 type Links = { resolve: (href: string) => Obj | null | undefined; select: (o: Obj) => void };

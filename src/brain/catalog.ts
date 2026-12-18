@@ -1,3 +1,4 @@
+import {newestFirst} from './updates';
 import {subject,names} from './subject-labels';
 import { workLabels } from './chapters';
 import type { Obj } from './model';
@@ -66,7 +67,7 @@ export function ordered(rows: ReturnType<typeof catalog>, order: 'title' | 'date
     .sort((a, b) =>
       order === 'title'
         ? a.o.title.localeCompare(b.o.title)
-        : (Number.isFinite(b.date) ? b.date : -Infinity) - (Number.isFinite(a.date) ? a.date : -Infinity),
+        : newestFirst(a.date,b.date,a.o,b.o),
     );
 }
 export function toggle(f: Filter, k: Field, v: string): Filter {

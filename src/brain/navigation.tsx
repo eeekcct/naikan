@@ -1,3 +1,4 @@
+import {newestFirst} from './updates';
 import {ChapterRoute} from './reader-tools';
 import {TabMemory,type ViewMemory} from './tab-memory';
 import {HomeDrag} from './home-drag';
@@ -275,22 +276,34 @@ export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeS
      if(o.type==='collection'||o.type==='page'){collections.push(o);continue;}
      if(o.type==='work')works++;else if(o.type==='project')projects++;else knowledge++;
      const stamp=Date.parse(String(o.raw.updated_at));
-     const at=recent.findIndex((x,i)=>(stamp-times[i]||x.id.localeCompare(o.id))>0);
+     const at=recent.findIndex((x,i)=>newestFirst(stamp,times[i],o,x)<0);
      if(at<0&&recent.length===4)continue;
      const pos=at<0?recent.length:at;
      recent.splice(pos,0,o);times.splice(pos,0,stamp);
      if(recent.length>4){recent.pop();times.pop();}
    }
-   const stats=[{n:knowledge,label:t('Knowledge')},{n:works,label:t('Works')},{n:projects,label:t('Projects')}];
+   const stats=[
+     {n:knowledge,group:'Knowledge'},{n:works,group:'Works'},{n:projects,group:'Projects'},
+   ] as const;
    return {objects,recent,collections,stats};
- },[b,t]);
- return <Browse scope={b} items={objects}
+ },[b]);
+ const changes=s.library?.brain===b?s.library.changes:undefined;
+ return <Browse scope={b} items={objects} synced={changes?.ids}
   render={(results,_,record)=><Objects items={results} record={record}/>}
   body={q=><BodySearchPanel key={q} b={b} q={q}/>} home={select=><>
  <Pressable accessibilityRole="button" accessibilityLabel={t("Switch Brain")} onPress={()=>s.accountAvailable?show(true):onMore()} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:3}}><Text style={{color:c.muted,fontSize:12}}>{t("Current Brain")}</Text><Text accessibilityRole="header" style={{color:c.fg,fontSize:25,fontWeight:'600',letterSpacing:-.6}} numberOfLines={2}>{b.title}</Text></View><View style={{padding:9,backgroundColor:c.fill,borderRadius:20}}><Glyph name="down" size={20} color={c.muted}/></View></Pressable>
  {picker?<Sheet title={l("Switch Brain","Brain を切り替え")} close={()=>show(false)}><RepositoryList compact/></Sheet>:null}
  {issues(b)?<Copy muted size={13}>{l('Some navigation links are unavailable. See More for details.','一部のリンクを開けません。詳しくは「その他」をご覧ください。')}</Copy>:null}
- {sections.map(id=><View key={id}>{id==='stats'?<View style={{flexDirection:'row',paddingVertical:10,borderBottomWidth:1,borderTopWidth:1,borderColor:c.line}}>{stats.map((x,i)=><Pressable accessibilityRole="button" accessibilityLabel={x.label+' · '+x.n} onPress={()=>select(i)} key={x.label} style={{flex:1,gap:5,paddingLeft:i===0?0:14,borderLeftWidth:i===0?0:1,borderColor:c.line}}><Text style={{color:c.fg,fontSize:27,fontWeight:'500',fontVariant:['tabular-nums'],letterSpacing:-.8}}>{x.n}</Text><Copy muted size={12}>{x.label}</Copy></Pressable>)}</View>:id==='recent'?<View style={{gap:4}}><SectionTitle detail={t("Latest 4")}>{t("Recent updates")}</SectionTitle><Objects items={recent}/></View>:<HomeCollections b={b} items={collections}/>}</View>)}
+ {changes&&s.refreshResult==='updated'?<View style={row}>
+   <View style={{flex:1}}><Copy muted size={13}>{l(
+     'Synced · '+changes.added+' new · '+changes.updated+' updated',
+     '同期完了 · 新着 '+changes.added+'件 · 更新 '+changes.updated+'件')}</Copy></View>
+   {changes.ids.size?<Pill title={l('View changes','変更を見る')} press={()=>select('sync')}/>:null}
+ </View>:null}
+ {sections.map(id=><View key={id}>{id==='stats'?<View style={{flexDirection:'row',paddingVertical:10,borderBottomWidth:1,borderTopWidth:1,borderColor:c.line}}>{stats.map((x,i)=><Pressable accessibilityRole="button" accessibilityLabel={t(x.group)+' · '+x.n} onPress={()=>select(x.group)} key={x.group} style={{flex:1,gap:5,paddingLeft:i===0?0:14,borderLeftWidth:i===0?0:1,borderColor:c.line}}><Text style={{color:c.fg,fontSize:27,fontWeight:'500',fontVariant:['tabular-nums'],letterSpacing:-.8}}>{x.n}</Text><Copy muted size={12}>{t(x.group)}</Copy></Pressable>)}</View>:id==='recent'?<View style={{gap:4}}><View style={row}>
+   <View style={{flex:1}}><SectionTitle>{t("Recent updates")}</SectionTitle></View>
+   {objects.length-collections.length>4?<Pill title={l('View all','すべて見る')} label={l('View all updates','最近の更新をすべて見る')} press={()=>select('Recent updates')}/>:null}
+ </View><Objects items={recent}/></View>:<HomeCollections b={b} items={collections}/>}</View>)}
  </>}/>;}
 const sectionNames={stats:'Knowledge statistics',recent:'Recent updates',collections:'Collections'} as const;
 function HomeEditor({sections,onSave,sessionOnly=false}:{sections:HomeSection[];sessionOnly?:boolean;onSave(next:HomeSection[]):Promise<void>}){
@@ -315,10 +328,16 @@ function TabHistoryPanel({b,tab}:{b:Brain;tab:string}){
  if(!items.length)return null;
  return <View style={{gap:8}}><Action label={expanded?t('Hide tab history'):t('Tab history')} onPress={()=>setExpanded(v=>!v)}/>{expanded?<><Copy muted size={12}>{t('Recently opened in this tab · this session only')}</Copy><Objects items={items} compact/><Action label={t('Clear tab history')} onPress={()=>{clear();setExpanded(false);}}/></>:null}</View>;
 }
-function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair,replace]=useState<string>();const c=useColors(),[tabs,setTabs]=useState<Tab[]>(()=>defaultTabs(b)),[selected,setSelected]=useState('home'),[editing,setEditing]=useState(false),[editingHome,setEditingHome]=useState(false),[home,setHome]=useState<HomeSection[]>(defaultHome),[homeReady,setHomeReady]=useState(false),[homeWarning,setHomeWarning]=useState(''),[extra,setExtra]=useState<Tab>(),[ready,setReady]=useState(false),[warning,setWarning]=useState('');const key=scope(b);
- async function savePins(next:Tab[]){if(!b.source.sessionOnly)await writeTabs(key,encodePins(b,next));setTabs(next);setEditing(false);replace(undefined);}
- useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readTabs(key)).then(raw=>{if(!live)return;const saved=readPins(b,raw);if(saved)setTabs(saved);else if(raw!==null&&raw!=='null')setWarning('Saved tabs are invalid; using defaults.');},()=>{if(live)setWarning('Could not load saved tabs.');}).finally(()=>{if(live)setReady(true);});return()=>{live=false;};},[key,b]);
- useEffect(()=>{let live=true;(b.source.sessionOnly?Promise.resolve(null):readHome(key)).then(raw=>{if(!live)return;const value=decodeHome(raw);if(value)setHome(value);else if(raw!==null)setHomeWarning('Saved home preferences are invalid; using defaults.');},()=>{if(live)setHomeWarning('Could not load home preferences.');}).finally(()=>{if(live)setHomeReady(true);});return()=>{live=false;};},[key,b.source.sessionOnly]);
+function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair,replace]=useState<string>();
+ const layout=useLibrary().library?.session?.layout;
+ const c=useColors(),[tabs,setTabs]=useState<Tab[]>(()=>layout?.tabs(b)??defaultTabs(b)),[selected,setSelected]=useState('home'),[editing,setEditing]=useState(false),[editingHome,setEditingHome]=useState(false),[home,setHome]=useState<HomeSection[]>(()=>layout?.home()??defaultHome()),[homeReady,setHomeReady]=useState(!!b.source.sessionOnly),[homeWarning,setHomeWarning]=useState(''),[extra,setExtra]=useState<Tab>(),[ready,setReady]=useState(!!b.source.sessionOnly),[warning,setWarning]=useState('');const key=scope(b);
+ async function savePins(next:Tab[]){if(b.source.sessionOnly)layout?.saveTabs(b,next);else await writeTabs(key,encodePins(b,next));setTabs(next);setEditing(false);replace(undefined);}
+ useEffect(()=>{
+   if(b.source.sessionOnly)return;
+   let live=true;readTabs(key).then(raw=>{if(!live)return;const saved=readPins(b,raw);if(saved)setTabs(saved);else if(raw!==null&&raw!=='null')setWarning('Saved tabs are invalid; using defaults.');},()=>{if(live)setWarning('Could not load saved tabs.');}).finally(()=>{if(live)setReady(true);});return()=>{live=false;};},[key,b]);
+ useEffect(()=>{
+   if(b.source.sessionOnly)return;
+   let live=true;readHome(key).then(raw=>{if(!live)return;const value=decodeHome(raw);if(value)setHome(value);else if(raw!==null)setHomeWarning('Saved home preferences are invalid; using defaults.');},()=>{if(live)setHomeWarning('Could not load home preferences.');}).finally(()=>{if(live)setHomeReady(true);});return()=>{live=false;};},[key,b.source.sessionOnly]);
  const [memory]=useState(()=>new Map<string,ViewMemory>());
  const slot=selected==='extra'&&extra?tabId(extra):selected;
  const view=useMemo(()=>memory.get(slot)??new Map<string,unknown>(),[memory,slot]);
@@ -358,7 +377,7 @@ function LibraryTabs({b}:{b:Brain}){const {t}=useLanguage(),l=useLabel(),[repair
    <Pill wide active title={l('Keep editing','編集を続ける')} press={()=>askDiscard(undefined)}/>
    <Pill wide title={l('Discard edits','変更を破棄')} press={()=>{setEditing(false);setEditingHome(false);replace(undefined);setSelected(discard);askDiscard(undefined);}}/>
  </Sheet>:null}
- {selected==='home'?<Home b={b} sections={home} onMore={()=>setSelected('more')}/>:selected==='more'?editingHome?<HomeEditor sections={home} sessionOnly={!!b.source.sessionOnly} onSave={async next=>{if(!b.source.sessionOnly)await writeHome(key,JSON.stringify(next));setHome(next);setHomeWarning('');setEditingHome(false);}}/>:editing?<Editor b={b} tabs={tabs.filter(x=>tabId(x)!==repair)} replacing={!!repair} onSave={savePins}/>:<><SourceSettings top/><QuickBrowse b={b}/><NavigationIssues b={b}/>{(b.entryPoints??[]).filter(e=>!e.unavailable&&!tabs.some(t=>t.entry===e.id&&resolveTab(b,t))).map(e=><Action key={e.id} label={e.label} onPress={()=>{setExtra(entryTab(b,e));setSelected('extra');}}/>)}{ready?<><Section title={t("Navigation")}/>{process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1'&&!b.source.sessionOnly?<Action label={t('Independent tab preview')} onPress={()=>router.push('/workspace/home')}/>:null}{homeReady?<QuietRow label={t("Edit home")} icon="grid" onPress={()=>setEditingHome(true)}/>:null}{homeWarning?<Copy muted>{t(homeWarning)}</Copy>:null}{b.source.sessionOnly?<Copy muted size={12}>{t("Tab preferences are session-only.")}</Copy>:null}<QuietRow label={t("Edit tabs")} icon="grid" onPress={()=>setEditing(true)}/><QuietRow label={t("Use Brain defaults")} icon="refresh" onPress={()=>{const next=defaultTabs(b);(b.source.sessionOnly?Promise.resolve():writeTabs(key,'null')).then(()=>{setTabs(next);setWarning('');},()=>setWarning('Could not reset tabs.'));}}/></>:<Copy muted>{t("Loading preferences…")}</Copy>}{warning?<Copy muted>{t(warning)}</Copy>:null}<ReadingOptions settings/><SourceSettings/></>:target?<ViewBoundary key={selected}>{target.object.status!=='active'?<Copy muted size={12}>{target.object.status}</Copy>:null}{target.projection?<ViewPanel b={b} o={target.object} index={-1} projectionId={target.projection}/>:target.index===undefined?<ObjectDetail b={b} o={target.object}/>:<ViewPanel b={b} o={target.object} index={target.index}/>}</ViewBoundary>:<><Copy muted>{t("This tab is unavailable. Its target may have been removed.")}</Copy><Pill title={l('Choose a new destination','リンク先を選び直す')} press={()=>{replace(selected);setSelected('more');setEditing(true);}}/>
+ {selected==='home'?<Home b={b} sections={home} onMore={()=>setSelected('more')}/>:selected==='more'?editingHome?<HomeEditor sections={home} sessionOnly={!!b.source.sessionOnly} onSave={async next=>{if(b.source.sessionOnly)layout?.saveHome(next);else await writeHome(key,JSON.stringify(next));setHome(next);setHomeWarning('');setEditingHome(false);}}/>:editing?<Editor b={b} tabs={tabs.filter(x=>tabId(x)!==repair)} replacing={!!repair} onSave={savePins}/>:<><SourceSettings top/><QuickBrowse b={b}/><NavigationIssues b={b}/>{(b.entryPoints??[]).filter(e=>!e.unavailable&&!tabs.some(t=>t.entry===e.id&&resolveTab(b,t))).map(e=><Action key={e.id} label={e.label} onPress={()=>{setExtra(entryTab(b,e));setSelected('extra');}}/>)}{ready?<><Section title={t("Navigation")}/>{process.env.EXPO_PUBLIC_NAIKAN_TAB_STACKS==='1'&&!b.source.sessionOnly?<Action label={t('Independent tab preview')} onPress={()=>router.push('/workspace/home')}/>:null}{homeReady?<QuietRow label={t("Edit home")} icon="grid" onPress={()=>setEditingHome(true)}/>:null}{homeWarning?<Copy muted>{t(homeWarning)}</Copy>:null}{b.source.sessionOnly?<Copy muted size={12}>{t("Tab preferences are session-only.")}</Copy>:null}<QuietRow label={t("Edit tabs")} icon="grid" onPress={()=>setEditing(true)}/><QuietRow label={t("Use Brain defaults")} icon="refresh" onPress={()=>{const next=defaultTabs(b);if(b.source.sessionOnly)layout?.saveTabs(b,null);(b.source.sessionOnly?Promise.resolve():writeTabs(key,'null')).then(()=>{setTabs(next);setWarning('');},()=>setWarning('Could not reset tabs.'));}}/></>:<Copy muted>{t("Loading preferences…")}</Copy>}{warning?<Copy muted>{t(warning)}</Copy>:null}<ReadingOptions settings/><SourceSettings/></>:target?<ViewBoundary key={selected}>{target.object.status!=='active'?<Copy muted size={12}>{target.object.status}</Copy>:null}{target.projection?<ViewPanel b={b} o={target.object} index={-1} projectionId={target.projection}/>:target.index===undefined?<ObjectDetail b={b} o={target.object}/>:<ViewPanel b={b} o={target.object} index={target.index}/>}</ViewBoundary>:<><Copy muted>{t("This tab is unavailable. Its target may have been removed.")}</Copy><Pill title={l('Choose a new destination','リンク先を選び直す')} press={()=>{replace(selected);setSelected('more');setEditing(true);}}/>
   <Pill title={l('Remove tab','タブから外す')} press={()=>{void savePins(tabs.filter(x=>tabId(x)!==selected)).then(()=>setSelected('home'),()=>setWarning('Could not save tabs.'));}}/>
   {warning?<Copy muted>{t(warning)}</Copy>:null}</>}{!reading&&!editing&&!editingHome?<TabHistoryPanel key={selected} b={b} tab={selected}/>:null}</Screen></TabMemory.Provider></HistoryOrigin.Provider></ChapterRoute.Provider>{!reading?<View testID="brain-tab-bar" accessibilityRole="tablist" style={{flexDirection:'row',flexShrink:0,borderTopWidth:1,borderColor:c.line,backgroundColor:c.bg,paddingTop:5,paddingBottom:5}}>{entries.map(t=><Pressable key={t.id} accessibilityRole="tab" aria-selected={displayed===t.id} accessibilityState={{selected:displayed===t.id}} testID={'brain-tab-'+t.id} accessibilityLabel={t.label} onPress={()=>leave(t.id)} style={{flex:1,alignItems:'center',justifyContent:'center',gap:3,minHeight:54,paddingHorizontal:2}}><View style={{paddingHorizontal:14,paddingVertical:5,borderRadius:18,backgroundColor:displayed===t.id?c.fill:c.bg}}><Glyph name={t.icon} color={displayed===t.id?c.fg:c.muted} size={23}/></View><Text numberOfLines={1} style={{color:displayed===t.id?c.fg:c.muted,fontSize:11,fontWeight:displayed===t.id?'600':'400'}}>{t.label}</Text></Pressable>)}</View>:null}</SheetHost></SafeAreaView>;
 }
