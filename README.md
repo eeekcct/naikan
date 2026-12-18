@@ -32,7 +32,7 @@ The root screen starts with search, without a product-name header. The monochrom
 - Timestamp ordering retains fractional seconds. JSON numbers that cannot round-trip through a JavaScript number or exceed the safe integer range are rejected. The reader performs no bundle rewrites.
 
 ## Indexed snapshots
-The reader supports the optional portable SHA-256 index (128 shards, 512 KiB per shard, 32 MiB aggregate, 50,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the authenticated adapter walks only needed Git trees and defers recursive file enumeration. An explicit refresh starts a fresh session. Blob reads are coalesced within that session. Two offline synthetic brains demonstrate automatic tab changes. Repository content stays in memory. API counts are fixture measurements, not live-device measurements.
+The reader supports the optional portable SHA-256 index (128 shards, 512 KiB per shard, 32 MiB aggregate, 50,000 objects; unindexed fallback remains 32 objects). Metadata search and entry-point navigation are local. Canonical object bytes are verified on detail load; the authenticated adapter walks only needed Git trees and defers recursive file enumeration. Sync checks the default branch and replaces the snapshot only after a changed commit opens successfully. Blob reads are coalesced within that session. Two offline synthetic brains demonstrate automatic tab changes. Repository content stays in memory. API counts are fixture measurements, not live-device measurements.
 
 Review hardening: indexed reads require exact bytes; full metadata cache is limited to 64 entries / 8 MiB of declared bytes, JSON nesting to 64, and directory metadata to 50,000 entries per declared object directory (20 MiB), 20,000 elsewhere (2 MiB) and 75,000 total. Closed connections reject subsequent reads. These are development limits, not measured production performance.
 
@@ -65,7 +65,9 @@ See [v0.1.0 acceptance checklist](docs/release-checklist.md) and [Android previe
 
 ## GitHub repositories
 
-The authorized installation list is the only native repository picker. A lock marks a private repository, a folder marks a public repository, and accessibility labels include visibility. All repositories use the same authenticated read-only transport, session-only history, bookmarks and layout preferences. Refresh, switching, account reload and sign-out close the session. Naikan checks the selected repository ID, name and visibility on open and refresh. Returning to a live reader requires no network check. Loaded content can remain readable after revocation until token expiry or a denied request.
+The authorized installation list is the only native repository picker. A lock marks a private repository, a folder marks a public repository, and accessibility labels include visibility. All repositories use the same authenticated read-only transport, session-only history, bookmarks and layout preferences. Switching, account reload and sign-out close the session. Naikan checks the selected repository ID, name and visibility on open and Sync. Returning to a live reader requires no network check. Loaded content can remain readable after revocation until token expiry or a denied request.
+
+The repository card shows the default branch used to open the current snapshot. Tap **Commit SHA** to reveal and select the full hash. **Sync** reads from GitHub without pushing changes. A default branch change at the same commit updates the branch label and keeps the open reader.
 
 The app no longer registers repositories locally or saves or opens offline snapshots. Upgrades with old registrations or offline copies offer a confirmed cleanup action. This leaves credentials, unrelated preferences and GitHub data alone. See [connection and acceptance](docs/private-connection.md).
 

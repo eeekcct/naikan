@@ -42,8 +42,12 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
  const meta=dict(await get('',256*1024));if(meta.private!==access.expectedPrivate||typeof meta.id!=='number'||!Number.isSafeInteger(meta.id)||meta.id<1)throw Error('Repository visibility or identity does not match the connection');
  if((typeof meta.full_name!=='string'||meta.full_name.toLowerCase()!==normalized))throw Error('Repository name does not match the selected connection');
  checkRepositoryIdentity(expectedIdentity,'repo-'+meta.id);
+ // Resolve the exact branch we display, even if the default changes between requests.
+ const defaultBranch=meta.default_branch==null?undefined:str(meta.default_branch);
+ if(defaultBranch && /[\s\p{Cc}\p{Bidi_Control}]/u.test(defaultBranch))throw Error('Expected text');
+ const ref=defaultBranch?"&sha="+encodeURIComponent(defaultBranch).replace(/'/g,'%27'):'';
  setupStage='commit';
- const commits=list(await get('/commits?per_page=1',256*1024));if(!commits.length)throw Error('Empty repository');const sha=str(commits[0].sha),treeSha=str(dict(dict(commits[0].commit).tree).sha);
+ const commits=list(await get('/commits?per_page=1'+ref,256*1024));if(!commits.length)throw Error('Empty repository');const sha=str(commits[0].sha),treeSha=str(dict(dict(commits[0].commit).tree).sha);
  const format=gitObjectFormat(sha);if(!format||!isGitObjectId(treeSha,format))throw Error('Invalid snapshot');
  type Node={path:string;sha:string;type:string;mode:string;size?:number};
  const trees=new Map<string,Promise<Map<string,Node>>>(),blobs=new Map<string,Promise<Uint8Array>>();let retained=0,totalNodes=0;const objectDirectories=new Set<string>();let allPaths:Promise<readonly string[]>|undefined;
@@ -63,7 +67,7 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
  }
  declareObjectRoots(new Set(['objects']));
  return {
-  key:normalized+'@'+sha,identity:'repo-'+meta.id,label:normalized,
+  key:normalized+'@'+sha,identity:'repo-'+meta.id,label:normalized,defaultBranch,
   sessionOnly:true,reuseIndex:false,mediaSession:access.previewMedia?session.signal:undefined,
   diagnostics:()=>({requests,requestLimit:256}),
   paths:[...root.keys()],declareObjectRoots,has:async path=>!!await locate(path),listPaths,readBytes,
