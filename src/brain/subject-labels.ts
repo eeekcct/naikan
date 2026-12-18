@@ -2,7 +2,7 @@ import {profile,ENTITY,EVENT} from './graph-profiles';
 import type {Obj} from './model';
 
 export const labels:Record<string,[string,string]>={
-  tool:['Tool','ツール'],language:['Language','言語'],software:['Software','ソフトウェア'],
+  system:['System','システム'],tool:['Tool','ツール'],language:['Language','言語'],software:['Software','ソフトウェア'],
   configuration:['Configuration','構成記録'],'life:purchase-report':['Purchase report','購入申告の原記録'],
   'life:delivery':['Delivery','受け取り'],'life:choice':['Choice','選択'],
   'hardware:ram':['RAM','メモリ'],technology:['Technology','技術'],service:['Service','サービス'],character:['Character','登場人物'],

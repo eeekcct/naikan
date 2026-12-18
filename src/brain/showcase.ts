@@ -117,6 +117,16 @@ export function showcaseSource(engineering=false):Source {
  manifest.entry_points.push({id:'swatches',label:'Gallery',target:'samples',view:'colours'},{id:'samples',label:'Route data',target:'track'});
  if(engineering){
   manifest.required_features.push('brain:entity-graph-v1','brain:relation-types-v1','brain:edge-evidence-v1','brain:web-links-v1','brain:property-evidence-v1');
+  for(const [id,kind] of [['recorder','product-model'],['field-unit','item']]){
+    add(id,'concept','Field recorder',kind==='item'?'Field kit unit.':'Recorder model.');
+    const key='objects/'+id+'/object.json',o=JSON.parse(files[key]);
+    o.profiles={'brain:entity':{version:1,data:{kind}}};
+    o.aliases=['Echo'];
+    files[key]=JSON.stringify(o);
+  }
+  add('directory','collection','Entity directory','Find equipment and technologies.',{
+    query:{ids:['recorder','field-unit','storage','database']},views:[{kind:'list',id:'list'}],
+  });
   for(const id of ['storage','database','project-lab']){
     const key='objects/'+id+'/object.json',o=JSON.parse(files[key]);
     if(id==='project-lab')o.relations=[{type:'brain:uses',target:'database',evidence:{
@@ -134,7 +144,7 @@ export function showcaseSource(engineering=false):Source {
     files[key]=JSON.stringify(o);
   }
  }
- if(engineering){manifest.id='engineering-showcase';manifest.title='Engineering library';manifest.entry_points=[{id:'architecture',label:'Architecture',target:'learning',view:'list'},{id:'metrics',label:'Metrics',target:'activity',projection:'total-distance'},{id:'notes',label:'Notes',target:'guide'}];manifest.home=['learning','activity'];}
+ if(engineering){manifest.id='engineering-showcase';manifest.title='Engineering library';manifest.entry_points=[{id:'architecture',label:'Architecture',target:'learning',view:'list'},{id:'metrics',label:'Metrics',target:'activity',projection:'total-distance'},{id:'notes',label:'Notes',target:'guide'},{id:'directory',label:'Entity directory',target:'directory',view:'list'}];manifest.home=['learning','activity'];}
  else manifest.title='Sample library';
  files['brain.json']=JSON.stringify(manifest);const source=fixtureSource(indexedFiles(files),engineering?'engineering-showcase':'showcase',engineering?'engineering-showcase':'showcase');
  const prefix='objects/palette/';

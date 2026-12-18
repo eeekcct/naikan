@@ -291,6 +291,14 @@ try {
   await clickTab('more'); await click('Maps and offline'); await text('Test area ·'); await click('Remove'); await click('Confirm removal');
   await wait("!localStorage.getItem('naikan.basemaps.v1')", 'offline map removed');
   await click('Open engineering sample'); await text('Engineering library'); await text('Architecture'); await screenshot('04-engineering');
+  await clickTab('more'); await click('Entity directory'); await text('4 / 4');
+  await type('Ｅｃｈｏ'); await text('2 / 4'); await text('Alias · Echo');
+  await click('Entity type'); await text('Product model · 1'); await click('Item · 1');
+  await text('1 / 4'); await screenshot('52-directory');
+  await click('Field recorder · Item · Alias · Echo'); await text('Field kit unit.');
+  await js('history.back()'); await wait('location.pathname === "/"','back to directory');
+  await text('1 / 4'); await type('database'); await text('0 / 4');
+  await click('Reset filters'); await text('4 / 4');
   await clickTab('home'); await type('Storage architecture'); await text('Search results');
   await clickResult('Storage architecture'); await text('Explore connections');
   await click('Shortest path'); await text('Shortest path');
