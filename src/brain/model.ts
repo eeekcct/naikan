@@ -8,7 +8,7 @@ import { scanJson } from '../core/config-input';
 import {readIndex,exactBytes,decode,verifyBytes,verifyMetadata,type Entry} from './index-cache';
 import {Taxonomy,TAXONOMY_FEATURE} from './taxonomy';
 export const VERSION='0.1.0-draft';
-export type Source={key:string;identity?:string;defaultBranch?:string;reuseIndex?:boolean;sessionOnly?:boolean;mediaSession?:AbortSignal;label:string;paths:readonly string[];declareObjectRoots?(roots:ReadonlySet<string>):void;has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;diagnostics?():{requests:number;requestLimit:number};acquiredPaths?():readonly string[];readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
+export type Source={key:string;identity?:string;defaultBranch?:string;reuseIndex?:boolean;sessionOnly?:boolean;mediaSession?:AbortSignal;label:string;paths:readonly string[];declareObjectRoots?(roots:ReadonlySet<string>):void;has?(path:string):Promise<boolean>;listPaths?():Promise<readonly string[]>;diagnostics?():{requests:number;requestLimit:number};acquiredPaths?():readonly string[];modelSession?:AbortSignal;readModel?(path:string,signal:AbortSignal):Promise<Uint8Array>;readBytes?(path:string):Promise<Uint8Array>;read(path:string):Promise<string>};
 export type Dict=Record<string,unknown>;
 export type Content={role:string;path:string;media_type:string};
 export type Obj={id:string;type:string;title:string;revision:number;status:string;summary?:string;tags:string[];aliases:string[];data:Dict;content:Content[];relations:Relation[];raw:Dict};

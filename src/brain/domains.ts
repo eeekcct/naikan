@@ -42,7 +42,7 @@ export function checkObjectDomains(obj:Obj,features:string[]){
   }
   if(legacy(features))return;
   const profiles=raw.profiles;
-  if(record(profiles)&&retired.some(key=>Object.hasOwn(profiles,key)))throw Error('Retired Brain profile');
+  if(record(profiles)&&retired.some(key=>Object.hasOwn(profiles,key)&&!(key==='brain:model-3d'&&record(profiles[key])&&profiles[key].version===2)))throw Error('Retired Brain profile');
   if(obj.type==='work')requireFeature(features,PUBLISHING);
   if(!features.includes(GRAPH))return;
 

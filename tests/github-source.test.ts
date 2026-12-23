@@ -280,3 +280,19 @@ test('missing default branch stays unknown and a malformed label is never displa
   owner.abort();
  }
 });
+
+test('only explicit model requests use the larger limit, verify Git bytes and respect cancellation',async()=>{
+ const body='x'.repeat(524289),sha=gitBlobId(utf8(body));
+ let changed=false;
+ const m=mock(true,suffix=>suffix==='/git/trees/'+tree?{body:JSON.stringify({truncated:false,tree:[{path:'model.glb',sha,type:'blob',mode:'100644',size:body.length}]})}:suffix==='/git/blobs/'+sha?{body:changed?'y'+body.slice(1):body}:undefined);
+ const controller=new AbortController();
+ const source=await githubSource(m.fetch,'test/brain',controller.signal,{token:fake,expectedPrivate:true});
+ await expect(source.readBytes!('model.glb')).rejects.toThrow('too large');
+ const cancelled=new AbortController();cancelled.abort();
+ await expect(source.readModel!('model.glb',cancelled.signal)).rejects.toThrow();
+ expect(m.calls.some(x=>x.url.includes('/blobs/'))).toBe(false);
+ expect((await source.readModel!('model.glb',controller.signal)).length).toBe(body.length);
+ changed=true;
+ await expect(source.readModel!('model.glb',controller.signal)).rejects.toThrow('integrity');
+ controller.abort();expect(source.modelSession?.aborted).toBe(true);
+});
