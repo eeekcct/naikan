@@ -42,7 +42,12 @@ function triangle(extra: Dict = {}) {
 }
 const bytes = triangle(),
   hash = sha256(bytes);
-async function sample(mapHash = hash, revision = 1, version = 2) {
+async function sample(
+  mapHash = hash,
+  revision = 1,
+  version = 2,
+  setup?: (files: Record<string, string>) => void,
+) {
   const data = {
     model: 'test.glb',
     parts: 'map.json',
@@ -109,6 +114,7 @@ async function sample(mapHash = hash, revision = 1, version = 2) {
       },
     }),
   };
+  setup?.(files);
   const reads: string[] = [];
   const source = fixtureSource(indexedFiles(files), 'demo', 'demo', (p) => reads.push(p));
   source.readModel = async (path) => {
@@ -168,4 +174,27 @@ test('no external resources, malformed views, cycles or oversized accessors', ()
     { accessors: [{ type: 'VEC3', componentType: 5126, count: 1e10, bufferView: 0 }] },
   ])
     expect(() => glb(triangle(extra))).toThrow();
+});
+
+test('a corrupt map does not bypass visibility checks for a different model', async () => {
+  const { b, pair, signal } = await sample('0'.repeat(64), 1, 2, (files) => {
+    const manifest = JSON.parse(files['brain.json']);
+    manifest.objects.push('other');
+    files['brain.json'] = JSON.stringify(manifest);
+    const copy = JSON.parse(files['objects/shape/object.json']);
+    files['objects/other/object.json'] = JSON.stringify({ ...copy, id: 'other' });
+    const map = JSON.parse(files['objects/shape/map.json']);
+    files['objects/other/map.json'] = JSON.stringify({ ...map, modelSha256: hash });
+    const scene = JSON.parse(files['objects/pair/object.json']);
+    scene.relations.push({ type: 'depends_on', target: 'other' });
+    const instances = scene.profiles['brain:scene-3d'].data.instances;
+    instances[1].object = 'other';
+    instances.push({ id: 'invalid', object: 'other', revision: 1, visibility: { missing: false } });
+    files['objects/pair/object.json'] = JSON.stringify(scene);
+  });
+  const preview = await loadPreview(b, pair, signal);
+  expect(preview.placements.map((p) => p.path)).toEqual(['pair/left', 'pair/right']);
+  expect(preview.partial).toBe(true);
+  expect(preview.badMap).toBe(true);
+  expect(preview.placements[1].map.parts).toHaveLength(1);
 });

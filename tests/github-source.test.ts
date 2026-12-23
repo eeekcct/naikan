@@ -290,6 +290,7 @@ test('only explicit model requests use the larger limit, verify Git bytes and re
  await expect(source.readBytes!('model.glb')).rejects.toThrow('too large');
  const cancelled=new AbortController();cancelled.abort();
  await expect(source.readModel!('model.glb',cancelled.signal)).rejects.toThrow();
+ await expect(source.readModel!('model.glb',controller.signal,body.length-1)).rejects.toThrow();
  expect(m.calls.some(x=>x.url.includes('/blobs/'))).toBe(false);
  expect((await source.readModel!('model.glb',controller.signal)).length).toBe(body.length);
  changed=true;

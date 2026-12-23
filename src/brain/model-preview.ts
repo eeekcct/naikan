@@ -143,7 +143,8 @@ export function state(p: Placement, settings: Pose) {
 
 export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
   const placements: Placement[] = [],
-    cache = new Map<string, { geometry: Geometry; map: Mapping }>();
+    cache = new Map<string, { geometry: Geometry; map: Mapping; mapFailed: boolean }>();
+  const totalLimit = 24 * 1024 * 1024;
   let partial = false,
     badMap = false,
     bytes = 0,
@@ -199,14 +200,15 @@ export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
         ),
       );
       const file = objectPath(b, o.id, path);
-      check(bytes < 24 * 1024 * 1024);
+      check(bytes < totalLimit);
       const raw = b.source.readModel
-        ? await b.source.readModel(file, signal)
+        ? await b.source.readModel(file, signal, totalLimit - bytes)
         : await exactBytes(b.source, file);
       live();
       bytes += raw.length;
-      check(bytes <= 24 * 1024 * 1024 && raw.length <= 16 * 1024 * 1024 && sha256(raw) === d.sha256);
+      check(bytes <= totalLimit && raw.length <= 16 * 1024 * 1024 && sha256(raw) === d.sha256);
       const geometry = glb(raw);
+      let mapFailed = false;
       let map: Mapping = { parts: [], owners: new Map(), groups: [] };
       if (d.parts !== undefined) {
         try {
@@ -224,11 +226,12 @@ export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
             parse(decode(await exactBytes(b.source, objectPath(b, o.id, str(d.parts))))),
           );
         } catch {
+          mapFailed = true;
           badMap = true;
         }
         live();
       }
-      result = { geometry, map };
+      result = { geometry, map, mapFailed };
       cache.set(key, result);
     }
     const controls = list(d.controls ?? []),
@@ -245,7 +248,7 @@ export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
     };
     check(!item.pose || !item.controls);
     check([...initial.values.keys()].every((id) => controls.some((c) => c.id === id)));
-    if (!badMap)
+    if (!result.mapFailed)
       check([...initial.visible.keys()].every((id) => result.map.groups.some((g) => g.id === id)));
     const placement = {
       ...result,

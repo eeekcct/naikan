@@ -71,8 +71,9 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
   sessionOnly:true,reuseIndex:false,mediaSession:access.previewMedia?session.signal:undefined,
   diagnostics:()=>({requests,requestLimit:256}),
   modelSession:session.signal,
-  async readModel(path,cancel){
-   const cap=16*1024*1024;
+  async readModel(path,cancel,remainingBytes=16*1024*1024){
+   if(!Number.isSafeInteger(remainingBytes)||remainingBytes<20)throw Error('Model unavailable');
+   const cap=Math.min(16*1024*1024,remainingBytes);
    if(cancel.aborted||!safePath(path))throw Error('Model unavailable');
    const e=await locate(path);
    if(!e||e.size===undefined||!Number.isSafeInteger(e.size)||e.size<20||e.size>cap||cancel.aborted)throw Error('Model unavailable');
