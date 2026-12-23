@@ -20,9 +20,9 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
  const session=new AbortController();const {expiresAt,onClose}=access;let expiry:ReturnType<typeof setTimeout>|undefined;const close=(failure=new ConnectionFailure('session','Snapshot connection closed'))=>{if(session.signal.aborted)return;token=undefined;if(expiry!==undefined)clearTimeout(expiry);session.abort();onClose?.(failure);};const abortSession=()=>close();signal.addEventListener('abort',abortSession,{once:true});if(expiresAt!==undefined)expiry=setTimeout(abortSession,Math.max(0,expiresAt-Date.now()));
  const base='https://api.github.com/repos/'+encodeURIComponent(owner)+'/'+encodeURIComponent(repository);let requests=0;
  function assertOpen(){if(expiresAt!==undefined&&Date.now()>=expiresAt)close();if(signal.aborted||session.signal.aborted)throw Error('Snapshot connection closed');}
- async function getBytes(suffix:string,cap:number,raw=false):Promise<Uint8Array>{
+ async function getBytes(suffix:string,cap:number,raw=false,cancel?:AbortSignal):Promise<Uint8Array>{
   const stage=requestStage(suffix);assertOpen();if(++requests>256)throw new ConnectionFailure(stage,'Request budget reached; reconnect later');
-  const controller=new AbortController(),abort=()=>controller.abort();session.signal.addEventListener('abort',abort,{once:true});let timedOut=false;const timer=setTimeout(()=>{timedOut=true;abort();},15000);if(session.signal.aborted)abort();
+  const controller=new AbortController(),abort=()=>controller.abort();session.signal.addEventListener('abort',abort,{once:true});cancel?.addEventListener('abort',abort,{once:true});let timedOut=false;const timer=setTimeout(()=>{timedOut=true;abort();},cancel?60000:15000);if(session.signal.aborted||cancel?.aborted)abort();
   try{
    const url=base+suffix,headers:Record<string,string>={Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'};
    if(!token)throw Error('Snapshot connection closed');headers.Authorization='Bearer '+token;headers['Cache-Control']='no-store';
@@ -34,7 +34,7 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
    if(!r.body)throw Error('Streaming unavailable');const reader=r.body.getReader();const chunks:Uint8Array[]=[];let len=0;
    try{while(true){let chunk:Awaited<ReturnType<typeof reader.read>>;try{chunk=await reader.read();}catch{throw Error('GitHub response interrupted');}const {done,value}=chunk;if(done)break;if(value){len+=value.byteLength;if(len>cap)throw Error('Response limit exceeded');chunks.push(value);}}}finally{controller.abort();try{await reader.cancel();}catch{/* already closed */}}
    if(timedOut)throw new ConnectionFailure(stage,'GitHub request timed out');const bytes=new Uint8Array(len);let at=0;for(const c of chunks){bytes.set(c,at);at+=c.length;}assertOpen();return bytes;
-  }catch(e){if(timedOut)throw new ConnectionFailure(stage,'GitHub request timed out');throw connectionFailure(e,stage);}finally{clearTimeout(timer);session.signal.removeEventListener('abort',abort);controller.abort();}
+  }catch(e){if(timedOut)throw new ConnectionFailure(stage,'GitHub request timed out');throw connectionFailure(e,stage);}finally{clearTimeout(timer);cancel?.removeEventListener("abort",abort);session.signal.removeEventListener('abort',abort);controller.abort();}
  }
  async function get(suffix:string,cap:number){const stage=requestStage(suffix),s=decodeUtf8(await getBytes(suffix,cap));if(s===undefined)throw new ConnectionFailure(stage,'Invalid UTF-8');try{return JSON.parse(s) as unknown;}catch{throw new ConnectionFailure(stage,'Invalid GitHub JSON response');}}
  let setupStage:ConnectionStage='repository';
@@ -70,6 +70,19 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
   key:normalized+'@'+sha,identity:'repo-'+meta.id,label:normalized,defaultBranch,
   sessionOnly:true,reuseIndex:false,mediaSession:access.previewMedia?session.signal:undefined,
   diagnostics:()=>({requests,requestLimit:256}),
+  modelSession:session.signal,
+  async readModel(path,cancel,remainingBytes=16*1024*1024){
+   if(!Number.isSafeInteger(remainingBytes)||remainingBytes<20)throw Error('Model unavailable');
+   const cap=Math.min(16*1024*1024,remainingBytes);
+   if(cancel.aborted||!safePath(path))throw Error('Model unavailable');
+   const e=await locate(path);
+   if(!e||e.size===undefined||!Number.isSafeInteger(e.size)||e.size<20||e.size>cap||cancel.aborted)throw Error('Model unavailable');
+   // A user-initiated preview is scoped to this immutable tree, never the text cache.
+   const bytes=await getBytes('/git/blobs/'+e.sha,e.size,true,cancel);
+   assertOpen();
+   if(cancel.aborted||bytes.length!==e.size||!matchesGitBlob(bytes,e.sha,format))throw Error('Model integrity mismatch');
+   return bytes;
+  },
   paths:[...root.keys()],declareObjectRoots,has:async path=>!!await locate(path),listPaths,readBytes,
   async read(path){const s=decodeUtf8(await readBytes(path));if(s===undefined)throw Error('Invalid UTF-8');return s;}
  };
