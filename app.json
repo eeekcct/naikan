@@ -39,6 +39,7 @@
           }
         }
       ],
+      "./plugins/with-android-gl.js",
       "./plugins/with-android-recents-privacy.js"
     ],
     "experiments": {
