@@ -44,6 +44,7 @@ test('an open cached reader survives a network outage and closes on a denied req
  mode='denied';
  await expect(source.listPaths!()).rejects.toThrow('denied');
  expect(closed).toBe(1);
+ expect(source.mediaSession?.aborted).toBe(true);
  await expect(source.read('README.md')).rejects.toThrow('closed');
  c.abort();
 });
@@ -84,11 +85,13 @@ test('byte caps and malformed metadata fail without leaking response',async()=>{
 
 test('both visibilities share the same authenticated, session-only read and refresh policy',async()=>{
  for(const expectedPrivate of [true,false]){
-  const access={expectedPrivate,token:fake,previewMedia:true};
+  const access={expectedPrivate,token:fake};
   for(let refresh=0;refresh<2;refresh++){
    const owner=new AbortController(),m=mock(expectedPrivate);
    const source=await githubSource(m.fetch,'test/brain',owner.signal,access,'repo-42');
    expect(source.sessionOnly).toBe(true);
+   expect(source.mediaSession?.aborted).toBe(false);
+   expect(m.calls.map(c=>c.url)).toEqual([base,base+'/commits?per_page=1&sha=main',base+'/git/trees/'+tree]);
    expect(source.reuseIndex).toBe(false);
    expect(source.diagnostics?.().requestLimit).toBe(256);
    expect(await source.read('README.md')).toBe('hello');

@@ -52,7 +52,7 @@ The UI uses a restrained system-aware palette, compact icon-and-text rows, respo
 - Browse files in pages of 50, move up via breadcrumbs, or include descendants in a name search. Searching uses the available path list without reading file bodies.
 - Data tables retain their 100-row read windows. Hide columns to fit the display and tap a row for all values. Column choices last while the table is open.
 - Timeline groups use UTC and provide a separate undated list. Tree search shows matching items with their parents and preserves collapsed branches when search is cleared.
-- Filter gallery entries by filename or object title. Select a single preview and step between files. Images and supported PDF pages share fit, 1.5× and 2× controls. Existing session restrictions, byte checks and native preview flags still apply.
+- Filter gallery entries by filename or object title. Select a single preview and step between files. Images and supported PDF pages share fit, 1.5× and 2× controls. Both previews enforce session and byte limits. The native PDF preview still requires its build flag.
 
 ## Taxonomy support
 Supports Brain Protocol `brain:taxonomy-v1` (revision 99d6410): indexed category markers, stable assignments, DAG traversal, category predicates and overlapping projection groups. Browse categories from More, open categories as ordinary object links or configure a category target as a tab. No additional content fetch is required for category membership. Missing assignments and parent links are flagged. Missing category filters disable their collection. Invalid profile types, hierarchy cycles, unknown required features and incomplete indexes still fail closed. The app is read-only; it does not distill or reclassify knowledge.
@@ -79,9 +79,9 @@ Japanese and English app UI with System (runtime locale), Japanese or English pr
 
 The app icon and web favicon use a black geometric mark based on 内 on a white background. Android themed icons use the system palette. The splash screen inverts the mark in dark mode. PNG assets are committed, with no build-time generator dependency. Native mask and splash appearance require device acceptance.
 
-## Bounded image preview candidate
+## Image previews
 
-Object details offer explicit, single-image previews of declared static 8-bit non-interlaced PNG or baseline single-scan JPEG primary files, attachments and covers. On GitHub the existing EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES preview flag applies to every repository. Files are bounded to 512 KiB and 4 Mi pixels, PNG chunks and checksums are checked, ancillary metadata is removed, and the renderer receives an in-memory data URI with caching disabled. Bundled sample covers also appear on work details and on opt-in bookshelf pages (12 works per group). Other formats and animation are not supported by this candidate. Markdown paragraphs offer explicit previews of local declared PNG/JPEG images in the same object; arbitrary external URLs are never fetched. Gallery views list up to 10,000 declared PNG/JPEG images with 20 entries per page and one on-demand preview. JPEG metadata is removed except for a reconstructed, validated EXIF orientation tag; progressive JPEG and Adobe color transforms are not supported. Native decoding and lifecycle acceptance remain pending.
+Object details offer explicit, single-image previews of declared static 8-bit non-interlaced PNG or baseline single-scan JPEG primary files, attachments and covers. All authenticated GitHub sessions support image previews. Selecting an image requests its bytes. Opening a repository or browsing a shelf does not fetch covers. Files are bounded to 512 KiB and 4 Mi pixels, PNG chunks and checksums are checked, ancillary metadata is removed, and the renderer receives an in-memory data URI with caching disabled. Bundled sample covers also appear on work details and on opt-in bookshelf pages (12 works per group). Other formats and animation are not supported by this candidate. Markdown paragraphs offer explicit previews of local declared PNG/JPEG images in the same object; arbitrary external URLs are never fetched. Gallery views list up to 10,000 declared PNG/JPEG images with 20 entries per page and one on-demand preview. JPEG metadata is removed except for a reconstructed, validated EXIF orientation tag; progressive JPEG and Adobe color transforms are not supported. Native decoding and lifecycle acceptance remain pending.
 
 Git snapshots support SHA-1 and SHA-256 object IDs with consistent format validation and exact-byte Git blob hashing. Portable Brain Protocol SHA-256 integrity checks remain unchanged. See [private connection design](docs/private-connection.md).
 
@@ -149,7 +149,7 @@ The technology shortcut uses declared outgoing project roles. References, unreso
 
 Open a concept or project with a [Blueprint v1](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/blueprint.md) to see the design intent, components, connections and specifications. Select a component to narrow the view. The main view is listed first. Select a resource to load its pinned edition. The reader checks the reference and role, and verifies the original image bytes before displaying a pinned drawing. Unavailable resources leave the rest of the design readable.
 
-For drawings from GitHub, enable `preview_images` when starting the **Android preview APK** workflow. It defaults to off and controls on-demand images across all authorized repositories. 3D previews use a separate session and load only on request. Part links apply to the selected model edition and do not identify placements in a scene.
+Select a drawing or 3D model to load it. Android builds include image previews without additional configuration. Part links apply to the selected model edition and do not identify placements in a scene.
 
 ### Recipes and 3D assets
 

@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import { blueprint, referenced, resolveResource, type Design, type Resource } from './blueprint';
 import { Pill, useLabel, wrap } from './controls';
 import { QuietRow, useColors } from './design';
-import { canPreviewImage, imageMediaType } from './media';
+import { canPreviewImage, isPreviewImage } from './media';
 import { PngImage } from './media-views';
 import { current, type Brain, type Obj } from './model';
 import { ModelPreview } from './model-panel';
@@ -57,13 +57,13 @@ function ResourceView({
   }
   if (r.path) {
     const file = target.content.find((f) => f.path === r.path);
-    if (!file || !imageMediaType(file.media_type) || !canPreviewImage(b)) {
+    if (!file || !isPreviewImage(file) || !canPreviewImage(b)) {
       return (
         <Text selectable style={{ color: c.muted }}>
           {r.path} ·{' '}
           {l(
-            'Preview disabled or unsupported. File not verified.',
-            '画像表示が無効、または非対応の形式です。ファイルは未照合です。',
+            'Preview unavailable for this source or format. File not verified.',
+            'この接続先または形式ではプレビューできません。ファイルは未照合です。',
           )}
         </Text>
       );

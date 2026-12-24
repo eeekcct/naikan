@@ -39,7 +39,7 @@ import {DataGrid} from './data-grid';
 import {paragraphImages} from './markdown-media';
 import {galleryEntries} from './gallery';
 import {Image} from 'expo-image';
-import {loadImage,imageMediaType,canPreviewImage} from './media';
+import {loadImage,imageMediaType,isPreviewImage,canPreviewImage} from './media';
 import {useLanguage,LocalText} from './language';
 import { Component,useCallback,useContext,useEffect,useMemo,useState,useRef,type ReactNode,type RefObject,type ComponentRef } from 'react';
 import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
@@ -347,7 +347,7 @@ function Body({b,o,c,scale=1,title}:{b:Brain;o:Obj;c:Content;scale?:number;title
  if(!r.value)return <Skeleton/>;
  return <Document text={r.value.text} anchors={r.value.anchors} markdown={c.media_type==='text/markdown'} scale={scale} title={title} source={{b,o,c}}/>;
 }
-function BodyList({b,o,scale=1,title}:{b:Brain;o:Obj;scale?:number;title?:string}){const {t}=useLanguage();return <>{o.content.map((c,i)=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)?<Body key={c.path} b={b} o={o} c={c} scale={scale} title={i===0?title:undefined}/>:<Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{t(" — preview unsupported (metadata only)")}</Copy>)}</>;}
+function BodyList({b,o,scale=1,title}:{b:Brain;o:Obj;scale?:number;title?:string}){const {t}=useLanguage();return <>{o.content.map((c,i)=>c.role==='primary'&&['text/markdown','text/plain'].includes(c.media_type)?<Body key={c.path} b={b} o={o} c={c} scale={scale} title={i===0?title:undefined}/>:<Copy key={c.path} muted size={13}>{c.path} · {c.media_type}{isPreviewImage(c)&&canPreviewImage(b)?null:t(" — preview unsupported (metadata only)")}</Copy>)}</>;}
 function TablePages({b,o,v}:{b:Brain;o:Obj;v?:ViewSpec}){
  const {t}=useLanguage(),l=useLabel(),[offset,setOffset]=useState(0),[attempt,retry]=useState(0),[hidden,hide]=useState(new Set<number>());
  const window={offset,limit:100};

@@ -6,6 +6,6 @@ import {githubSource} from './github-source';
 
 export async function repositorySource(repo:AuthorizedRepository,token:string,signal:AbortSignal,expiresAt:number,onClose:(failure:ConnectionFailure)=>void):Promise<Source>{
  return githubSource(fetch,repo.name,signal,{
-  token,expiresAt,onClose,expectedPrivate:repo.private,previewMedia:process.env.EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES==='1'
+  token,expiresAt,onClose,expectedPrivate:repo.private
  },repo.identity);
 }
