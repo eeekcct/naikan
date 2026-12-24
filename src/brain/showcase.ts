@@ -139,11 +139,16 @@ export function showcaseSource(engineering=false):Source {
     }}];
     else o.profiles={'brain:entity':{version:1,data:{kind:'technology'}}};
     if(id==='project-lab'){
+      o.relations.push({type:'references',target:'palette'});
       o.profiles={...o.profiles,'brain:blueprint':{version:1,data:{
         intent:'Queue incoming samples while a worker is busy.',
+        primary:'queued',
+        resources:[['queued','Queued indicator','pine.png'],['processed','Processed indicator','sand.png']].map(([id,label,path])=>({
+          id,label,role:'diagram',object:'palette',revision:1,path,sha256:sha256(new Uint8Array(swatches[path])),
+        })),
         components:[
-          {id:'queue',label:'Input queue',description:'Keep samples in arrival order.'},
-          {id:'worker',label:'Sample worker',description:'Process one sample at a time.'},
+          {id:'queue',label:'Input queue',description:'Keep samples in arrival order.',resources:['queued']},
+          {id:'worker',label:'Sample worker',description:'Process one sample at a time.',resources:['processed']},
         ],
         connections:[{id:'receive',from:'queue',to:'worker',label:'Send the oldest sample first'}],
         specifications:[

@@ -46,6 +46,7 @@ import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEve
 import {useOpenObject,useOpenShelf} from './tab-history-context';
 import { documentModel,tableWindow,chapterBlocks,titleOffset,type Inline,type Block,type Mention } from '../core/reader-content';
 import { canonical,content,current,list,str,utf8,views,fullObject,detailObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
+import {resultCategory} from './taxonomy';
 import { dataTable,datasetView,metric } from './dataset';
 import {expandView,projectionItems,projectionView} from './projections';
 import {chapterArrival,readingKey,decodePosition,chapterPosition,resolvePosition,paragraphChoices,findParagraph,type Position} from './reading-position';
@@ -110,23 +111,24 @@ export function Screen({children,reading=false}:{children:ReactNode;reading?:boo
 export function Card({children}:{children:ReactNode}){const c=useColors();return <View style={{borderTopColor:c.line,borderTopWidth:1,paddingVertical:16,gap:12}}>{children}</View>;}
 export function Action({label,onPress}:{label:string;onPress:()=>void}){const c=useColors();return <Pressable accessibilityRole="button" onPress={onPress} style={({pressed})=>({minHeight:44,justifyContent:'center',paddingVertical:10,paddingHorizontal:14,backgroundColor:pressed?c.line:c.fill,borderRadius:9})}><Text style={{color:c.accent,fontSize:15,fontWeight:'500'}}>{label}</Text></Pressable>;}
 function typeIcon(type:string):GlyphName{return type==='work'?'book':type==='collection'||type==='project'?'folder':type==='dataset'?'chart':type==='page'?'grid':'document';}
-export function ObjectLink({o,compact=false,record,layout,directory=false,alias}:{
- o:Obj; compact?:boolean; record?:()=>void; layout?:(e:LayoutChangeEvent)=>void; directory?:boolean; alias?:string;
+export function ObjectLink({o,compact=false,record,layout,directory=false,alias,category}:{
+ o:Obj; compact?:boolean; record?:()=>void; layout?:(e:LayoutChangeEvent)=>void; directory?:boolean; alias?:string; category?:string;
 }){
  const {t,language}=useLanguage(),kind=subject(o),kindLabel=names(kind)?.[language==='ja'?1:0]??t(kind);
  const l=useLabel(),c=useColors(),open=useOpenObject();
  const date=record?(occurrence(o).on||String(o.raw.updated_at??'').slice(0,10)):'';
  const alternate=alias?l('Alias · ','別名 · ')+alias:undefined;
- const label=directory||record?[o.title,kindLabel,alternate,date].filter(Boolean).join(' · '):o.title;
+ const meta=record?[category&&(kind==='concept'||category===kindLabel)?undefined:kindLabel,category,date].filter(Boolean).join(' · '):'';
  const detail=directory?[kindLabel,alternate??o.summary].filter(Boolean).join(' · '):!compact?o.summary:undefined;
+ const label=record?[o.title,meta,detail].filter(Boolean).join(' · '):directory?[o.title,kindLabel,alternate].filter(Boolean).join(' · '):o.title;
  return <Pressable accessibilityRole="button" onLayout={layout} accessibilityLabel={label}
    onPress={()=>{record?.();open(o.id);}} style={({pressed})=>({flexDirection:'row',alignItems:'center',
    gap:12,borderBottomWidth:1,borderColor:c.line,paddingVertical:compact?9:12,minHeight:compact?44:54,backgroundColor:pressed?c.fill:c.bg})}>
    <View style={{width:29,alignItems:'center'}}><Glyph name={typeIcon(o.type)} color={c.muted} size={23}/></View>
    <View style={{flex:1,gap:4}}>
      <Text style={{color:c.fg,fontSize:16,fontWeight:'500'}} numberOfLines={2}>{o.title}</Text>
-     {record?<Copy muted size={12}>{kindLabel} · {date}</Copy>
-       :detail?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{detail}</Text>:null}
+     {record?<Text numberOfLines={1} style={{color:c.muted,fontSize:12,lineHeight:18}}>{meta}</Text>:null}
+     {detail?<Text numberOfLines={1} style={{color:c.muted,fontSize:13,lineHeight:18}}>{detail}</Text>:null}
      {o.status!=='active'?<Copy muted size={12}>{o.status}</Copy>:null}
    </View>
    <Glyph name="chevron" color={c.muted} size={15}/>
@@ -168,7 +170,7 @@ function useListAnchor(key:string|undefined,rows:Obj[],grid=false){
    boxes.current.set(id,{y,h:height});
  }};
 }
-export function Objects({items,compact=false,record,collectionId,graph=false}:{graph?:boolean;collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean}){
+export function Objects({items,compact=false,record,collectionId,graph=false,searchBrain}:{graph?:boolean;collectionId?:string;record?:()=>void;items:Obj[];compact?:boolean;searchBrain?:Brain}){
  const {t}=useLanguage(),{ref,top}=usePageStart();
  const l=useLabel();
  const [query,search]=useTabState('list-query:'+collectionId,'');
@@ -190,7 +192,7 @@ export function Objects({items,compact=false,record,collectionId,graph=false}:{g
        :<Copy muted size={13}>{results.length} / {items.length}</Copy>}</>:null}
    {!results.length?<Copy muted>{t('No matching objects.')}</Copy>:null}
    <Pager page={page} pages={pages} change={change}/>
-   <View ref={root} collapsable={false}>{visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record} directory={!!directory} alias={filtered?.aliases.get(o.id)} layout={layout(o.id)}/>)}</View>
+   <View ref={root} collapsable={false}>{visible.map(o=><ObjectLink key={o.id} o={o} compact={compact} record={record} category={searchBrain&&resultCategory(searchBrain,o)} directory={!!directory} alias={filtered?.aliases.get(o.id)} layout={layout(o.id)}/>)}</View>
    <Pager page={page} pages={pages} change={change}/>
  </View>:<Copy muted>{t("No matching objects.")}</Copy>;
 }

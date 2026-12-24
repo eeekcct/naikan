@@ -289,7 +289,7 @@ export function Home({b,onMore,sections}:{b:Brain;onMore:()=>void;sections:HomeS
  },[b]);
  const changes=s.library?.brain===b?s.library.changes:undefined;
  return <Browse scope={b} items={objects} synced={changes?.ids}
-  render={(results,_,record)=><Objects items={results} record={record}/>}
+  render={(results,_,record)=><Objects items={results} record={record} searchBrain={b}/>}
   body={q=><BodySearchPanel key={q} b={b} q={q}/>} home={select=><>
  <Pressable accessibilityRole="button" accessibilityLabel={t("Switch Brain")} onPress={()=>s.accountAvailable?show(true):onMore()} style={{flexDirection:'row',alignItems:'center',gap:10}}><View style={{flex:1,gap:3}}><Text style={{color:c.muted,fontSize:12}}>{t("Current Brain")}</Text><Text accessibilityRole="header" style={{color:c.fg,fontSize:25,fontWeight:'600',letterSpacing:-.6}} numberOfLines={2}>{b.title}</Text></View><View style={{padding:9,backgroundColor:c.fill,borderRadius:20}}><Glyph name="down" size={20} color={c.muted}/></View></Pressable>
  {picker?<Sheet title={l("Switch Brain","Brain を切り替え")} close={()=>show(false)}><RepositoryList compact/></Sheet>:null}

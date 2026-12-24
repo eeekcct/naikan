@@ -104,9 +104,15 @@ jobs:
           "$tools/zipalign" -f -P 16 4 "$raw" "$out/naikan-unsigned.apk"
           "$tools/zipalign" -c -P 16 4 "$out/naikan-unsigned.apk"
           python3 scripts/check-unsigned-apk.py "$out/naikan-unsigned.apk"
-          # EXGL uses JNI GetMethodID during the first GLView mount. Check the optimized APK.
-          "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" dex code \
-            --class expo.modules.gl.GLContext --method 'flush()V' "$out/naikan-unsigned.apk" > /dev/null
+          # Expo creates GLView by reflection before EXGL looks up flush via JNI.
+          analyzer="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          "$analyzer" dex code --class expo.modules.gl.GLView \
+            --method '<init>(Landroid/content/Context;Lexpo/modules/kotlin/AppContext;)V' \
+            "$out/naikan-unsigned.apk" > "$RUNNER_TEMP/gl-view.smali"
+          "$analyzer" dex code --class expo.modules.gl.GLContext --method 'flush()V' \
+            "$out/naikan-unsigned.apk" > "$RUNNER_TEMP/gl-flush.smali"
+          test -s "$RUNNER_TEMP/gl-view.smali"
+          test -s "$RUNNER_TEMP/gl-flush.smali"
           "$tools/aapt" dump badging "$out/naikan-unsigned.apk" > "$out/badging.txt"
           grep -Fq "package: name='io.github.eeekcct.naikan.preview'" "$out/badging.txt"
           printf '%s\n' "$GITHUB_SHA" > "$out/source-commit.txt"

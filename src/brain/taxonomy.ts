@@ -1,4 +1,16 @@
-import {arr,dict,isId,canonical,cmp,list,type Brain,type Dict,type Obj} from './model';
+import {arr,dict,isId,canonical,cmp,current,list,type Brain,type Dict,type Obj} from './model';
+
+export function resultCategory(b:Brain,o:Obj){
+ const ids=b.taxonomy.ids(o);
+ if(!ids.length||b.invalid)return;
+ // A malformed derivation must not prevent browsing unrelated search results.
+ function usable(item:Obj){
+  try{return item.status==='active'&&current(b,item);}catch{return false;}
+ }
+ if(!usable(o))return;
+ const categories=b.taxonomy.ordered(ids).filter(usable);
+ if(categories.length)return categories[0].title+(categories.length>1?' +'+(categories.length-1):'');
+}
 export const TAXONOMY_FEATURE='brain:taxonomy-v1';
 const keys=['categories_all','categories_any','categories_none'] as const;
 export function categoryMarker(raw:Dict):Dict|undefined{

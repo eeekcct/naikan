@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test';
-import { blueprint, referenced, resolveResource, type Resource } from '../src/brain/blueprint';
+import {
+  blueprint,
+  referenced,
+  resolveResource,
+  resourceGroups,
+  shortcutLabel,
+  type Resource,
+} from '../src/brain/blueprint';
 import { fixture, fixtureSource, indexedFiles } from '../src/brain/fixture';
 import { detailObject, openBrain, type Dict } from '../src/brain/model';
 
@@ -28,6 +35,54 @@ async function design(data: Dict, refs = ['guide'], type = 'concept') {
   const o = await detailObject(b, b.objects.get('notes')!);
   return { b, o, parsed: blueprint(o)!, reads };
 }
+test('one model uses the plain 3D action while scenes and multiple models keep distinct names', () => {
+  const model = { ...resource, role: 'model', label: 'Assembly' } as const;
+  expect(shortcutLabel(model, '3Dモデル', true)).toEqual({ title: '3Dモデル', caption: '' });
+  expect(
+    shortcutLabel({ ...model, label: '3Dモデル' }, '3Dモデル', true, 'まずはここから'),
+  ).toEqual({ title: '3Dモデル', caption: 'まずはここから' });
+  expect(shortcutLabel(model, '3D model', false)).toEqual({
+    title: 'Assembly',
+    caption: '3D model',
+  });
+  expect(shortcutLabel({ ...model, role: 'scene', label: '内部構造' }, '3Dシーン', true)).toEqual({
+    title: '内部構造',
+    caption: '',
+  });
+});
+
+test('overview separates the main view, 3D choices, drawings and supporting material without reads', async () => {
+  const resources: Resource[] = [
+    { ...resource, id: 'detail', role: 'diagram' },
+    { ...resource, id: 'shape', role: 'model', parts: [{ component: 'a', part: 'mesh' }] },
+    { ...resource, id: 'main', role: 'drawing' },
+    { ...resource, id: 'assembly', role: 'scene' },
+    { ...resource, id: 'plan', role: 'recipe' },
+    resource,
+  ];
+  const { parsed, reads } = await design({
+    resources,
+    primary: 'main',
+    components: [{ id: 'a', label: 'A', resources: ['detail'] }],
+    specifications: [{ ...spec, component: 'a', evidence: ['guide'] }],
+  });
+  const groups = resourceGroups(parsed);
+  expect(groups.primary?.id).toBe('main');
+  expect(groups.models.map((r) => r.id)).toEqual(['shape', 'assembly']);
+  expect(groups.drawings.map((r) => r.id)).toEqual(['detail', 'main']);
+  expect(groups.documents.map((r) => r.id)).toEqual(['plan', 'guide']);
+  const focus = resourceGroups(parsed, parsed.components[0]);
+  expect(focus.primary).toBeUndefined();
+  expect(focus.models.map((r) => r.id)).toEqual(['shape']);
+  expect(focus.drawings.map((r) => r.id)).toEqual(['detail']);
+  expect(focus.documents).toEqual([resource]);
+  expect(reads).not.toContain('objects/guide/object.json');
+  const main3d = resourceGroups({ ...parsed, primary: 'assembly' });
+  expect(main3d.primary?.id).toBe('assembly');
+  expect(main3d.models.map((r) => r.id)).toEqual(['shape']);
+  expect(resourceGroups({ ...parsed, primary: undefined }).primary).toBeUndefined();
+});
+
 test('indexed projects load optional blueprints without web or graph flags', async () => {
   const { b, parsed, reads } = await design({ specifications: [spec] }, [], 'project');
   expect(b.features).toEqual([]);

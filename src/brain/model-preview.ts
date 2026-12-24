@@ -4,6 +4,7 @@ import { profile, record } from './graph-profiles';
 import { sha256 } from './hash';
 import { objectPath } from './storage';
 import { decode, exactBytes } from './index-cache';
+import type { ModelFilePin } from './recipe-pin';
 import {
   arr,
   canonical,
@@ -25,9 +26,10 @@ export function binding(o: Obj, revision = o.revision) {
   const m = p['brain:model-3d'];
   if (!record(m) || m.version !== 2 || !record(m.data)) return;
   if (revision === o.revision) return m.data;
-  if (revision < o.revision)
-    return list(m.data.previous ?? []).find((x) => x.revision === revision)?.binding as
-      Dict | undefined;
+  if (Number.isSafeInteger(revision) && revision > 0 && revision < o.revision) {
+    const matches = list(m.data.previous ?? []).filter((x) => x.revision === revision);
+    if (matches.length === 1 && record(matches[0].binding)) return matches[0].binding;
+  }
 }
 export function scene(o: Obj) {
   return o.type === 'asset' ? profile(o.raw, 'brain:scene-3d') : undefined;
@@ -147,6 +149,7 @@ export async function loadPreview(
   root: Obj,
   signal: AbortSignal,
   revision = root.revision,
+  pin?: ModelFilePin,
 ) {
   const placements: Placement[] = [],
     cache = new Map<string, { geometry: Geometry; map: Mapping; mapFailed: boolean }>();
@@ -173,6 +176,7 @@ export async function loadPreview(
     const version = num(item.revision),
       matrix = mat4.multiply(mat4.create(), parent, transform(item)),
       s = scene(o);
+    if (pin) check(!s && pin.object === o.id && pin.revision === version);
     if (s) {
       check(version === o.revision && !binding(o));
       const entries = list(s.instances);
@@ -196,6 +200,10 @@ export async function loadPreview(
     }
     const d = binding(o, version);
     check(d);
+    if (pin) {
+      check(typeof pin.path === 'string' && pin.path.length > 0);
+      check(pin.path === d.model ? pin.sha256 === d.sha256 : pin.path === d.parts);
+    }
     const key = o.id + '@' + version;
     let result = cache.get(key);
     if (!result) {
@@ -226,14 +234,13 @@ export async function loadPreview(
                 c.media_type === 'application/json',
             ),
           );
-          map = mapping(
-            b,
-            o,
-            geometry,
-            d,
-            parse(decode(await exactBytes(b.source, objectPath(b, o.id, str(d.parts))))),
-          );
-        } catch {
+          const data = await exactBytes(b.source, objectPath(b, o.id, str(d.parts)));
+          live();
+          if (pin && pin.path === d.parts) check(sha256(data) === pin.sha256);
+          map = mapping(b, o, geometry, d, parse(decode(data)));
+        } catch (error) {
+          // Geometry alone is not a successful preview of a pinned part map.
+          if (pin && pin.path === d.parts) throw error;
           mapFailed = true;
           badMap = true;
         }
