@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `b76026d784d51f0871a923efa05eef1b25107037`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -15,7 +15,7 @@ The web preview is an offline synthetic sample. On native platforms, sign in wit
 ## Candidate coverage
 - Home, search, collection/page navigation, redirects, text/Markdown, bookshelf with edition/chapter selection, table, simple bars, metrics and UTC rollups.
 - Basic timeline and parent-relation display; unsupported views fall back to lists or metadata.
-- Declared attachments are metadata only. The reader validates the subset of the contract it consumes, not full schema conformance.
+- Attachments open on request when a supported preview is enabled. The reader validates the subset of the contract it consumes, not full schema conformance.
 - Chapter resume and explicit paragraph bookmarks are implemented; native authentication, session isolation, image rendering and distribution remain release gates. See [release plan](docs/brain-first-release.md).
 
 Do not commit real personal data or credentials. Source and distribution approvals are separate.
@@ -87,7 +87,7 @@ Git snapshots support SHA-1 and SHA-256 object IDs with consistent format valida
 
 ## Entity graph
 
-The [domain registry](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/extensions/README.md) separates publishing, products, transactions, creative works and running. Both drafts use `0.1.0-draft`. With no domain flags the reader keeps legacy support, so a missing first declaration cannot be distinguished from an old bundle. With any domain flag, it checks dependencies and visible triggers at open, then checks profiles and external roles when canonical records load. Owner profiles remain untouched. Unknown required features still block opening.
+The [domain registry](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/README.md) separates publishing, products, transactions, creative works and running. Both drafts use `0.1.0-draft`. With no domain flags the reader keeps legacy support, so a missing first declaration cannot be distinguished from an old bundle. With any domain flag, it checks dependencies and visible triggers at open, then checks profiles and external roles when canonical records load. Owner profiles remain untouched. Unknown required features still block opening.
 
 Event distance is an exact decimal in metres. A walk can have a distance. Equipment totals require the running extension in the new draft and count only eligible uses and runs. Only runs contribute metres. Shelf labels, filtering and reader preferences are local choices.
 
@@ -115,7 +115,7 @@ Choose **Explore connections** to follow one relationship at a time. Select a pr
 
 ### Linked graph
 
-The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/linked-graph.md) extends Entity Graph with three independent declarations.
+The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/linked-graph.md) extends Entity Graph with three independent declarations.
 
 - `brain:relation-types-v1` activates the six directed roles. Their labels depend on direction. Older snapshots retain their original interpretation.
 - `brain:edge-evidence-v1` keeps only a qualification marker in indexed relations. Choose **Show evidence** to verify the source object, including when browsing incoming relations. Equipment usage checks that device’s own evidence, review, conditions and exact time interval. A separate run summary measures the run itself.
@@ -127,7 +127,7 @@ The optional `pinnedWindow` reader accepts a separately trusted descriptor diges
 
 ## Subject details
 
-The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
+The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
 
 - `brain:web-links-v1` also works without the graph. A detail view displays each purpose and destination. Opening an HTTP(S) link requires confirmation of the actual URL. Source locators follow the same policy. No previews or automatic network requests are made for links.
 - `brain:property-evidence-v1` requires the entity graph. A value keeps its unit, condition and individual review. Expand its sources to see the check time and selectors. An unavailable historical revision cannot open a different version. Usage sums exclude disputed, unconfirmed or conditional distances with individual evidence while retaining eligible runs.
@@ -135,7 +135,7 @@ The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/8a6
 
 ## Entity context
 
-[Entity context](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
+[Entity context](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
 
 Open a configuration to inspect its system and components. Counts appear only on the relation that declared them. Purchases and configurations remain independent. Model pages link to individual units without inheriting their personal history. Older snapshots keep the original role semantics.
 
@@ -145,9 +145,15 @@ The repository chooses the members of each collection. A topic list can select a
 
 The technology shortcut uses declared outgoing project roles. References, unresolved qualifications and conditional links stay under related subjects. Equipment links alone do not imply ownership, purchase or use. Category details keep entities and history in expandable sections. Search and explicit collection queries still include their requested results.
 
+### Blueprints
+
+Open a concept or project with a [Blueprint v1](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/blueprint.md) to see the design intent, components, connections and specifications. Select a component to narrow the view. The main view is listed first. Select a resource to load its pinned edition. The reader checks the reference and role, and verifies the original image bytes before displaying a pinned drawing. Unavailable resources leave the rest of the design readable.
+
+For drawings from GitHub, enable `preview_images` when starting the **Android preview APK** workflow. It defaults to off and controls on-demand images across all authorized repositories. 3D previews use a separate session and load only on request. Part links apply to the selected model edition and do not identify placements in a scene.
+
 ### Recipes and 3D assets
 
-The reader accepts the optional [recipe and run profiles](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/extensions/recipes.md) and [model v2 and scene v1 profiles](https://github.com/eeekcct/brain-protocol/blob/8a63ef0f6a93e4420dfc20882ebf7f801b66e1a2/spec/extensions/scene-3d.md). No additional manifest flag is needed. A recipe lists planned inputs, steps, conditions and checks. A run shows recorded outcomes. File hashes are displayed as recorded. Opening a recipe does not download its inputs, run scripts, or verify historical files.
+The reader accepts the optional [recipe and run profiles](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/recipes.md) and [model v2 and scene v1 profiles](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/scene-3d.md). No additional manifest flag is needed. A recipe lists planned inputs, steps, conditions and checks. A run shows recorded outcomes. File hashes are displayed as recorded. Opening a recipe does not download its inputs, run scripts, or verify historical files.
 
 Select a related asset and **Open 3D** to request a model. The GitHub reader checks the selected tree, Git blob identity, length and model SHA-256. Closing cancels the model download. Model bytes are session-only and bypass the ordinary text cache. Normal file limits are unchanged. The viewer accepts up to 16 MiB per GLB, 24 MiB total, 32 placement visits, eight levels and 6,000 draw calls. It checks the part map against the selected edition. Historical references use retained bindings only. An unavailable placement is skipped with a warning. A bad map disables part navigation for that model.
 

@@ -138,6 +138,20 @@ export function showcaseSource(engineering=false):Source {
       provenance:{assertion:'observation',review:'confirmed',sources:[{locator:'example:lab/dependencies'}]},confidence:'high',
     }}];
     else o.profiles={'brain:entity':{version:1,data:{kind:'technology'}}};
+    if(id==='project-lab'){
+      o.profiles={...o.profiles,'brain:blueprint':{version:1,data:{
+        intent:'Queue incoming samples while a worker is busy.',
+        components:[
+          {id:'queue',label:'Input queue',description:'Keep samples in arrival order.'},
+          {id:'worker',label:'Sample worker',description:'Process one sample at a time.'},
+        ],
+        connections:[{id:'receive',from:'queue',to:'worker',label:'Send the oldest sample first'}],
+        specifications:[
+          {id:'capacity',component:'queue',label:'Capacity',basis:'adopted',value:120,unit:'samples'},
+          {id:'latency',component:'worker',label:'Processing time',basis:'estimated',value:30,unit:'ms'},
+        ],
+      }}};
+    }
     if(id==='database'){
       o.profiles['brain:web-links']={version:1,data:{links:[{rel:'documentation',url:'https://example.org/database'}]}};
       o.profiles['brain:properties']={version:1,data:{values:{'demo:page-size':{number:'8',unit:'KiB'}}}};

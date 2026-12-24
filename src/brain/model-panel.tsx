@@ -123,12 +123,27 @@ function Canvas({
   );
 }
 
-function Viewer({ preview }: { preview: Preview }) {
+type PartLink = { component: string; part: string; label: string; description?: string };
+function Viewer({
+  preview,
+  links: designLinks,
+  focus,
+}: {
+  preview: Preview;
+  links?: PartLink[];
+  focus?: string;
+}) {
+  const available = new Set(preview.placements[0].map.parts.map((p) => p.id));
+  const mapped = designLinks?.filter((link) => available.has(link.part));
+  const focused = focus ? mapped?.filter((link) => link.component === focus) : undefined;
   const [settings, set] = useState<Settings[]>(() =>
-    preview.placements.map((p) => ({ pose: p.initial })),
+    preview.placements.map((p) => ({
+      pose: p.initial,
+      solo: focused?.length === 1 ? focused[0].part : undefined,
+    })),
   );
   const [index, select] = useState(0),
-    [tab, choose] = useState(0),
+    [tab, choose] = useState(mapped?.length ? 1 : 0),
     [error, failed] = useState(false);
   const p = preview.placements[index],
     { pose, solo } = settings[index],
@@ -154,12 +169,20 @@ function Viewer({ preview }: { preview: Preview }) {
     <>
       {preview.partial ? (
         <Text style={{ color: c.muted }}>
-          {l('Some placements are unavailable.', '一部の配置は版や対応形式を確認できず省略しました。')}
+          {l(
+            'Some placements are unavailable.',
+            '一部の配置は版や対応形式を確認できず省略しました。',
+          )}
         </Text>
       ) : null}
       {preview.badMap ? (
         <Text style={{ color: c.muted }}>
           {l('Part map unavailable.', '部位表を確認できないため形状のみ表示します。')}
+        </Text>
+      ) : null}
+      {mapped && mapped.length !== designLinks?.length ? (
+        <Text style={{ color: c.muted }}>
+          {l('Some part links are unavailable.', '一部の部位対応を確認できません。')}
         </Text>
       ) : null}
       {error ? (
@@ -193,9 +216,12 @@ function Viewer({ preview }: { preview: Preview }) {
           l('Controls', '可動'),
           l('Finish', '外観'),
         ].map((title, i) =>
-          [p.map.groups.length, p.map.parts.length, !p.pose && p.controls.length, p.variants.length][
-            i
-          ] ? (
+          [
+            p.map.groups.length,
+            p.map.parts.length,
+            !p.pose && p.controls.length,
+            p.variants.length,
+          ][i] ? (
             <Pill key={i} title={title} active={tab === i} press={() => choose(i)} />
           ) : null,
         )}
@@ -220,6 +246,26 @@ function Viewer({ preview }: { preview: Preview }) {
       ) : null}
       {tab === 1 ? (
         <>
+          {focused?.length ? (
+            <View style={wrap}>
+              {focused.map((link) => (
+                <Pill
+                  key={link.part}
+                  title={p.map.parts.find((part) => part.id === link.part)!.label}
+                  active={solo === link.part}
+                  press={() => update({ pose, solo: link.part })}
+                />
+              ))}
+            </View>
+          ) : null}
+          {mapped
+            ?.filter((link) => link.part === solo)
+            .map((link) => (
+              <Text key={link.component} style={{ color: c.fg }}>
+                {link.label}
+                {link.description ? ' · ' + link.description : ''}
+              </Text>
+            ))}
           {hiddenSolo ? (
             <Text style={{ color: c.muted }}>
               {l(
@@ -250,7 +296,13 @@ function Viewer({ preview }: { preview: Preview }) {
             {p.map.parts.map((part) => (
               <Pill
                 key={part.id}
-                title={part.label}
+                title={[
+                  part.label,
+                  ...(mapped
+                    ?.filter((link) => link.part === part.id)
+                    .map((link) => link.label)
+                    .filter((label) => label !== part.label) ?? []),
+                ].join(' · ')}
                 active={solo === part.id}
                 press={() => update({ pose, solo: part.id === solo ? undefined : part.id })}
               />
@@ -267,7 +319,10 @@ function Viewer({ preview }: { preview: Preview }) {
             const adjust = (v: number) =>
               update({
                 solo,
-                pose: { ...pose, values: new Map(pose.values).set(id, Math.min(hi, Math.max(lo, v))) },
+                pose: {
+                  ...pose,
+                  values: new Map(pose.values).set(id, Math.min(hi, Math.max(lo, v))),
+                },
               });
             return (
               <View key={id} style={{ gap: 4 }}>
@@ -309,7 +364,19 @@ function Viewer({ preview }: { preview: Preview }) {
     </>
   );
 }
-function Load({ b, o }: { b: Brain; o: Obj }) {
+export function ModelPreview({
+  b,
+  o,
+  revision,
+  links,
+  focus,
+}: {
+  b: Brain;
+  o: Obj;
+  revision?: number;
+  links?: PartLink[];
+  focus?: string;
+}) {
   const [data, set] = useState<Preview>(),
     [error, failed] = useState(false),
     c = useColors(),
@@ -323,7 +390,7 @@ function Load({ b, o }: { b: Brain; o: Obj }) {
       failed(true);
     }
     session?.addEventListener('abort', stop);
-    loadPreview(b, o, controller.signal).then(
+    loadPreview(b, o, controller.signal, revision).then(
       (value) => {
         if (!controller.signal.aborted) set(value);
       },
@@ -335,7 +402,7 @@ function Load({ b, o }: { b: Brain; o: Obj }) {
       session?.removeEventListener('abort', stop);
       controller.abort();
     };
-  }, [b, o]);
+  }, [b, o, revision]);
   if (error)
     return (
       <Text style={{ color: c.fg }}>
@@ -351,7 +418,7 @@ function Load({ b, o }: { b: Brain; o: Obj }) {
         {l('Loading and checking model…', 'モデルを読み込んで照合しています…')}
       </Text>
     );
-  return <Viewer preview={data} />;
+  return <Viewer preview={data} links={links} focus={focus} />;
 }
 export function ModelPanel({ b, o }: { b: Brain; o: Obj }) {
   const l = useLabel(),
@@ -376,7 +443,7 @@ export function ModelPanel({ b, o }: { b: Brain; o: Obj }) {
         title={show ? l('Close 3D', '3Dを閉じる') : l('Open 3D', '3Dを開く')}
         press={() => toggle(!show)}
       />
-      {show ? <Load b={b} o={o} /> : null}
+      {show ? <ModelPreview b={b} o={o} /> : null}
       {related.map((t) =>
         t?.status === 'active' ? (
           <QuietRow

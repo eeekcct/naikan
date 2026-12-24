@@ -2,7 +2,8 @@ import {expect,test} from 'bun:test';
 import {Buffer} from 'node:buffer';
 import {fixture} from '../src/brain/fixture';
 import {openBrain,utf8,type Source} from '../src/brain/model';
-import {loadPng,pngPreview} from '../src/brain/media';
+import {sha256} from '../src/brain/hash';
+import {loadImage,loadPng,pngPreview} from '../src/brain/media';
 
 const plain='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
 const tagged='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAA3RFWHR4AHlF2/MoAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==';
@@ -51,4 +52,13 @@ test('private session closing during byte read discards the result',async()=>{
  const {b,o,c}=await library(true);const session=new AbortController();b.source.mediaSession=session.signal;
  const read=b.source.readBytes!;b.source.readBytes=async path=>{const v=await read(path);session.abort();return v;};
  await expect(loadPng(b,o,c)).rejects.toThrow();
+});
+test('a drawing pin checks original bytes before stripping image metadata',async()=>{
+ const {b,o,c}=await library();
+ b.source.readBytes=async()=>bytes(tagged);
+ expect((await loadImage(b,o,c,sha256(bytes(tagged)))).width).toBe(1);
+ await expect(loadImage(b,o,c,sha256(bytes(plain)))).rejects.toThrow();
+ const blocked=await library(true);
+ await expect(loadImage(blocked.b,blocked.o,blocked.c,sha256(bytes(plain)))).rejects.toThrow();
+ expect(blocked.reads).toEqual([]);
 });

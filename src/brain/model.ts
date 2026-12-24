@@ -1,5 +1,5 @@
 import {DOMAINS,checkDomains,checkObjectDomains} from './domains';
-import {LINKED,checkFeatures,relation,validateLinked,type Relation} from './linked-relations';
+import {LINKED,WEB,checkFeatures,relation,validateLinked,type Relation} from './linked-relations';
 import {GRAPH,checkGraphProfiles,record} from './graph-profiles';
 import {compareInstants} from './instant';
 import { ROOTS, CHAPTERS, PARTS, PAGING, objectPath, rootsFor, readMembers, restoreParts } from './storage';
@@ -110,6 +110,12 @@ export function verifiedObject(b:Brain,o:Obj,bytes:Uint8Array):Obj{
  const full=parseObject(o.id,raw,b.features);
  validateLinked(b,full);
  return full;
+}
+// The index omits optional profiles, including blueprints on projects without graph features.
+export function detailObject(b:Brain,o:Obj):Promise<Obj>{
+ const profiles=['work','asset','concept','project','record'].includes(o.type);
+ const graph=b.features.includes(GRAPH)&&!['dataset','collection','page'].includes(o.type);
+ return profiles||((b.features.includes(WEB)||graph)&&current(b,o))?fullObject(b,o):Promise.resolve(o);
 }
 // Keep at most 64 verified full metadata entries / 8 MiB of declared bytes.
 export function fullObject(b:Brain,o:Obj):Promise<Obj>{
