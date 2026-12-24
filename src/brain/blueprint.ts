@@ -202,6 +202,30 @@ export function blueprint(o: Obj): Design | undefined {
   };
 }
 
+// Build the chooser from the blueprint alone. Resolve only the resource opened by the reader.
+export function resourceGroups(design: Design, part?: Component) {
+  const ids = new Set(part?.resources);
+  if (part) {
+    for (const spec of design.specifications) {
+      if (spec.component === part.id) for (const id of spec.evidence ?? []) ids.add(id);
+    }
+  }
+  const drawings: Resource[] = [],
+    models: Resource[] = [],
+    documents: Resource[] = [];
+  let primary: Resource | undefined;
+  for (const r of design.resources) {
+    if (part && !ids.has(r.id) && !r.parts?.some((p) => p.component === part.id)) continue;
+    if (r.id === design.primary) primary = r;
+    if (r.role === 'drawing' || r.role === 'diagram') drawings.push(r);
+    else if (r.role === 'model' || r.role === 'scene') {
+      if (r !== primary) models.push(r);
+    } else documents.push(r);
+  }
+  // Keep the authored order for previous/next even when the primary is mid-series.
+  return { primary, models, drawings, documents };
+}
+
 export function referenced(b: Brain, o: Obj, id: string) {
   const target = canonical(b, id);
   if (

@@ -5,9 +5,19 @@ import {openBrain,fullObject,utf8} from '../src/brain/model';
 import {objectProjection} from '../src/brain/projections';
 import {sha256} from '../src/brain/hash';
 import {resolveTab} from '../src/brain/tabs';
+import {resultCategory} from '../src/brain/taxonomy';
 // JSON fixture mutation only.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function edit(files:Record<string,string>,path:string,fn:(o:any)=>void){const o=JSON.parse(files[path]);fn(o);return {...files,[path]:JSON.stringify(o)};}
+test('search category labels skip malformed derivations without fetching objects',async()=>{
+ const reads:string[]=[];
+ const files=edit(taxonomyFiles,'objects/database-category/object.json',o=>o.derivation={});
+ const b=(await openBrain(fixtureSource(indexedFiles(files),'search','search',p=>reads.push(p))))!;
+ const note=b.objects.get('note-a')!;
+ expect(resultCategory(b,note)).toBe('Storage');
+ expect(resultCategory(b,{...note,raw:{...note.raw,derivation:{}}})).toBeUndefined();
+ expect(reads).toEqual(['brain.json','index/all.json']);
+});
 test('reference taxonomy projections match without object reads',async()=>{for(const c of taxonomyCases){const files=edit(taxonomyFiles,'objects/library/object.json',o=>o.data.query=c.query),reads:string[]=[];const b=(await openBrain(fixtureSource(indexedFiles(files),'taxonomy',c.id,p=>reads.push(p))))!;expect(objectProjection(b,b.objects.get('library')!,'by-category')).toEqual(c.expected);expect(reads).toEqual(['brain.json','index/all.json']);}});
 test('unindexed and lazy canonical verification',async()=>{const b=(await openBrain(fixtureSource(taxonomyFiles,'raw')))!;expect(b.taxonomy.ids(b.objects.get('note-a')!)).toEqual(['database-category','storage-category']);const i=(await openBrain(fixtureSource(indexedFiles(taxonomyFiles),'indexed')))!;expect((await fullObject(i,i.objects.get('storage-category')!)).id).toBe('storage-category');});
 test('reject missing required feature and unknown feature',async()=>{for(const value of [[],['future:feature']]){const files=edit(taxonomyFiles,'brain.json',o=>o.required_features=value);await expect(openBrain(fixtureSource(indexedFiles(files),'bad-feature'))).rejects.toThrow();}});
