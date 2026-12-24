@@ -4,10 +4,6 @@ name: Android preview APK
 on:
   workflow_dispatch:
     inputs:
-      preview_images:
-        description: 'Enable on-demand repository images including blueprint drawings'
-        type: boolean
-        default: false
       reviewed_sha:
         description: 'Full reviewed commit SHA (required for a same-repository repair branch)'
         type: string
@@ -32,7 +28,6 @@ jobs:
       EXPO_PUBLIC_NAIKAN_PRIVATE_CACHE_TEST: ${{ vars.NAIKAN_PRIVATE_CACHE_TEST }}
       EXPO_PUBLIC_NAIKAN_TAB_STACKS: ${{ vars.NAIKAN_TAB_STACKS }}
       EXPO_PUBLIC_NAIKAN_PDF_PREVIEW: ${{ vars.NAIKAN_PDF_PREVIEW }}
-      EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES: ${{ inputs.preview_images && '1' || '0' }}
       EXPO_PUBLIC_NAIKAN_BUILD_SHA: ${{ github.sha }}
       NAIKAN_PREVIEW_VERSION_CODE: ${{ github.run_number }}
       ANDROID_BUILD_TOOLS: '37.0.0'

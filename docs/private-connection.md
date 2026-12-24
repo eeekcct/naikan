@@ -26,9 +26,11 @@ The user enters the public Client ID at runtime and saves it locally. Sign-in is
 
 Review: local sign-out cannot be canceled while erasing credentials. Failed token-pair persistence attempts to erase stale credentials, and reloading authorization closes any displayed private snapshot before listing repositories again. Authenticated snapshot requests request no-store; native platform cache/redirect behavior still requires device tests. Slow-down polling honors the server interval and a minimum five-second increase. Local sign-out is not server-side token revocation.
 
-## Private image preview gate
+## Repository image previews
 
-Native builds may opt in with EXPO_PUBLIC_NAIKAN_PRIVATE_IMAGES=1. It remains off by default. Explicit object, gallery and Markdown previews use the existing authenticated pinned transport and are rejected before/after reads when its session closes. No remote image URLs, automatic repository book covers, or persistent repository media are enabled; expo-image uses cachePolicy=none. Actual native image decoder caches and logout/expiry/source-switch behavior must be tested on synthetic private repositories before enabling for real data. This is not an erasure guarantee.
+Every authenticated GitHub session supports on-demand image previews for public and private repositories. Selecting an image in object details, a gallery, Markdown or a blueprint reads the file from the pinned snapshot. The reader checks the session before and after the read and discards results if the session closes. It never follows remote image URLs or automatically downloads repository book covers.
+
+Repository image bytes stay in the session cache. The viewer requests `cachePolicy="none"` from expo-image. Native decoder caches and behavior on logout, expiry and repository changes still need physical-device testing with synthetic private repositories. Closing a session does not guarantee erasure from native caches.
 
 ## Runtime setup
 1. Register your own GitHub App with Device Flow and read-only Contents/Metadata permissions; install it on selected repositories.

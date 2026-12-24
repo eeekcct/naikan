@@ -10,7 +10,7 @@ import { useLanguage } from './language';
 import { useOpenObject } from './tab-history-context';
 import { normalize } from './catalog';
 import { PreviewCanvas } from './preview-canvas';
-import { loadImage, imageMediaType, canPreviewImage } from './media';
+import { loadImage, isPreviewImage, canPreviewImage } from './media';
 import type { GalleryEntry } from './gallery';
 
 export function MediaPanel({ b, o, pdf = false }: { b: Brain; o: Obj; pdf?: boolean }) {
@@ -20,7 +20,7 @@ export function MediaPanel({ b, o, pdf = false }: { b: Brain; o: Obj; pdf?: bool
         .filter((c) =>
           pdf
             ? c.media_type === 'application/pdf' && ['primary', 'attachment'].includes(c.role)
-            : imageMediaType(c.media_type) && ['primary', 'attachment', 'cover'].includes(c.role),
+            : isPreviewImage(c),
         )
         .map((file) => ({ object: o, file })),
     [o, pdf],

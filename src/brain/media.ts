@@ -153,10 +153,11 @@ export function jpegPreview(bytes:Uint8Array){
  throw invalid();
 }
 export const imageMediaType=(type:string)=>type==='image/png'||type==='image/jpeg';
+export const isPreviewImage=(c:Content)=>imageMediaType(c.media_type)&&['primary','attachment','cover'].includes(c.role);
 export function canPreviewImage(b:Brain){return !b.invalid&&!!b.source.readBytes&&(!b.source.sessionOnly||!!b.source.mediaSession&&!b.source.mediaSession.aborted);}
 export async function loadImage(b:Brain,o:Obj,c:Content,expectedHash?:string){
- // Repository previews require an explicitly enabled, live native session.
- if(!canPreviewImage(b)||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!imageMediaType(c.media_type)||!['primary','attachment','cover'].includes(c.role))throw Error('Image preview unavailable.');
+ // Recheck the session after every asynchronous read.
+ if(!canPreviewImage(b)||!b.source.readBytes||b.objects.get(o.id)?.revision!==o.revision||!current(b,o)||!o.content.includes(c)||!safePath(c.path)||!isPreviewImage(c))throw Error('Image preview unavailable.');
  const verified=await fullObject(b,o);
  if(!canPreviewImage(b)||!verified.content.some(f=>f.path===c.path&&f.role===c.role&&f.media_type===c.media_type))throw Error('Image preview unavailable.');
  const bytes=await b.source.readBytes(objectPath(b,o.id,c.path));

@@ -37,13 +37,13 @@ test('read only declared image after explicit request',async()=>{
  await expect(loadPng(b,o,c)).rejects.toThrow();
  expect(reads.length).toBe(1);
 });
-test('private source never reads image bytes',async()=>{
+test('session-only source without a live media session never reads image bytes',async()=>{
  const {b,o,c,reads}=await library(true);
  await expect(loadPng(b,o,c)).rejects.toThrow();
  expect(reads).toEqual([]);
 });
 
-test('opt-in private preview is only available during the live session',async()=>{
+test('repository preview is only available during the live session',async()=>{
  const {b,o,c,reads}=await library(true);const session=new AbortController();b.source.mediaSession=session.signal;
  expect((await loadPng(b,o,c)).width).toBe(1);
  session.abort();await expect(loadPng(b,o,c)).rejects.toThrow();expect(reads.length).toBe(1);

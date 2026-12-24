@@ -12,7 +12,7 @@ import {repositoryName,checkRepositoryIdentity} from './source-registry';
 const TREE_RESPONSE_LIMIT=2*1024*1024, OBJECT_DIRECTORY_RESPONSE_LIMIT=20*1024*1024;
 export type GitHubRequest={method:'GET';headers:Record<string,string>;credentials:'omit';redirect:'error';signal:AbortSignal};
 export type GitHubFetch=(url:string,options:GitHubRequest)=>Promise<Pick<Response,'ok'|'status'|'redirected'|'url'|'headers'|'body'>>;
-export type GitHubAccess={token:string;expectedPrivate:boolean;previewMedia?:boolean;expiresAt?:number;onClose?:(failure:ConnectionFailure)=>void};
+export type GitHubAccess={token:string;expectedPrivate:boolean;expiresAt?:number;onClose?:(failure:ConnectionFailure)=>void};
 export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSignal,access:GitHubAccess,expectedIdentity?:string):Promise<Source>{
  let token:string|undefined=appAccessToken(access.token);
  if(signal.aborted)throw Error('Snapshot connection closed');
@@ -68,7 +68,7 @@ export async function githubSource(fetch:GitHubFetch,name:string,signal:AbortSig
  declareObjectRoots(new Set(['objects']));
  return {
   key:normalized+'@'+sha,identity:'repo-'+meta.id,label:normalized,defaultBranch,
-  sessionOnly:true,reuseIndex:false,mediaSession:access.previewMedia?session.signal:undefined,
+  sessionOnly:true,reuseIndex:false,mediaSession:session.signal,
   diagnostics:()=>({requests,requestLimit:256}),
   modelSession:session.signal,
   async readModel(path,cancel,remainingBytes=16*1024*1024){
