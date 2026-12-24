@@ -8,6 +8,7 @@ import { binding, loadPreview, scene, state, type Preview } from './model-previe
 import { renderer, initialCamera, type Settings } from './model-renderer';
 import { canonical, current, list, str, type Brain, type Obj } from './model';
 import { num } from './glb';
+import type { ModelFilePin } from './recipe-pin';
 
 function Canvas({
   preview,
@@ -128,10 +129,12 @@ function Viewer({
   preview,
   links: designLinks,
   focus,
+  showParts,
 }: {
   preview: Preview;
   links?: PartLink[];
   focus?: string;
+  showParts?: boolean;
 }) {
   const available = new Set(preview.placements[0].map.parts.map((p) => p.id));
   const mapped = designLinks?.filter((link) => available.has(link.part));
@@ -143,7 +146,7 @@ function Viewer({
     })),
   );
   const [index, select] = useState(0),
-    [tab, choose] = useState(mapped?.length ? 1 : 0),
+    [tab, choose] = useState(mapped?.length || (showParts && available.size) ? 1 : 0),
     [error, failed] = useState(false);
   const p = preview.placements[index],
     { pose, solo } = settings[index],
@@ -368,12 +371,14 @@ export function ModelPreview({
   b,
   o,
   revision,
+  pin,
   links,
   focus,
 }: {
   b: Brain;
   o: Obj;
   revision?: number;
+  pin?: ModelFilePin;
   links?: PartLink[];
   focus?: string;
 }) {
@@ -390,7 +395,7 @@ export function ModelPreview({
       failed(true);
     }
     session?.addEventListener('abort', stop);
-    loadPreview(b, o, controller.signal, revision).then(
+    loadPreview(b, o, controller.signal, revision, pin).then(
       (value) => {
         if (!controller.signal.aborted) set(value);
       },
@@ -402,14 +407,19 @@ export function ModelPreview({
       session?.removeEventListener('abort', stop);
       controller.abort();
     };
-  }, [b, o, revision]);
+  }, [b, o, revision, pin]);
   if (error)
     return (
       <Text style={{ color: c.fg }}>
-        {l(
-          'Could not verify or render the model. Other content is available.',
-          'モデルを取得・検証できませんでした。形式や容量、接続を確認してください。',
-        )}
+        {pin
+          ? l(
+              'Could not verify this edition and file.',
+              '指定版とファイルの一致を確認できませんでした。',
+            )
+          : l(
+              'Could not verify or render the model. Other content is available.',
+              'モデルを取得・検証できませんでした。形式や容量、接続を確認してください。',
+            )}
       </Text>
     );
   if (!data)
@@ -418,7 +428,14 @@ export function ModelPreview({
         {l('Loading and checking model…', 'モデルを読み込んで照合しています…')}
       </Text>
     );
-  return <Viewer preview={data} links={links} focus={focus} />;
+  return (
+    <Viewer
+      preview={data}
+      links={links}
+      focus={focus}
+      showParts={!!pin && pin.path === data.placements[0].binding.parts}
+    />
+  );
 }
 export function ModelPanel({ b, o }: { b: Brain; o: Obj }) {
   const l = useLabel(),

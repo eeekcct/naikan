@@ -4,6 +4,8 @@ import { Pill, useLabel } from './controls';
 import { useColors, QuietRow } from './design';
 import { profile, record } from './graph-profiles';
 import { current, type Brain, type Obj, type Dict } from './model';
+import { ModelPreview } from './model-panel';
+import { recipeLink, type ModelFilePin } from './recipe-pin';
 import { useOpenObject } from './tab-history-context';
 
 const rows = (x: unknown) => (Array.isArray(x) ? x.filter(record) : []);
@@ -12,13 +14,14 @@ const strings = (x: unknown) => (Array.isArray(x) ? x.map(text).filter(Boolean).
 
 export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
   const [expanded, expand] = useState(false),
+    [selected, select] = useState<ModelFilePin>(),
     l = useLabel(),
     open = useOpenObject(),
     c = useColors();
   const recipe = profile(o.raw, 'brain:recipe'),
     run = profile(o.raw, 'brain:recipe-run'),
     data = recipe ?? run;
-  if (!data || !current(b, o)) return null;
+  if (!data || b.invalid || !current(b, o)) return null;
   const procedure = profile(o.raw, 'brain:procedure');
   const status = (s: unknown) =>
     s === 'pass'
@@ -30,20 +33,30 @@ export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
           : l('Not run', '未実施');
   function pin(f: unknown) {
     if (!record(f)) return null;
-    const id = text(f.object),
-      target = b.objects.get(id);
-    const available =
-      target &&
-      target.status === 'active' &&
-      target.revision === f.revision &&
-      o.relations.some((r) => r.target === id && r.type === (recipe ? 'depends_on' : 'references'));
-    const caption = [available ? target.title : id, 'r' + text(f.revision), text(f.path)]
+    const link = recipeLink(b, o, f, recipe ? 'depends_on' : 'references');
+    const visible = link?.pin && link.pin === selected;
+    const caption = [link?.target.title ?? text(f.object), 'r' + text(f.revision), text(f.path)]
       .filter(Boolean)
       .join(' · ');
     return (
       <View>
-        {available ? (
-          <QuietRow label={caption} onPress={() => open(id)} />
+        {link?.pin ? (
+          <>
+            <QuietRow
+              label={caption}
+              detail={
+                visible
+                  ? l('Close preview', 'プレビューを閉じる')
+                  : l('Verify and open this edition', '指定版を照合して開く')
+              }
+              onPress={() => select(visible ? undefined : link.pin)}
+            />
+            {visible ? (
+              <ModelPreview b={b} o={link.target} revision={link.pin.revision} pin={link.pin} />
+            ) : null}
+          </>
+        ) : link ? (
+          <QuietRow label={caption} onPress={() => open(link.target.id)} />
         ) : (
           <Text style={{ color: c.muted }}>
             {caption} · {l('Revision unavailable', '指定版を確認できません')}
@@ -135,7 +148,10 @@ export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
               ? l('Recipe and checks', '再現手順と検査条件')
               : l('Run and observations', '実行記録と検査結果')
         }
-        press={() => expand(!expanded)}
+        press={() => {
+          select(undefined);
+          expand(!expanded);
+        }}
       />
       {expanded ? (
         <>

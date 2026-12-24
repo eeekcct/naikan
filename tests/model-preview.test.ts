@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { glb } from '../src/brain/glb';
 import { bounds } from '../src/brain/model-renderer';
 import { binding, loadPreview, state } from '../src/brain/model-preview';
+import { recipeLink } from '../src/brain/recipe-pin';
 import { sha256 } from '../src/brain/hash';
 import { fixtureSource, indexedFiles } from '../src/brain/fixture';
 import { fullObject, openBrain, utf8, type Dict } from '../src/brain/model';
@@ -216,4 +217,106 @@ test('an explicit model revision uses the retained edition without falling forwa
   expect((await loadPreview(b, obj, signal, 1)).placements[0].map.parts[0].id).toBe('face');
   await expect(loadPreview(b, obj, signal, 2)).rejects.toThrow();
   await expect(loadPreview(b, obj, signal, 3)).rejects.toThrow();
+});
+
+async function retained() {
+  let mapHash = '';
+  const fixture = await sample(hash, 1, 2, (files) => {
+    const path = 'objects/shape/object.json';
+    const shape = JSON.parse(files[path]);
+    shape.revision = 2;
+    const p = shape.profiles['brain:model-3d'];
+    p.data = {
+      ...p.data,
+      model: 'new.glb',
+      parts: 'new.json',
+      previous: [{ revision: 1, binding: p.data }],
+    };
+    shape.content.push(
+      { ...shape.content[0], path: 'new.glb' },
+      { ...shape.content[1], path: 'new.json' },
+    );
+    files[path] = JSON.stringify(shape);
+    mapHash = sha256(utf8(files['objects/shape/map.json']));
+  });
+  const owner = { ...fixture.pair, relations: [{ type: 'references', target: 'shape' }] };
+  const modelPin = { object: 'shape', revision: 1, path: 'test.glb', sha256: hash };
+  const mapPin = { ...modelPin, path: 'map.json', sha256: mapHash };
+  return { ...fixture, owner, modelPin, mapPin };
+}
+
+test('recipe links offer retained files lazily, keep current navigation and require an exact identity and edge', async () => {
+  const { b, owner, pair, modelPin, mapPin, reads } = await retained();
+  const before = reads.length;
+  const link = (f: Dict) => recipeLink(b, owner, f, 'references');
+  expect(link(modelPin)?.pin).toBe(modelPin);
+  expect(recipeLink(b, pair, mapPin, 'depends_on')?.pin).toBe(mapPin);
+  expect(recipeLink(b, pair, mapPin, 'references')).toBeUndefined();
+  expect(link({ object: 'shape', revision: 2 })).toEqual({
+    target: b.objects.get('shape')!,
+    pin: undefined,
+  });
+  b.redirects.set('old', 'shape');
+  for (const change of [
+    { revision: 3 },
+    { revision: 0 },
+    { revision: 0.5 },
+    { path: 'missing.glb' },
+    { object: 'old' },
+    { sha256: 'bad' },
+    { path: undefined },
+  ])
+    expect(link({ ...modelPin, ...change })).toBeUndefined();
+  b.objects.get('shape')!.status = 'archived';
+  expect(link(mapPin)).toBeUndefined();
+  b.objects.get('shape')!.status = 'active';
+  b.invalid = true;
+  expect(link(modelPin)).toBeUndefined();
+  expect(reads.length).toBe(before);
+});
+
+test('retained model and part map pins load only the selected files, once each', async () => {
+  for (const kind of ['modelPin', 'mapPin'] as const) {
+    const sample = await retained();
+    const { b, owner, reads, signal } = sample;
+    const { target, pin } = recipeLink(b, owner, sample[kind], 'references')!;
+    const preview = await loadPreview(b, target, signal, pin!.revision, pin);
+    expect(preview.placements[0].map.parts[0].id).toBe('face');
+    expect(reads.filter((p) => p.startsWith('objects/shape/'))).toEqual([
+      'objects/shape/object.json',
+      'objects/shape/test.glb',
+      'objects/shape/map.json',
+    ]);
+  }
+});
+
+test('unavailable editions, unrelated files, identity changes and incorrect digests cannot fall forward', async () => {
+  const { b, model, modelPin, mapPin, signal } = await retained();
+  const obj = await model();
+  for (const pin of [
+    { ...modelPin, object: 'other' },
+    { ...modelPin, revision: 2 },
+    { ...modelPin, path: 'new.glb' },
+    { ...mapPin, path: 'new.json' },
+    { ...modelPin, sha256: '0'.repeat(64) },
+    { ...mapPin, sha256: '0'.repeat(64) },
+  ])
+    await expect(loadPreview(b, obj, signal, 1, pin)).rejects.toThrow();
+  const previous = binding(obj)!.previous as Dict[];
+  previous.push(previous[0]);
+  await expect(loadPreview(b, obj, signal, 1, modelPin)).rejects.toThrow();
+  previous.length = 0;
+  await expect(loadPreview(b, obj, signal, 1, modelPin)).rejects.toThrow();
+});
+
+test('a missing pinned map blocks its own preview but still permits a verified model', async () => {
+  const { b, model, modelPin, mapPin, signal } = await retained();
+  const obj = await model();
+  const read = b.source.readBytes!;
+  b.source.readBytes = async (path) => {
+    if (path.endsWith('/map.json')) throw Error('missing');
+    return read(path);
+  };
+  await expect(loadPreview(b, obj, signal, 1, mapPin)).rejects.toThrow();
+  expect((await loadPreview(b, obj, signal, 1, modelPin)).badMap).toBe(true);
 });
