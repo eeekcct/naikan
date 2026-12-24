@@ -325,6 +325,11 @@ try {
   const trailOrigin=await js('location.pathname');
   await click('Open details');await wait('location.pathname !== '+JSON.stringify(trailOrigin),'open trail detail');
   const projectPath=await js('location.pathname');
+  await text('Blueprint'); await text('120 samples'); await text('30 ms');
+  await click('Input queue'); await text('Keep samples in arrival order.');
+  await screenshot('54-blueprint');
+  await click('Sample worker'); await text('Process one sample at a time.');
+  await click('Overview'); await text('120 samples');
   await click('Technologies used · 1');
   await click('Technologies used · Database internals');
   await wait('location.pathname !== '+JSON.stringify(projectPath),'open linked technology');

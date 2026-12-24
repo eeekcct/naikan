@@ -26,7 +26,8 @@ export function binding(o: Obj, revision = o.revision) {
   if (!record(m) || m.version !== 2 || !record(m.data)) return;
   if (revision === o.revision) return m.data;
   if (revision < o.revision)
-    return list(m.data.previous ?? []).find((x) => x.revision === revision)?.binding as Dict | undefined;
+    return list(m.data.previous ?? []).find((x) => x.revision === revision)?.binding as
+      Dict | undefined;
 }
 export function scene(o: Obj) {
   return o.type === 'asset' ? profile(o.raw, 'brain:scene-3d') : undefined;
@@ -141,7 +142,12 @@ export function state(p: Placement, settings: Pose) {
   };
 }
 
-export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
+export async function loadPreview(
+  b: Brain,
+  root: Obj,
+  signal: AbortSignal,
+  revision = root.revision,
+) {
   const placements: Placement[] = [],
     cache = new Map<string, { geometry: Geometry; map: Mapping; mapFailed: boolean }>();
   const totalLimit = 24 * 1024 * 1024;
@@ -215,7 +221,9 @@ export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
           check(
             o.content.some(
               (c) =>
-                c.role === 'attachment' && c.path === d.parts && c.media_type === 'application/json',
+                c.role === 'attachment' &&
+                c.path === d.parts &&
+                c.media_type === 'application/json',
             ),
           );
           map = mapping(
@@ -266,7 +274,7 @@ export async function loadPreview(b: Brain, root: Obj, signal: AbortSignal) {
     draws += result.geometry.draws.length;
     placements.push(placement);
   }
-  await visit(root, { revision: root.revision }, root.id, mat4.create(), []);
+  await visit(root, { revision }, root.id, mat4.create(), []);
   live();
   check(placements.length);
   const rootScene = scene(await fullObject(b, root));

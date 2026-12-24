@@ -1,3 +1,4 @@
+import {BlueprintPanel} from './blueprint-panel';
 import {ModelPanel} from './model-panel';
 import {RecipePanel} from './recipe-panel';
 import {entityDirectory, matchDirectory} from './entity-directory';
@@ -5,7 +6,6 @@ import {EntityFilter} from './entity-filter';
 import {TopicShortcuts} from './topic-shortcuts';
 import {categorySections} from './topic-links';
 import {ReferenceDetails} from './reference-details';
-import {WEB} from './linked-relations';
 import {ReaderPage,ReaderSurface,ReaderOverlay,readerInsets,useReaderSurface} from './reader-overlay';
 import {RunEvents,EventMap} from './run-events-view';
 import {TabMemory,useTabState} from './tab-memory';
@@ -45,7 +45,7 @@ import { Component,useCallback,useContext,useEffect,useMemo,useState,useRef,type
 import { View,Text,Pressable,ScrollView,useWindowDimensions,type LayoutChangeEvent } from 'react-native';
 import {useOpenObject,useOpenShelf} from './tab-history-context';
 import { documentModel,tableWindow,chapterBlocks,titleOffset,type Inline,type Block,type Mention } from '../core/reader-content';
-import { canonical,content,current,list,str,utf8,views,fullObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
+import { canonical,content,current,list,str,utf8,views,fullObject,detailObject,cmp,type Brain,type Content,type Obj,type View as ViewSpec } from './model';
 import { dataTable,datasetView,metric } from './dataset';
 import {expandView,projectionItems,projectionView} from './projections';
 import {chapterArrival,readingKey,decodePosition,chapterPosition,resolvePosition,paragraphChoices,findParagraph,type Position} from './reading-position';
@@ -652,7 +652,7 @@ function MetadataDetails({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const r=
 function FullDetail({b,o}:{b:Brain;o:Obj}){const {t}=useLanguage();const [details,setDetails]=useState(false);const article=o.content.length>0&&!entityKind(o)&&!occurrence(o).kind;const graph=b.features.includes(GRAPH)&&current(b,o)?<GraphPanel key={b.source.key+':'+o.id} b={b} o={o}/>:null;const reference=current(b,o)?<ReferenceDetails key={b.source.key+':'+o.id} b={b} o={o}/>:null;const footer=<>{o.type==='work'?<RecipePanel b={b} o={o}/>:null}{article||o.type==='work'||b.taxonomy.categories.has(o.id)?reference:null}{article||o.type==='work'||b.taxonomy.categories.has(o.id)?graph:null}<MediaPanel b={b} o={o}/><MediaPanel b={b} o={o} pdf/><CategoryLinks b={b} o={o}/><Related b={b} o={o}/><Action label={details?t("Hide details"):t("Details")} onPress={()=>setDetails(v=>!v)}/>{details?<MetadataDetails b={b} o={o}/>:null}</>;
  if(b.taxonomy.categories.has(o.id))return <><CategoryDetail b={b} o={o}/>{footer}</>;
  if(o.type==='work'&&current(b,o))return <>{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}<Work b={b} o={o} footer={footer}/></>;
- return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}<ViewBoundary key={o.id+':profiles'}><RecipePanel b={b} o={o}/><ModelPanel b={b} o={o}/></ViewBoundary>{o.type!=='collection'?<TopicShortcuts key={o.id} b={b} o={o}/>:null}{current(b,o)&&occurrence(o).kind==='run'?<EventMap key={o.id} b={b} o={o}/>:null}{article?null:<>{reference}{graph}</>}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
+ return <><Heading>{o.title}</Heading>{typeof o.raw.updated_at==="string"&&o.content.length?<Copy muted size={12}>{o.raw.updated_at.slice(0,10)}</Copy>:null}{o.status!=='active'?<Copy muted size={13}>{o.status}</Copy>:null}{o.summary?<Copy>{o.summary}</Copy>:null}{o.tags.length?<Copy muted size={13}>{o.tags.join(' · ')}</Copy>:null}<ViewBoundary key={b.source.key+':'+o.id+':blueprint'}><BlueprintPanel b={b} o={o}/></ViewBoundary><ViewBoundary key={o.id+':profiles'}><RecipePanel b={b} o={o}/><ModelPanel b={b} o={o}/></ViewBoundary>{o.type!=='collection'?<TopicShortcuts key={o.id} b={b} o={o}/>:null}{current(b,o)&&occurrence(o).kind==='run'?<EventMap key={o.id} b={b} o={o}/>:null}{article?null:<>{reference}{graph}</>}{!current(b,o)?<Card><Copy muted>{t("Derived data is stale; current content is not displayed.")}</Copy></Card>:o.type==='page'?<Page b={b} o={o}/>:o.type==='collection'?<Collection b={b} o={o}/>:o.type==='dataset'?<Dataset b={b} o={o}/>:<BodyList b={b} o={o} title={o.title}/>}{footer}</>;}
 
 
-export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const r=useLoad(b.source.key+':detail:'+o.id,()=>['work','asset','concept','record'].includes(o.type)||(b.features.includes(WEB)&&current(b,o))||(b.features.includes(GRAPH)&&o.type!=='dataset'&&o.type!=='collection'&&o.type!=='page'&&current(b,o))?fullObject(b,o):Promise.resolve(o));if(r.error)return <LoadError message={r.error} retry={r.retry}/>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}
+export function ObjectDetail({b,o}:{b:Brain;o:Obj}){const r=useLoad(b.source.key+':detail:'+o.id,()=>detailObject(b,o));if(r.error)return <LoadError message={r.error} retry={r.retry}/>;if(!r.value)return <Skeleton/>;return <FullDetail b={b} o={r.value}/>;}

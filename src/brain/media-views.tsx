@@ -208,16 +208,17 @@ export function MediaList({
   );
 }
 
-export function PngImage({ b, o, c }: { b: Brain; o: Obj; c: Content }) {
+export function PngImage({ b, o, c, expectedHash }: { b: Brain; o: Obj; c: Content; expectedHash?: string }) {
   const { t } = useLanguage();
   const [failed, setFailed] = useState(false);
   const [result, setValue] = useState<{
     source: Brain;
     object: Obj;
     file: Content;
+    expectedHash?: string;
     value: Awaited<ReturnType<typeof loadImage>>;
   }>();
-  const value = result?.source === b && result.object === o && result.file === c ? result.value : undefined;
+  const value = result?.source === b && result.object === o && result.file === c && result.expectedHash === expectedHash ? result.value : undefined;
   useEffect(() => {
     let live = true;
     const signal = b.source.mediaSession;
@@ -228,9 +229,9 @@ export function PngImage({ b, o, c }: { b: Brain; o: Obj; c: Content }) {
     };
     signal?.addEventListener('abort', close, { once: true });
     if (canPreviewImage(b))
-      void loadImage(b, o, c).then(
+      void loadImage(b, o, c, expectedHash).then(
         (v) => {
-          if (live && canPreviewImage(b)) setValue({ source: b, object: o, file: c, value: v });
+          if (live && canPreviewImage(b)) setValue({ source: b, object: o, file: c, expectedHash, value: v });
         },
         () => {
           if (live) setFailed(true);
@@ -241,7 +242,7 @@ export function PngImage({ b, o, c }: { b: Brain; o: Obj; c: Content }) {
       live = false;
       signal?.removeEventListener('abort', close);
     };
-  }, [b, o, c]);
+  }, [b, o, c, expectedHash]);
   if (!canPreviewImage(b) || failed) return <Note>{t('Image preview unavailable.')}</Note>;
   if (!value) return <Skeleton />;
   return (

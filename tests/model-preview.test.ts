@@ -198,3 +198,22 @@ test('a corrupt map does not bypass visibility checks for a different model', as
   expect(preview.badMap).toBe(true);
   expect(preview.placements[1].map.parts).toHaveLength(1);
 });
+
+test('an explicit model revision uses the retained edition without falling forward', async () => {
+  const { b, model, signal } = await sample(hash, 1, 2, (files) => {
+    const path = 'objects/shape/object.json';
+    const shape = JSON.parse(files[path]);
+    shape.revision = 2;
+    const profile = shape.profiles['brain:model-3d'];
+    profile.data = {
+      ...profile.data,
+      sha256: '0'.repeat(64),
+      previous: [{ revision: 1, binding: profile.data }],
+    };
+    files[path] = JSON.stringify(shape);
+  });
+  const obj = await model();
+  expect((await loadPreview(b, obj, signal, 1)).placements[0].map.parts[0].id).toBe('face');
+  await expect(loadPreview(b, obj, signal, 2)).rejects.toThrow();
+  await expect(loadPreview(b, obj, signal, 3)).rejects.toThrow();
+});
