@@ -4,6 +4,7 @@ import {
   referenced,
   resolveResource,
   resourceGroups,
+  shortcutLabel,
   type Resource,
 } from '../src/brain/blueprint';
 import { fixture, fixtureSource, indexedFiles } from '../src/brain/fixture';
@@ -34,6 +35,22 @@ async function design(data: Dict, refs = ['guide'], type = 'concept') {
   const o = await detailObject(b, b.objects.get('notes')!);
   return { b, o, parsed: blueprint(o)!, reads };
 }
+test('one model uses the plain 3D action while scenes and multiple models keep distinct names', () => {
+  const model = { ...resource, role: 'model', label: 'Assembly' } as const;
+  expect(shortcutLabel(model, '3Dモデル', true)).toEqual({ title: '3Dモデル', caption: '' });
+  expect(
+    shortcutLabel({ ...model, label: '3Dモデル' }, '3Dモデル', true, 'まずはここから'),
+  ).toEqual({ title: '3Dモデル', caption: 'まずはここから' });
+  expect(shortcutLabel(model, '3D model', false)).toEqual({
+    title: 'Assembly',
+    caption: '3D model',
+  });
+  expect(shortcutLabel({ ...model, role: 'scene', label: '内部構造' }, '3Dシーン', true)).toEqual({
+    title: '内部構造',
+    caption: '',
+  });
+});
+
 test('overview separates the main view, 3D choices, drawings and supporting material without reads', async () => {
   const resources: Resource[] = [
     { ...resource, id: 'detail', role: 'diagram' },

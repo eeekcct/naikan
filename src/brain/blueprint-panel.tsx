@@ -5,6 +5,7 @@ import {
   referenced,
   resolveResource,
   resourceGroups,
+  shortcutLabel,
   type Design,
   type Resource,
 } from './blueprint';
@@ -112,7 +113,7 @@ export function BlueprintPanel({ b, o }: Props) {
     requirement: l('Requirement', '要件'),
   };
   const roles = {
-    model: l('3D model', '3D模型'),
+    model: l('3D model', '3Dモデル'),
     scene: l('3D scene', '3Dシーン'),
     drawing: l('Drawing', '図面'),
     diagram: l('Diagram', '構成図'),
@@ -130,6 +131,7 @@ export function BlueprintPanel({ b, o }: Props) {
     </Text>
   );
   const { primary, models, drawings, documents } = resourceGroups(design, part);
+  const singleModel = design.resources.filter((r) => r.role === 'model').length === 1;
   const at = drawings.findIndex((r) => r === selected);
   const sameDrawingRole = drawings.every((r) => r.role === drawings[0].role);
   const titles = {
@@ -149,12 +151,17 @@ export function BlueprintPanel({ b, o }: Props) {
   function shortcut(r: Resource) {
     const main = r === primary;
     const color = main ? c.onAccent : c.fg;
-    const caption = main ? l('Start here · ', 'まずはここから · ') + roles[r.role] : roles[r.role];
+    const { title, caption } = shortcutLabel(
+      r,
+      roles[r.role],
+      singleModel,
+      main ? l('Start here', 'まずはここから') : undefined,
+    );
     return (
       <Pressable
         key={r.id}
         accessibilityRole="button"
-        accessibilityLabel={caption + ' · ' + r.label}
+        accessibilityLabel={[caption, title].filter(Boolean).join(' · ')}
         onPress={() => preview(r)}
         style={({ pressed }) => ({
           flexDirection: 'row',
@@ -168,8 +175,10 @@ export function BlueprintPanel({ b, o }: Props) {
         })}
       >
         <View style={{ flex: 1, gap: 4 }}>
-          <Text style={{ color: main ? color : c.muted, fontSize: 12 }}>{caption}</Text>
-          <Text style={{ color, fontSize: main ? 18 : 16, fontWeight: '600' }}>{r.label}</Text>
+          {caption ? (
+            <Text style={{ color: main ? color : c.muted, fontSize: 12 }}>{caption}</Text>
+          ) : null}
+          <Text style={{ color, fontSize: main ? 18 : 16, fontWeight: '600' }}>{title}</Text>
         </View>
         <Glyph name="chevron" color={color} size={18} />
       </Pressable>
@@ -218,7 +227,8 @@ export function BlueprintPanel({ b, o }: Props) {
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={{ color: c.muted, fontSize: 12 }}>
-                {roles[selected.role]} · r{selected.revision}
+                {selected.label === roles[selected.role] ? '' : roles[selected.role] + ' · '}r
+                {selected.revision}
                 {at >= 0 && drawings.length > 1 ? '　' + (at + 1) + ' / ' + drawings.length : ''}
               </Text>
               {heading(selected.label)}

@@ -226,6 +226,16 @@ export function resourceGroups(design: Design, part?: Component) {
   return { primary, models, drawings, documents };
 }
 
+// A single model needs only one action. Keep authored names when choosing among
+// models, for scene presets and in the preview itself.
+export function shortcutLabel(r: Resource, role: string, singleModel: boolean, start?: string) {
+  const title = r.role === 'model' && singleModel ? role : r.label;
+  const caption = [start, title !== role && (start || r.role !== 'scene') ? role : undefined]
+    .filter(Boolean)
+    .join(' · ');
+  return { title, caption };
+}
+
 export function referenced(b: Brain, o: Obj, id: string) {
   const target = canonical(b, id);
   if (
