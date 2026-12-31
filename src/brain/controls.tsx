@@ -44,6 +44,7 @@ export function Sheet({
   close,
   back=close,
   offset,
+  scrollKey,
   children,
   footer,
   header,
@@ -52,6 +53,7 @@ export function Sheet({
   close: () => void;
   back?: () => void;
   offset?: {current:number};
+  scrollKey?: string;
   children: ReactNode;
   footer?: ReactNode;
   header?: ReactNode;
@@ -105,6 +107,7 @@ export function Sheet({
           </View>
           {header}
           <ScrollView
+            key={scrollKey}
             ref={scroll}
             onContentSizeChange={()=>{
               if(restore.current>0){scroll.current?.scrollTo({y:restore.current,animated:false});restore.current=0;}

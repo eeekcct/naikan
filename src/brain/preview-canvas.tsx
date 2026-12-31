@@ -11,18 +11,29 @@ export function PreviewCanvas({
   height,
   label,
   fail,
+  drawing = false,
 }: {
   uri: string;
   width: number;
   height: number;
   label: string;
   fail: () => void;
+  drawing?: boolean;
 }) {
-  const [scale, zoom] = useState(1),
+  const [scale, zoom] = useState<number | 'pixels'>(1),
     [space, measure] = useState(0),
     c = useColors(),
     l = useLabel();
-  const frame = Math.min(space, (600 * width) / height) * scale;
+  const fit = Math.min(space, (600 * width) / height);
+  const levels: (number | 'pixels')[] = [1, 1.5, 2];
+  // Allow a reader to inspect small annotations at the original resolution.
+  // The validated source bounds the extra zoom levels, even on a wide tablet.
+  if (drawing && fit > 0 && width > fit * 2) {
+    if (width > fit * 4.5) levels.push(4);
+    levels.push('pixels');
+  }
+  const level = levels.includes(scale) ? scale : 1;
+  const frame = level === 'pixels' ? width : fit * level;
   return (
     <View style={{ gap: 10 }} onLayout={(e) => measure(e.nativeEvent.layout.width)}>
       <View style={{ ...wrap, justifyContent: 'space-between' }}>
@@ -30,11 +41,11 @@ export function PreviewCanvas({
           {width} × {height}
         </Note>
         <View style={wrap}>
-          {[1, 1.5, 2].map((z) => (
+          {levels.map((z) => (
             <Pill
               key={z}
-              title={z === 1 ? l('Fit', '全体') : z + '×'}
-              active={scale === z}
+              title={z === 1 ? l('Fit', '全体') : z === 'pixels' ? '1:1 px' : z + '×'}
+              active={level === z}
               press={() => zoom(z)}
             />
           ))}

@@ -220,8 +220,10 @@ export function tableWindow(rows: Inline[][][], query: string, page: number) {
 
 export type TableResult = { status: 'ready'; rows: string[][]; columns: number } | { status: 'format' | 'unsupported' } |
   { status: 'size'; limit: 'bytes' | 'rows' | 'columns' | 'cell' };
-export function tableModel(bytes: Uint8Array, kind: 'csv' | 'tsv'): TableResult {
-  if (bytes.length > 5 * 1024 * 1024) return { status: 'size', limit: 'bytes' };
+export function tableModel(bytes: Uint8Array, kind: 'csv' | 'tsv', limits: 'standard' | 'compact' = 'standard'): TableResult {
+  // Paged coordinate tables contain many short lines, with a much smaller byte budget.
+  const compact = limits === 'compact';
+  if (bytes.length > (compact ? 512 * 1024 : 5 * 1024 * 1024)) return { status: 'size', limit: 'bytes' };
   const source = decodeUtf8(bytes);
   if (source === undefined || badText.test(source)) return { status: 'format' };
   if (lfsPointer(source)) return { status: 'unsupported' };
@@ -251,7 +253,7 @@ export function tableModel(bytes: Uint8Array, kind: 'csv' | 'tsv'): TableResult 
       finishCell(i);
       if (row.length > 100) return { status: 'size', limit: 'columns' };
       if (ch !== delimiter) {
-        if (rows.length === 10_000) return { status: 'size', limit: 'rows' };
+        if (rows.length === (compact ? 20_000 : 10_000)) return { status: 'size', limit: 'rows' };
         rows.push(row);
         columns = Math.max(columns, row.length);
         row = [];
