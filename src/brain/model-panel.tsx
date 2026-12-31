@@ -106,9 +106,16 @@ function Canvas({
           }}
         />
         <Pill
-          title={l('Side', '側面')}
+          title={l('View from X', 'X軸から')}
           press={() => {
             camera.current = { yaw: Math.PI / 2, pitch: 0, zoom: 1 };
+            paint();
+          }}
+        />
+        <Pill
+          title={l('View from Z', 'Z軸から')}
+          press={() => {
+            camera.current = { yaw: 0, pitch: 0, zoom: 1 };
             paint();
           }}
         />
