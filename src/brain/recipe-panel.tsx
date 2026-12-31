@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { Pill, useLabel } from './controls';
 import { useColors, QuietRow } from './design';
+import { DesignMenu, TrialBinding } from './fabrication-panel';
 import { profile, record } from './graph-profiles';
 import { current, type Brain, type Obj, type Dict } from './model';
 import { ModelPreview } from './model-panel';
@@ -12,8 +13,46 @@ const rows = (x: unknown) => (Array.isArray(x) ? x.filter(record) : []);
 const text = (x: unknown) => (typeof x === 'string' || typeof x === 'number' ? String(x) : '');
 const strings = (x: unknown) => (Array.isArray(x) ? x.map(text).filter(Boolean).join(' · ') : '');
 
-export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
-  const [expanded, expand] = useState(false),
+function StepInputs({ items }: { items: unknown[] }) {
+  const [visible, set] = useState(false);
+  const l = useLabel(),
+    c = useColors();
+  return (
+    <>
+      <Pill
+        title={
+          (visible
+            ? l('Hide step inputs', 'この工程の入力を閉じる')
+            : l('Step inputs', 'この工程の入力')) +
+          ' (' +
+          items.length +
+          ')'
+        }
+        press={() => set(!visible)}
+      />
+      {visible ? (
+        <Text selectable style={{ color: c.muted }}>
+          {strings(items)}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+export function RecipePanel({
+  b,
+  o,
+  inline = false,
+  renderInput,
+}: {
+  b: Brain;
+  o: Obj;
+  inline?: boolean;
+  renderInput?: (id: string) => ReactNode;
+}) {
+  const [expanded, expand] = useState(inline),
+    [chooseInput, choose] = useState(false),
+    [input, showInput] = useState<number>(),
     [selected, select] = useState<ModelFilePin>(),
     l = useLabel(),
     open = useOpenObject(),
@@ -22,6 +61,7 @@ export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
     run = profile(o.raw, 'brain:recipe-run'),
     data = recipe ?? run;
   if (!data || b.invalid || !current(b, o)) return null;
+  const inputs = rows(data.inputs);
   const procedure = profile(o.raw, 'brain:procedure');
   const status = (s: unknown) =>
     s === 'pass'
@@ -96,17 +136,26 @@ export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
           {i + 1}. {text(entry?.title ?? info.step)}
           {run ? ' · ' + status(info.status) : ''}
         </Text>
-        <Text style={{ color: c.fg, lineHeight: 22 }}>{text(entry?.instructions ?? info.note)}</Text>
+        <Text style={{ color: c.fg, lineHeight: 22 }}>
+          {text(entry?.instructions ?? info.note)}
+        </Text>
         {[info.after, info.inputs, info.outputs, info.decisions].map((v, j) =>
           strings(v) ? (
-            <Text key={j} style={{ color: c.muted }}>
-              {
-                [l('After', '前提'), l('Inputs', '入力'), l('Outputs', '出力'), l('Decisions', '判断')][
-                  j
-                ]
-              }{' '}
-              · {strings(v)}
-            </Text>
+            j === 1 && Array.isArray(v) && v.length > 5 ? (
+              <StepInputs key={j} items={v} />
+            ) : (
+              <Text key={j} style={{ color: c.muted }}>
+                {
+                  [
+                    l('After', '前提'),
+                    l('Inputs', '入力'),
+                    l('Outputs', '出力'),
+                    l('Decisions', '判断'),
+                  ][j]
+                }{' '}
+                · {strings(v)}
+              </Text>
+            )
           ) : null,
         )}
         {checks
@@ -139,26 +188,65 @@ export function RecipePanel({ b, o }: { b: Brain; o: Obj }) {
               ),
           )
         : null}
-      <Pill
-        wide
-        title={
-          expanded
-            ? l('Collapse', '閉じる')
-            : recipe
-              ? l('Recipe and checks', '再現手順と検査条件')
-              : l('Run and observations', '実行記録と検査結果')
-        }
-        press={() => {
-          select(undefined);
-          expand(!expanded);
-        }}
-      />
+      {run ? <TrialBinding b={b} o={o} /> : null}
+      {!inline ? (
+        <Pill
+          wide
+          title={
+            expanded
+              ? l('Collapse', '閉じる')
+              : recipe
+                ? l('Recipe and checks', '再現手順と検査条件')
+                : l('Run and observations', '実行記録と検査結果')
+          }
+          press={() => {
+            select(undefined);
+            expand(!expanded);
+          }}
+        />
+      ) : null}
       {expanded ? (
         <>
           <Text style={{ color: c.fg }}>{text(recipe?.goal ?? run?.at)}</Text>
           {pin(run?.recipe)}
           <Text style={{ color: c.muted }}>{strings(data.environment)}</Text>
-          {io(l('Input', '入力'), data.inputs)}
+          {inputs.length > 5 || inline ? (
+            <>
+              <QuietRow
+                label={l('Input files', '入力資料') + ' (' + inputs.length + ')'}
+                onPress={() => choose(true)}
+              />
+              {chooseInput ? (
+                <DesignMenu
+                  title={l('Input files', '入力資料')}
+                  close={() => choose(false)}
+                  items={inputs.map((item, index) => ({
+                    id: String(index),
+                    label: (record(item.file) && text(item.file.path)) || text(item.id),
+                    detail: [text(item.id), text(item.description)].filter(Boolean).join(' · '),
+                    select: () => {
+                      choose(false);
+                      showInput(index);
+                    },
+                  }))}
+                />
+              ) : null}
+              {input !== undefined && inputs[input] ? (
+                <>
+                  {io(l('Input', '入力'), [inputs[input]])}
+                  {renderInput?.(text(inputs[input].id))}
+                  {inline ? (
+                    <Pill
+                      title={l('Hide input', '入力資料を閉じる')}
+                      press={() => showInput(undefined)}
+                    />
+                  ) : null}
+                </>
+              ) : null}
+            </>
+          ) : (
+            io(l('Input', '入力'), inputs)
+          )}
           {rows(data.steps).map(step)}
           {io(l('Output', '出力'), data.outputs)}
           {rows(run?.results).map((r, i) => (

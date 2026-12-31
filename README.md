@@ -1,6 +1,6 @@
 # Naikan
 
-A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `b76026d784d51f0871a923efa05eef1b25107037`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
+A mobile-first, read-only viewer for portable knowledge repositories. The new first-release track uses [Brain Protocol](https://github.com/eeekcct/brain-protocol) as the data contract, pinned during development to revision `6858ca64e9d28df7f4ebb033ab7eba0ba636fe66`. It starts from a clean application branch and retains the existing dependency lock and selected pure document parsers.
 
 ## Run
 ```sh
@@ -87,7 +87,7 @@ Git snapshots support SHA-1 and SHA-256 object IDs with consistent format valida
 
 ## Entity graph
 
-The [domain registry](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/README.md) separates publishing, products, transactions, creative works and running. Both drafts use `0.1.0-draft`. With no domain flags the reader keeps legacy support, so a missing first declaration cannot be distinguished from an old bundle. With any domain flag, it checks dependencies and visible triggers at open, then checks profiles and external roles when canonical records load. Owner profiles remain untouched. Unknown required features still block opening.
+The [domain registry](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/extensions/README.md) separates publishing, products, transactions, creative works and running. Both drafts use `0.1.0-draft`. With no domain flags the reader keeps legacy support, so a missing first declaration cannot be distinguished from an old bundle. With any domain flag, it checks dependencies and visible triggers at open, then checks profiles and external roles when canonical records load. Owner profiles remain untouched. Unknown required features still block opening.
 
 Event distance is an exact decimal in metres. A walk can have a distance. Equipment totals require the running extension in the new draft and count only eligible uses and runs. Only runs contribute metres. Shelf labels, filtering and reader preferences are local choices.
 
@@ -115,7 +115,7 @@ Choose **Explore connections** to follow one relationship at a time. Select a pr
 
 ### Linked graph
 
-The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/linked-graph.md) extends Entity Graph with three independent declarations.
+The [linked graph draft](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/linked-graph.md) extends Entity Graph with three independent declarations.
 
 - `brain:relation-types-v1` activates the six directed roles. Their labels depend on direction. Older snapshots retain their original interpretation.
 - `brain:edge-evidence-v1` keeps only a qualification marker in indexed relations. Choose **Show evidence** to verify the source object, including when browsing incoming relations. Equipment usage checks that device’s own evidence, review, conditions and exact time interval. A separate run summary measures the run itself.
@@ -127,7 +127,7 @@ The optional `pinnedWindow` reader accepts a separately trusted descriptor diges
 
 ## Subject details
 
-The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
+The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/reference-details.md) adds two independent reader capabilities. Open the database in the engineering sample to inspect a conditional value.
 
 - `brain:web-links-v1` also works without the graph. A detail view displays each purpose and destination. Opening an HTTP(S) link requires confirmation of the actual URL. Source locators follow the same policy. No previews or automatic network requests are made for links.
 - `brain:property-evidence-v1` requires the entity graph. A value keeps its unit, condition and individual review. Expand its sources to see the check time and selectors. An unavailable historical revision cannot open a different version. Usage sums exclude disputed, unconfirmed or conditional distances with individual evidence while retaining eligible runs.
@@ -135,7 +135,7 @@ The [reference details draft](https://github.com/eeekcct/brain-protocol/blob/b76
 
 ## Entity context
 
-[Entity context](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
+[Entity context](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/entity-context.md) is enabled by `brain:entity-context-v1` with the entity graph. A directly purchased item has a separate purchase history. Filter events by explicitly linked actors. A provider or seller does not imply a buyer. Use the event detail to inspect actor evidence. Usage totals always cover all actors.
 
 Open a configuration to inspect its system and components. Counts appear only on the relation that declared them. Purchases and configurations remain independent. Model pages link to individual units without inheriting their personal history. Older snapshots keep the original role semantics.
 
@@ -147,13 +147,21 @@ The technology shortcut uses declared outgoing project roles. References, unreso
 
 ### Blueprints
 
-Open a concept or project with a [Blueprint v1](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/blueprint.md) to see the design intent, components, connections and specifications. Select a component to narrow the view. The main view is listed first. Select a resource to load its pinned edition. The reader checks the reference and role, and verifies the original image bytes before displaying a pinned drawing. Unavailable resources leave the rest of the design readable.
+Open a concept or project with a [Blueprint v1](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/extensions/blueprint.md) to see the design intent, components, connections and specifications. Select a component to narrow the view. The main view is listed first. Select a resource to load its pinned edition. The reader checks the reference and role, and verifies the original image bytes before displaying a pinned drawing. Unavailable resources leave the rest of the design readable.
 
 Select a drawing or 3D model to load it. Android builds include image previews without additional configuration. Part links apply to the selected model edition and do not identify placements in a scene.
 
+### Fabrication from drawings
+
+A [fabrication v1](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/extensions/fabrication.md) companion adds an assembly plan, a bill of materials, conventions, dimensions and joint details to the blueprint. Open **Parts and dimensions** to see the material, quantity, finish, shape, sections and applicable overall dimensions for one part. Select **Assembly and checks** to see the pinned procedure without downloading all of its inputs. Select one file under **Input files** to check it in place when the references match. Missing or invalid production details leave the ordinary blueprint usable.
+
+Select an individual drawing or production document to verify its original bytes. Pinned PNG and JPEG drawings offer 4× where useful and 1:1 px for fine details when the original is larger than the 2× view. Rectangular CSV and TSV up to 20,000 rows including the header and 100 columns with distinct nonblank headers have a searchable grid with row details. Plain text, Markdown, JSON, UTF-8 DXF and SVG are paged as inert source text. No scripts, links or embedded images are executed or fetched. Unsupported formats, binary DXF, files above 512 KiB or unavailable revisions can remain unreadable. The reader never opens an archive automatically.
+
+**Related records** uses incoming references in the current snapshot, which may include records other than trials. On a fabrication run, read the isolation conditions and select **Check design and input references** to compare the recorded design and plan revisions and the exact input declarations. Missing historical bindings or substituted or incomplete inputs cannot establish a match. The result concerns references only. Recorded outcomes remain historical, and opening a record does not repeat the build or independently establish fidelity.
+
 ### Recipes and 3D assets
 
-The reader accepts the optional [recipe and run profiles](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/recipes.md) and [model v2 and scene v1 profiles](https://github.com/eeekcct/brain-protocol/blob/b76026d784d51f0871a923efa05eef1b25107037/spec/extensions/scene-3d.md). No additional manifest flag is needed. A recipe lists planned inputs, steps, conditions and checks. A run shows recorded outcomes. File hashes are displayed as recorded. Opening a recipe does not download its inputs, run scripts, or verify historical files.
+The reader accepts the optional [recipe and run profiles](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/extensions/recipes.md) and [model v2 and scene v1 profiles](https://github.com/eeekcct/brain-protocol/blob/6858ca64e9d28df7f4ebb033ab7eba0ba636fe66/spec/extensions/scene-3d.md). No additional manifest flag is needed. A recipe lists planned inputs, steps, conditions and checks. A run shows recorded outcomes. File hashes are displayed as recorded. Opening a recipe does not download its inputs, run scripts, or verify historical files.
 
 For an older model or part map in a recipe or run, select **Verify and open this edition**. The reader checks the retained binding, file path and recorded SHA-256 before previewing the model. A missing edition or mismatched file leaves the record readable and the preview unavailable.
 

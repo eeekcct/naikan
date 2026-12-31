@@ -248,6 +248,7 @@ export function PngImage({ b, o, c, expectedHash }: { b: Brain; o: Obj; c: Conte
   return (
     <PreviewCanvas
       uri={value.uri}
+      drawing={expectedHash !== undefined}
       width={value.width}
       height={value.height}
       label={c.path}

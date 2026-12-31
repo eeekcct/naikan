@@ -12,6 +12,7 @@ export function DataGrid({
   rows,
   total = rows.length,
   offset = 0,
+  pageSize = 100,
   move,
   visibility,
 }: {
@@ -19,6 +20,7 @@ export function DataGrid({
   rows: string[][];
   total?: number;
   offset?: number;
+  pageSize?: number;
   move?: (offset: number) => void;
   visibility?: { hidden: Set<number>; hide: (s: Set<number>) => void };
 }) {
@@ -31,14 +33,14 @@ export function DataGrid({
     [local, set] = useState(0);
   const { hidden, hide } = visibility ?? { hidden: localHidden, hide: setHidden };
   const shown = columns.flatMap((_, i) => (hidden.has(i) ? [] : [i]));
-  const part = pageSlice(rows, local, 100),
-    page = move ? Math.floor(offset / 100) : part.page,
-    first = move ? offset : page * 100;
+  const part = pageSlice(rows, local, pageSize),
+    page = move ? Math.floor(offset / pageSize) : part.page,
+    first = move ? offset : page * pageSize;
   const active = selected === undefined ? undefined : part.visible[selected];
   function change(p: number) {
     select(undefined);
     top();
-    if (move) move(p * 100);
+    if (move) move(p * pageSize);
     else set(p);
   }
   const rowTitle = (i: number) => l('Row ' + (first + i + 1), first + i + 1 + '行目');
@@ -128,7 +130,7 @@ export function DataGrid({
             )
           : l('No rows', 'データがありません。')}
       </Note>
-      <Pager page={page} pages={Math.ceil(total / 100)} change={change} />
+      <Pager page={page} pages={Math.ceil(total / pageSize)} change={change} />
       {picker ? (
         <Sheet
           title={l('Visible columns', '表示する列')}
